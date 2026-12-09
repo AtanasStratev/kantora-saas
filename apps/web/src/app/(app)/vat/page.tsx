@@ -44,6 +44,9 @@ export default async function VatPage() {
           <Link href="/vat/return" className="text-accent underline">
             Справка-декларация
           </Link>
+          <Link href="/vat/vies" className="text-accent underline">
+            VIES-декларация
+          </Link>
           <Link href="/vat/settings" className="text-accent underline">
             Настройки на ДДС
           </Link>

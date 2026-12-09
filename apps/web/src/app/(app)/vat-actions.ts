@@ -1,10 +1,19 @@
 'use server';
-import { encodeCp1251, NO_CHOICES, parseVatNumber } from '@kantora/domain';
+import {
+  declarantProblems,
+  encodeCp1251,
+  FieldError,
+  NO_CHOICES,
+  parseVatNumber,
+  viesFile,
+} from '@kantora/domain';
 import {
   postVatDocument,
   saveCompanyVatNumber,
   saveVatSettings,
+  saveViesSettings,
   vatReturnPackage,
+  viesPackage,
 } from '@kantora/db';
 import { zipSync } from 'fflate';
 import { z } from 'zod';
@@ -183,5 +192,79 @@ export async function downloadVatReturn(
   return {
     fileName: `DDS-${pkg.company.vatNumber ?? ''}-${period}.zip`,
     base64: Buffer.from(zip).toString('base64'),
+  };
+}
+
+const text = (max: number) => z.string().max(max, `До ${max} знака.`);
+const ViesSettingsInput = z.object({
+  correspondenceAddress: text(200),
+  name: text(150),
+  city: text(50),
+  postcode: z
+    .string()
+    .trim()
+    .regex(/^(\d{4})?$/, 'Пощенският код е 4 цифри.'),
+  address: text(150),
+  capacity: z.enum(['A', 'R', '']),
+});
+
+/** The VIES submitter's data and the company address (no ЕГН: ADR-0021). */
+export async function saveViesData(input: z.input<typeof ViesSettingsInput>): Promise<Result> {
+  const scope = await companyScope('company.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = ViesSettingsInput.safeParse(input);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? 'Невалидни данни.' };
+  await saveViesSettings(appPool, scope.tenant, p.data);
+  return {};
+}
+
+/**
+ * VIES.TXT in windows-1251. The personal ID is used only to build this file: it is not
+ * stored, not logged and never repeated in a message (ADR-0021).
+ */
+export async function downloadVies(input: {
+  personalId: string;
+}): Promise<Result<{ fileName: string; base64: string }>> {
+  const scope = await companyScope('accounting.view');
+  if ('error' in scope) return { error: scope.error };
+  if (!scope.period) return { error: 'Изберете период (месец).' };
+  const personalId = typeof input.personalId === 'string' ? input.personalId.trim() : '';
+  const pkg = await viesPackage(appPool, scope.tenant, scope.period.id);
+  if (pkg.vies.rows.length === 0) {
+    return {
+      error: 'За месеца няма доставки за VIES: декларация не се подава (ППЗДДС, чл. 117, ал. 5).',
+    };
+  }
+  const s = pkg.settings;
+  const declarant = {
+    personalId,
+    name: s.name,
+    city: s.city,
+    postcode: s.postcode,
+    address: s.address,
+    capacity: s.capacity as 'A' | 'R',
+  };
+  const problems = [...pkg.problems, ...declarantProblems(declarant)];
+  if (problems.length) return { error: 'Файлът не е създаден.', problems };
+  let file: string;
+  try {
+    file = viesFile(
+      pkg.month,
+      {
+        vatNumber: pkg.company.vatNumber ?? '',
+        name: pkg.company.name,
+        address: pkg.company.address,
+      },
+      declarant,
+      pkg.vies,
+    );
+  } catch (e) {
+    if (e instanceof FieldError) return { error: 'Файлът не е създаден.', problems: [e.message] };
+    throw e;
+  }
+  return {
+    // приложение № 15: the file НАП accepts is named VIES.TXT.
+    fileName: 'VIES.TXT',
+    base64: Buffer.from(encodeCp1251(file)).toString('base64'),
   };
 }

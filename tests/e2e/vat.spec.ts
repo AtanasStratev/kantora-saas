@@ -171,6 +171,58 @@ test.describe('VAT documents, keyboard first', () => {
       company,
     );
 
+    // VIES: a supply of goods to a customer in Germany (fictitious VAT number).
+    await page.goto('/counterparties');
+    await page.getByLabel('Наименование').fill('Kunde GmbH');
+    await page.getByLabel('ДДС номер').fill('DE000000001');
+    await page.getByLabel('Наименование').press('Enter');
+    await expect(page.getByRole('link', { name: 'Kunde GmbH' })).toBeVisible();
+    await page.goto('/vat/new');
+    await page.getByLabel('Покупка или продажба').selectOption('sale');
+    await page.getByLabel('Контрагент').selectOption({ label: 'Kunde GmbH' });
+    await page.getByLabel('Номер на документа').fill('0000000002');
+    await page.getByLabel('Ред 1, сметка').selectOption({ label: '703 Приходи от услуги' });
+    await page.getByLabel('Ред 1, данъчна основа').fill('500');
+    await page.getByLabel('Ред 1, вид облагане').selectOption('zero_icd');
+    await expect(page.getByLabel('Ред 1, ДДС')).toHaveValue('0,00');
+    await page.getByLabel('Ред 1, ДДС').press('Control+Enter');
+    await expect(page.getByText(/Фактура № 0000000002 е осчетоводен\(а\)/)).toBeVisible();
+
+    await page.goto('/vat');
+    await page.getByRole('link', { name: 'VIES-декларация' }).click();
+    await expect(page).toHaveURL('/vat/vies');
+    const viesRow = page.getByRole('row', { name: /DE000000001/ });
+    await expect(viesRow).toContainText('Kunde GmbH');
+    await expect(viesRow).toContainText('500,00');
+    await expect(page.getByTestId('vies-total')).toHaveText('500,00');
+    await expect(page.getByText(/адреса за кореспонденция на фирмата/)).toBeVisible();
+    await page.getByLabel('Адрес за кореспонденция на фирмата').fill('гр. София, ул. Тестова 1');
+    await page.getByLabel('Трите имена на подаващия').fill('Иван Иванов Иванов');
+    await page.getByLabel('Град (адрес на подаващия)').fill('София');
+    await page.getByLabel('Пощенски код').fill('1000');
+    await page.getByLabel('Адрес на подаващия (кв., ж.к., ул., №)').fill('ул. Тестова 1');
+    await page.getByLabel('Качество на подаващия').selectOption('R');
+    await page.getByLabel('Пощенски код').press('Enter');
+    await expect(page.getByText('Данните са запазени.')).toBeVisible();
+    await page.reload();
+    await expect(page.getByText(/^Преди файла/)).toHaveCount(0);
+    await expect(page.getByLabel('Качество на подаващия')).toHaveValue('R');
+
+    // The ЕГН is typed for this file only (fictitious value) and cleared afterwards.
+    const viesFile = page.waitForEvent('download');
+    await page.getByLabel('ЕГН/ЛНЧ/служебен номер на подаващия').fill('0000000000');
+    await page.getByLabel('ЕГН/ЛНЧ/служебен номер на подаващия').press('Enter');
+    const vies = await viesFile;
+    expect(vies.suggestedFilename()).toBe('VIES.TXT');
+    await expect(page.getByLabel('ЕГН/ЛНЧ/служебен номер на подаващия')).toHaveValue('');
+    const viesText = new TextDecoder('windows-1251').decode(await readFile(await vies.path()));
+    const viesLines = viesText.split('\r\n');
+    expect(viesLines.map((l) => l.slice(0, 3))).toEqual(['VHR', 'VDR', 'VTR', 'TTR', 'VIR']);
+    expect(viesLines[0]).toMatch(/^VHR\d{2}\/\d{4} {4}1$/);
+    expect(viesLines[4]).toContain('DE000000001');
+    await page.reload();
+    await expect(page.locator('body')).not.toContainText('0000000000');
+
     await checkThemes(page, context, {
       'vat-list': '/vat',
       'vat-settings': '/vat/settings',
@@ -178,6 +230,7 @@ test.describe('VAT documents, keyboard first', () => {
       'vat-ledger-sales': '/vat/ledger?book=sales',
       'vat-ledger-purchases': '/vat/ledger?book=purchases',
       'vat-return': '/vat/return',
+      'vat-vies': '/vat/vies',
     });
   });
 });
