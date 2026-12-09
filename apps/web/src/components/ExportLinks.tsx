@@ -13,7 +13,8 @@ export function ExportLinks({
     | 'general-ledger'
     | 'register'
     | 'analytic'
-    | 'statement';
+    | 'statement'
+    | 'vat-ledger';
   params: Record<string, string | number>;
 }) {
   const href = (format: 'xlsx' | 'pdf') =>

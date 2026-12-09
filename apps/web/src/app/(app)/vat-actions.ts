@@ -39,13 +39,33 @@ const DocInput = z.object({
   taxEventDate: z.iso.date('Въведете дата на данъчното събитие.'),
   counterpartyId: z.uuid('Изберете контрагент.'),
   relatedId: z.union([z.uuid(), z.literal('')]).transform((v) => v || null),
+  ledgerMonth: z.union([z.iso.date(), z.literal('')]).default(''),
+  goodsDescription: z.string().trim().max(200).default(''),
   lines: z
     .array(
       z.object({
         accountId: z.uuid('Изберете сметка.'),
         description: z.string().max(500),
         net: Money,
-        rateKey: z.string().regex(/^vat_rate_[a-z0-9_]+$/, 'Изберете ставка.'),
+        treatment: z.enum([
+          'domestic_20',
+          'domestic_9',
+          'zero_ch3',
+          'zero_icd',
+          'zero_140_146_173',
+          'services_21_2',
+          'supply_69_2',
+          'exempt',
+          'triangular_sale',
+          'no_credit',
+          'full_credit',
+          'partial_credit',
+          'triangular_purchase',
+        ]),
+        rateKey: z
+          .string()
+          .regex(/^vat_rate_[a-z0-9_]+$/, 'Изберете ставка.')
+          .nullable(),
         vat: Money,
       }),
     )
@@ -64,7 +84,12 @@ export async function saveVatDocument(
   if (p.data.kind !== 'invoice' && !p.data.relatedId) {
     return { error: 'Изберете фактурата, която известието коригира.' };
   }
-  const r = await postVatDocument(appPool, scope.tenant, p.data);
+  const { ledgerMonth, goodsDescription, ...rest } = p.data;
+  const r = await postVatDocument(appPool, scope.tenant, {
+    ...rest,
+    ...(ledgerMonth ? { ledgerMonth } : {}),
+    ...(goodsDescription ? { goodsDescription } : {}),
+  });
   return r.ok
     ? { documentId: r.documentId, entryNumber: r.entryNumber }
     : { error: 'Документът не е осчетоводен.', problems: r.problems };

@@ -5,6 +5,7 @@ import { toPdf } from '@/lib/export/pdf';
 import { contentDisposition, type ReportTable } from '@/lib/export/table';
 import { toXlsx } from '@/lib/export/xlsx';
 import { periodLabel } from '@/lib/period';
+import { vatLedger, vatLedgerTable } from '@/lib/vat-ledger';
 import {
   accountCard,
   accountCardTable,
@@ -33,6 +34,7 @@ const Query = z.object({
   to: z.string().optional(),
   id: z.uuid().optional(),
   by: z.enum(['counterparty', 'document', 'cost_object']).optional(),
+  book: z.enum(['sales', 'purchases']).optional(),
 });
 
 const MIME = {
@@ -87,6 +89,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ report: 
     const st = await counterpartyStatement(tenant, q.data.id, period.id, from, to);
     if (!st.counterparty) return fail(404, 'Контрагентът не е намерен.');
     table = statementTable(st, meta);
+  } else if (report === 'vat-ledger') {
+    const led = await vatLedger(tenant, period.id, q.data.book ?? 'sales');
+    table = vatLedgerTable(led, {
+      company: ctx.company.name,
+      label: periodLabel(period),
+      currency: period.ledgerCurrency,
+    });
   } else if (report === 'journal') {
     table = journalTable(await journalList(tenant, period.id), {
       ...meta,

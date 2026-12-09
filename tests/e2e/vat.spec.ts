@@ -8,7 +8,7 @@ test.use({ storageState: OWNER_STATE });
 // Account codes and the counterparty are illustrative test data. The VAT rate is the one
 // stored from ЗДДС чл. 66, ал. 1 (migration 20261129100000, source in docs/legal/vat).
 test.describe('VAT documents, keyboard first', () => {
-  test('settings, a purchase invoice at the standard rate, three themes', async ({
+  test('settings, a purchase and a sale, the two ledgers, three themes', async ({
     page,
     context,
   }) => {
@@ -26,8 +26,11 @@ test.describe('VAT documents, keyboard first', () => {
     await page.goto('/accounts');
     for (const [code, name] of [
       ['401', 'Доставчици'],
+      ['411', 'Клиенти'],
       ['4531', 'Начислен ДДС за покупките'],
+      ['4532', 'Начислен ДДС за продажбите'],
       ['601', 'Разходи за материали'],
+      ['703', 'Приходи от услуги'],
     ]) {
       await page.getByLabel('Код').fill(code);
       await page.getByLabel('Наименование').fill(name);
@@ -46,6 +49,10 @@ test.describe('VAT documents, keyboard first', () => {
     await page
       .getByLabel('ДДС за покупките')
       .selectOption({ label: '4531 Начислен ДДС за покупките' });
+    await page.getByLabel('Клиенти (продажби)').selectOption({ label: '411 Клиенти' });
+    await page
+      .getByLabel('ДДС за продажбите')
+      .selectOption({ label: '4532 Начислен ДДС за продажбите' });
     await page.getByRole('button', { name: 'Запази' }).press('Enter');
     await expect(page.getByText('Настройките са запазени.')).toBeVisible();
     await page.reload();
@@ -83,10 +90,43 @@ test.describe('VAT documents, keyboard first', () => {
     await expect(row).toContainText('100,00');
     await expect(row).toContainText('20,00');
 
+    // A sale: one line at 20 %, one exempt (no rate, no VAT).
+    await page.goto('/vat/new');
+    await page.getByLabel('Покупка или продажба').selectOption('sale');
+    await page.getByLabel('Контрагент').selectOption({ label: 'Доставчик А' });
+    await page.getByLabel('Номер на документа').fill('0000000001');
+    await page.getByLabel('Ред 1, сметка').selectOption({ label: '703 Приходи от услуги' });
+    await page.getByLabel('Ред 1, данъчна основа').fill('200');
+    await expect(page.getByLabel('Ред 1, вид облагане')).toHaveValue('domestic_20');
+    await expect(page.getByLabel('Ред 1, ДДС')).toHaveValue('40,00');
+    await page.getByLabel('Ред 1, ДДС').press('Enter'); // a new line
+    await page.getByLabel('Ред 2, сметка').selectOption({ label: '703 Приходи от услуги' });
+    await page.getByLabel('Ред 2, данъчна основа').fill('50');
+    await page.getByLabel('Ред 2, вид облагане').selectOption('exempt');
+    await expect(page.getByLabel('Ред 2, ставка')).toBeDisabled();
+    await expect(page.getByLabel('Ред 2, ДДС')).toHaveValue('0,00');
+    await page.getByLabel('Ред 2, ДДС').press('Control+Enter');
+    await expect(page.getByText(/Фактура № 0000000001 е осчетоводен\(а\)/)).toBeVisible();
+
+    // The ledgers (ППЗДДС приложение № 12).
+    await page.goto('/vat/ledger?book=sales');
+    await expect(page.getByTestId('led-02-10')).toHaveText('200,00'); // the exempt is not in 02-10
+    await expect(page.getByTestId('led-02-20')).toHaveText('40,00');
+    await expect(page.getByTestId('led-02-19')).toHaveText('50,00');
+    await page.getByRole('link', { name: 'Дневник за покупките' }).click();
+    await expect(page.getByTestId('led-03-31')).toHaveText('100,00');
+    await expect(page.getByTestId('led-03-41')).toHaveText('20,00');
+    const xlsx = await page.request.get(
+      (await page.getByRole('link', { name: 'Excel', exact: true }).getAttribute('href')) ?? '',
+    );
+    expect(xlsx.headers()['content-type']).toContain('spreadsheetml');
+
     await checkThemes(page, context, {
       'vat-list': '/vat',
       'vat-settings': '/vat/settings',
       'vat-new': '/vat/new',
+      'vat-ledger-sales': '/vat/ledger?book=sales',
+      'vat-ledger-purchases': '/vat/ledger?book=purchases',
     });
   });
 });

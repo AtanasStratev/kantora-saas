@@ -5,10 +5,16 @@ import {
   lineVat,
   parseAmount,
   parseQuickDate,
+  defaultTreatment,
+  PURCHASE_TREATMENTS,
+  SALE_TREATMENTS,
+  TREATMENT_LABEL,
+  treatmentRate,
   VAT_KIND_LABEL,
   vatTotals,
   type PeriodContext,
   type VatDocumentKind,
+  type VatTreatment,
 } from '@kantora/domain';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
@@ -21,18 +27,47 @@ type Row = {
   accountId: string;
   description: string;
   net: string;
+  treatment: VatTreatment;
   rateKey: string;
   vat: string;
   vatEdited: boolean;
 };
-const emptyRow = (rateKey = ''): Row => ({
+const STANDARD = 'vat_rate_standard';
+const emptyRow = (direction: 'purchase' | 'sale', rateKey = STANDARD): Row => ({
   accountId: '',
   description: '',
   net: '',
+  treatment: defaultTreatment(direction, rateKey),
   rateKey,
   vat: '',
   vatEdited: false,
 });
+
+/** "2026-03-01" → "март 2026". */
+const MONTHS = [
+  'януари',
+  'февруари',
+  'март',
+  'април',
+  'май',
+  'юни',
+  'юли',
+  'август',
+  'септември',
+  'октомври',
+  'ноември',
+  'декември',
+];
+const monthLabel = (iso: string) => `${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
+/** The tax event month and the 12 after it (ЗДДС чл. 72, ал. 1). */
+function ledgerMonths(taxDate: string): string[] {
+  const y = Number(taxDate.slice(0, 4));
+  const m = Number(taxDate.slice(5, 7)) - 1;
+  return Array.from({ length: 13 }, (_, k) => {
+    const d = new Date(Date.UTC(y, m + k, 1));
+    return d.toISOString().slice(0, 10);
+  });
+}
 
 const money = (t: string) => {
   const r = parseAmount(t);
@@ -68,7 +103,9 @@ export function VatDocumentForm({
   const [number, setNumber] = useState('');
   const [issueText, setIssueText] = useState(formatDate(defaultDate));
   const [taxText, setTaxText] = useState('');
-  const [rows, setRows] = useState<Row[]>([emptyRow()]);
+  const [rows, setRows] = useState<Row[]>([emptyRow('purchase')]);
+  const [ledgerMonth, setLedgerMonth] = useState('');
+  const [goods, setGoods] = useState('');
   const [error, setError] = useState('');
   const [problems, setProblems] = useState<string[]>([]);
   const [done, setDone] = useState('');
@@ -88,6 +125,15 @@ export function VatDocumentForm({
       rs.map((r, k) => {
         if (k !== i) return r;
         const next = { ...r, ...patch };
+        // The treatment decides the rate (a fixed one, none, or the supplier's for a purchase).
+        const needed = treatmentRate(next.treatment);
+        if (needed === null) {
+          next.rateKey = '';
+          next.vat = '0,00';
+          next.vatEdited = false;
+          return next;
+        }
+        if (needed !== 'any') next.rateKey = needed;
         const net = money(next.net);
         const pct = percentOf(next.rateKey);
         if (!next.vatEdited && net && pct !== undefined) next.vat = formatAmount(lineVat(net, pct));
@@ -128,11 +174,14 @@ export function VatDocumentForm({
       taxEventDate: tax.value,
       counterpartyId,
       relatedId,
+      ledgerMonth: direction === 'purchase' && ledgerMonth ? ledgerMonth : '',
+      goodsDescription: goods,
       lines: normalized.map((x) => ({
         accountId: x.accountId,
         description: x.description,
         net: x.netV as string,
-        rateKey: x.rateKey,
+        treatment: x.treatment,
+        rateKey: treatmentRate(x.treatment) === null ? null : x.rateKey,
         vat: x.vatV as string,
       })),
     });
@@ -144,7 +193,8 @@ export function VatDocumentForm({
     }
     setDone(`${VAT_KIND_LABEL[kind]} № ${number} е осчетоводен(а): статия № ${r.entryNumber}.`);
     setNumber('');
-    setRows([emptyRow(rows[0]?.rateKey)]);
+    setGoods('');
+    setRows([emptyRow(direction, rows[0]?.rateKey || STANDARD)]);
     router.refresh();
   }
 
@@ -166,8 +216,14 @@ export function VatDocumentForm({
             className={inputClass}
             value={direction}
             onChange={(e) => {
-              setDirection(e.target.value as 'purchase' | 'sale');
+              const d = e.target.value as 'purchase' | 'sale';
+              setDirection(d);
               setRelatedId('');
+              setLedgerMonth('');
+              // Treatments belong to a direction: start the lines again with its default.
+              setRows((rs) =>
+                rs.map((r) => ({ ...r, treatment: defaultTreatment(d, r.rateKey || STANDARD) })),
+              );
             }}
             autoFocus
           >
@@ -239,6 +295,32 @@ export function VatDocumentForm({
             onBlur={() => taxText.trim() && tax.ok && setTaxText(formatDate(tax.value))}
           />
         </label>
+        <label className={field}>
+          Вид на стоката/услугата в дневника (ако е различен от първия ред)
+          <input
+            className={inputClass}
+            value={goods}
+            maxLength={200}
+            onChange={(e) => setGoods(e.target.value)}
+          />
+        </label>
+        {direction === 'purchase' && taxDate ? (
+          <div className={field}>
+            <label htmlFor="vatdoc-5">В дневника за месец (чл. 72 ЗДДС)</label>
+            <select
+              id="vatdoc-5"
+              className={inputClass}
+              value={ledgerMonth || ledgerMonths(taxDate)[0]}
+              onChange={(e) => setLedgerMonth(e.target.value)}
+            >
+              {ledgerMonths(taxDate).map((m) => (
+                <option key={m} value={m}>
+                  {monthLabel(m)}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
         {kind !== 'invoice' ? (
           <div className={field}>
             <label htmlFor="vatdoc-4">Към фактура</label>
@@ -276,7 +358,8 @@ export function VatDocumentForm({
             </th>
             <th className="px-1 py-1 font-normal">Описание</th>
             <th className="w-32 px-1 py-1 text-right font-normal">Данъчна основа</th>
-            <th className="w-36 px-1 py-1 font-normal">Ставка</th>
+            <th className="w-64 px-1 py-1 font-normal">Вид облагане</th>
+            <th className="w-28 px-1 py-1 font-normal">Ставка</th>
             <th className="w-28 px-1 py-1 text-right font-normal">ДДС</th>
           </tr>
         </thead>
@@ -323,9 +406,24 @@ export function VatDocumentForm({
               </td>
               <td className="px-1 py-1">
                 <select
+                  aria-label={`Ред ${i + 1}, вид облагане`}
+                  className={`${inputClass} w-full`}
+                  value={r.treatment}
+                  onChange={(e) => update(i, { treatment: e.target.value as VatTreatment })}
+                >
+                  {(direction === 'purchase' ? PURCHASE_TREATMENTS : SALE_TREATMENTS).map((t) => (
+                    <option key={t} value={t}>
+                      {TREATMENT_LABEL[t]}
+                    </option>
+                  ))}
+                </select>
+              </td>
+              <td className="px-1 py-1">
+                <select
                   aria-label={`Ред ${i + 1}, ставка`}
                   className={`${inputClass} w-full`}
                   value={r.rateKey}
+                  disabled={treatmentRate(r.treatment) !== 'any'}
                   onChange={(e) => update(i, { rateKey: e.target.value })}
                 >
                   <option value="">—</option>
@@ -348,7 +446,7 @@ export function VatDocumentForm({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && i === rows.length - 1) {
                       e.preventDefault();
-                      setRows((rs) => [...rs, emptyRow(r.rateKey)]);
+                      setRows((rs) => [...rs, emptyRow(direction, r.rateKey || STANDARD)]);
                     }
                   }}
                 />
@@ -365,12 +463,13 @@ export function VatDocumentForm({
               {formatAmount(totals.net)}
             </td>
             <td />
+            <td />
             <td className="px-2 py-2 text-right tabular-nums" data-testid="vat-vat">
               {formatAmount(totals.vat)}
             </td>
           </tr>
           <tr className="font-semibold">
-            <td colSpan={5} className="px-1 py-1 text-right">
+            <td colSpan={6} className="px-1 py-1 text-right">
               Сума за плащане
             </td>
             <td className="px-2 py-1 text-right tabular-nums" data-testid="vat-gross">

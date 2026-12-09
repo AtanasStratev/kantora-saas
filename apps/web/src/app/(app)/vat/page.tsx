@@ -35,6 +35,12 @@ export default async function VatPage() {
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-semibold">Документи по ДДС — {periodLabel(ctx.period)}</h1>
         <span className="ml-auto flex items-center gap-3">
+          <Link href="/vat/ledger?book=sales" className="text-accent underline">
+            Дневник за продажбите
+          </Link>
+          <Link href="/vat/ledger?book=purchases" className="text-accent underline">
+            Дневник за покупките
+          </Link>
           <Link href="/vat/settings" className="text-accent underline">
             Настройки на ДДС
           </Link>
@@ -49,8 +55,7 @@ export default async function VatPage() {
         </span>
       </div>
       <p role="note" className="mb-3 max-w-3xl text-sm text-fg-muted">
-        Дневниците, справката-декларацията и файловете за НАП ще бъдат добавени, когато официалното
-        описание на файловете от НАП е в програмата.
+        Справката-декларацията и файловете за НАП (по ППЗДДС, приложение № 12) следват.
       </p>
       {docs.length === 0 ? (
         <EmptyState
