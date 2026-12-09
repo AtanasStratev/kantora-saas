@@ -1,4 +1,5 @@
 import { can, formatAmount, formatDate, isRole } from '@kantora/domain';
+import { vatNumberChecks } from '@kantora/db';
 import Decimal from 'decimal.js';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -7,8 +8,10 @@ import { EmptyState } from '@/components/ui';
 import { ExportLinks } from '@/components/ExportLinks';
 import { ReportRangeNav, SCREEN_ROW_LIMIT } from '@/components/ReportRangeNav';
 import { getAppContext } from '@/lib/context';
+import { appPool } from '@/lib/db';
 import { periodLabel } from '@/lib/period';
 import { counterpartyStatement, monthRange, rangeLabel } from '@/lib/reports';
+import { ViesCheck } from './ViesCheck';
 
 const bal = (v: string) => {
   const d = new Decimal(v);
@@ -47,6 +50,10 @@ export default async function CounterpartyStatementPage({
   const st = await counterpartyStatement(tenant, id, period.id, from, to);
   if (!st.counterparty) notFound();
   const lines = st.lines.slice(0, SCREEN_ROW_LIMIT);
+  const vatNumber = st.counterparty.vat_number;
+  // VIES checks only numbers of other member states (ADR-0023).
+  const viesChecks =
+    vatNumber && !vatNumber.startsWith('BG') ? await vatNumberChecks(appPool, tenant, id) : [];
 
   return (
     <div className="max-w-5xl">
@@ -61,6 +68,14 @@ export default async function CounterpartyStatementPage({
         {st.counterparty.vat_number ? `ДДС ${st.counterparty.vat_number} · ` : ''}
         {ctx.company.name} · {rangeLabel(from, to, period.year)} · в {period.ledgerCurrency}
       </p>
+      {vatNumber && !vatNumber.startsWith('BG') ? (
+        <ViesCheck
+          vatNumber={vatNumber}
+          counterpartyId={id}
+          checks={viesChecks}
+          canCheck={can(role, 'accounting.post')}
+        />
+      ) : null}
       <ReportRangeNav month={period.month} monthLabel={periodLabel(period)} year={period.year}>
         {st.accounts.length > 0 ? (
           <ExportLinks report="statement" params={{ id, from, to }} />

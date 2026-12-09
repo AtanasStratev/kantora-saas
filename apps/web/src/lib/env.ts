@@ -14,10 +14,19 @@ const Env = z
     SMTP_URL: z.string().min(1),
     MAIL_FROM: z.string().min(3),
     AUTH_RATE_LIMIT_MULTIPLIER: z.coerce.number().int().min(1).max(100).default(1),
+    // VIES REST base (ADR-0023). Development and e2e use the app's own stand-in
+    // (/api/dev/vies); production refuses anything but the official https service.
+    VIES_API_URL: z.url().default('https://ec.europa.eu/taxation_customs/vies/rest-api'),
   })
   .refine((e) => e.NODE_ENV !== 'production' || e.AUTH_RATE_LIMIT_MULTIPLIER === 1, {
     message: 'AUTH_RATE_LIMIT_MULTIPLIER must be 1 in production',
-  });
+  })
+  .refine(
+    (e) =>
+      e.NODE_ENV !== 'production' ||
+      e.VIES_API_URL === 'https://ec.europa.eu/taxation_customs/vies/rest-api',
+    { message: 'VIES_API_URL must be the official service in production' },
+  );
 type Env = z.infer<typeof Env>;
 
 /**
@@ -34,6 +43,7 @@ const BUILD_PLACEHOLDERS: Env = {
   AUTH_RATE_LIMIT_MULTIPLIER: 1,
   SMTP_URL: 'smtp://build-placeholder.invalid:25',
   MAIL_FROM: 'build@placeholder.invalid',
+  VIES_API_URL: 'https://ec.europa.eu/taxation_customs/vies/rest-api',
 };
 
 export const env: Env =

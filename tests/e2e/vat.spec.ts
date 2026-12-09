@@ -223,6 +223,21 @@ test.describe('VAT documents, keyboard first', () => {
     await page.reload();
     await expect(page.locator('body')).not.toContainText('0000000000');
 
+    // VIES check of the customer's VAT number (the app's stand-in for VIES in tests).
+    await page.goto('/counterparties');
+    await page.getByRole('link', { name: 'Kunde GmbH' }).click();
+    await expect(page).toHaveURL(/\/counterparties\/[0-9a-f-]{36}$/);
+    const counterpartyUrl = new URL(page.url()).pathname;
+    await expect(page.getByText('не е проверяван')).toBeVisible();
+    await page.getByRole('button', { name: 'Провери във VIES' }).press('Enter');
+    await expect(
+      page.getByRole('status').filter({ hasText: 'DE000000001 е валиден във VIES.' }),
+    ).toBeVisible();
+    await expect(page.getByTestId('vies-last')).toContainText('валиден');
+    const check = page.getByRole('table', { name: 'Проверки във VIES' });
+    await expect(check).toContainText('TEST000000001'); // the consultation number
+    await expect(check).toContainText('ТЕСТОВ КОНТРАГЕНТ');
+
     // Reconciliation of the ledgers with the VAT accounts chosen in the settings.
     await page.goto('/vat');
     await page.getByRole('link', { name: 'Равняване' }).click();
@@ -244,6 +259,7 @@ test.describe('VAT documents, keyboard first', () => {
       'vat-return': '/vat/return',
       'vat-vies': '/vat/vies',
       'vat-reconciliation': '/vat/reconciliation',
+      'counterparty-vies': counterpartyUrl,
     });
   });
 });

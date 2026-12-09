@@ -8,7 +8,9 @@ import {
   viesFile,
 } from '@kantora/domain';
 import {
+  counterpartyVatNumber,
   postVatDocument,
+  recordVatNumberCheck,
   saveCompanyVatNumber,
   saveVatSettings,
   saveViesSettings,
@@ -18,6 +20,8 @@ import {
 import { zipSync } from 'fflate';
 import { z } from 'zod';
 import { companyScope } from '@/lib/company-scope';
+import { env } from '@/lib/env';
+import { checkVatNumber } from '@/lib/vies/client';
 import { appPool } from '@/lib/db';
 
 type Result<T = object> = ({ error?: undefined } & T) | { error: string; problems?: string[] };
@@ -266,5 +270,30 @@ export async function downloadVies(input: {
     // приложение № 15: the file НАП accepts is named VIES.TXT.
     fileName: 'VIES.TXT',
     base64: Buffer.from(encodeCp1251(file)).toString('base64'),
+  };
+}
+
+/**
+ * Checks the counterparty's VAT number in VIES and keeps the answer (ADR-0023). Sends only
+ * that number and the company's own VAT number (for the consultation number).
+ */
+export async function checkCounterpartyVat(
+  counterpartyId: string,
+): Promise<Result<{ status: 'valid' | 'invalid' | 'error'; message: string }>> {
+  const scope = await companyScope('accounting.post');
+  if ('error' in scope) return { error: scope.error };
+  if (!z.uuid().safeParse(counterpartyId).success) return { error: 'Невалиден контрагент.' };
+  const cp = await counterpartyVatNumber(appPool, scope.tenant, counterpartyId);
+  if (!cp) return { error: 'Контрагентът не е намерен.' };
+  if (!cp.vatNumber) return { error: 'Контрагентът няма ДДС номер.' };
+  const r = await checkVatNumber(cp.vatNumber, cp.companyVatNumber, { baseUrl: env.VIES_API_URL });
+  if (r.status === 'error' && /код на държава членка/.test(r.error)) return { error: r.error };
+  await recordVatNumberCheck(appPool, scope.tenant, counterpartyId, cp.vatNumber, r);
+  return {
+    status: r.status,
+    message:
+      r.status === 'error'
+        ? r.error
+        : `${cp.vatNumber} ${r.status === 'valid' ? 'е валиден' : 'не е валиден'} във VIES.`,
   };
 }
