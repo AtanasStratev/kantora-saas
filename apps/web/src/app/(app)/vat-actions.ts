@@ -1,5 +1,12 @@
 'use server';
-import { postVatDocument, saveVatSettings } from '@kantora/db';
+import { encodeCp1251, NO_CHOICES, parseVatNumber } from '@kantora/domain';
+import {
+  postVatDocument,
+  saveCompanyVatNumber,
+  saveVatSettings,
+  vatReturnPackage,
+} from '@kantora/db';
+import { zipSync } from 'fflate';
 import { z } from 'zod';
 import { companyScope } from '@/lib/company-scope';
 import { appPool } from '@/lib/db';
@@ -93,4 +100,88 @@ export async function saveVatDocument(
   return r.ok
     ? { documentId: r.documentId, entryNumber: r.entryNumber }
     : { error: 'Документът не е осчетоводен.', problems: r.problems };
+}
+
+/** The company's VAT number for the NAP files (owner and chief accountant). */
+export async function saveVatNumber(input: { vatNumber: string }): Promise<Result> {
+  const scope = await companyScope('company.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = parseVatNumber(String(input.vatNumber ?? ''));
+  if (!p.ok) return { error: p.error };
+  const ok = await saveCompanyVatNumber(appPool, scope.tenant, p.value);
+  return ok ? {} : { error: 'Нямате право да променяте данните на фирмата.' };
+}
+
+const Amount = z
+  .string()
+  .trim()
+  .regex(/^\d+(\.\d{1,2})?$/, 'Сумите са с до 2 знака след точката.');
+const ReturnInput = z.object({
+  coefficient: z
+    .string()
+    .trim()
+    .regex(/^\d(\.\d{1,2})?$/, 'Коефициентът е число от 0.00 до 1.00.'),
+  deducted: Amount,
+  refund80: Amount,
+  refund81: Amount,
+  refund82: Amount,
+  submitter: z.string().max(200),
+});
+export type ReturnInput = z.input<typeof ReturnInput>;
+
+const fix2 = (v: string) => (v.includes('.') ? v.padEnd(v.indexOf('.') + 3, '0') : `${v}.00`);
+
+async function returnPackage(input: ReturnInput) {
+  const scope = await companyScope('accounting.view');
+  if ('error' in scope) return { error: scope.error } as const;
+  if (!scope.period) return { error: 'Изберете период (месец).' } as const;
+  const p = ReturnInput.safeParse(input);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? 'Невалидни данни.' } as const;
+  const { submitter, ...c } = p.data;
+  const choices = {
+    ...NO_CHOICES,
+    coefficient: fix2(c.coefficient),
+    deducted: fix2(c.deducted),
+    refund80: fix2(c.refund80),
+    refund81: fix2(c.refund81),
+    refund82: fix2(c.refund82),
+  };
+  return {
+    pkg: await vatReturnPackage(appPool, scope.tenant, scope.period.id, choices, submitter),
+  };
+}
+
+/** The cells, problems and notices for the given choices (nothing is saved). */
+export async function previewVatReturn(
+  input: ReturnInput,
+): Promise<Result<{ cells: Record<string, string>; problems: string[]; notices: string[] }>> {
+  const r = await returnPackage(input);
+  if ('error' in r) return { error: r.error ?? '' };
+  return { cells: r.pkg.cells, problems: r.pkg.problems, notices: r.pkg.notices };
+}
+
+/**
+ * DEKLAR.TXT, PRODAGBI.TXT and POKUPKI.TXT in windows-1251, in one zip (ADR-0020).
+ * Nothing is produced while a problem remains.
+ */
+export async function downloadVatReturn(
+  input: ReturnInput,
+): Promise<Result<{ fileName: string; base64: string }>> {
+  const r = await returnPackage(input);
+  if ('error' in r) return { error: r.error ?? '' };
+  const { pkg } = r;
+  if (!pkg.files) return { error: 'Файловете не са създадени.', problems: pkg.problems };
+  const zip = zipSync(
+    {
+      'DEKLAR.TXT': encodeCp1251(pkg.files['DEKLAR.TXT']),
+      'PRODAGBI.TXT': encodeCp1251(pkg.files['PRODAGBI.TXT']),
+      'POKUPKI.TXT': encodeCp1251(pkg.files['POKUPKI.TXT']),
+    },
+    { level: 6 },
+  );
+  const period = pkg.month.slice(0, 4) + pkg.month.slice(5, 7);
+  return {
+    fileName: `DDS-${pkg.company.vatNumber ?? ''}-${period}.zip`,
+    base64: Buffer.from(zip).toString('base64'),
+  };
 }

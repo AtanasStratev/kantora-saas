@@ -1,10 +1,11 @@
 import { can, isRole } from '@kantora/domain';
-import { loadVatSettings, withTenant } from '@kantora/db';
+import { loadCompanyVatNumber, loadVatSettings, withTenant } from '@kantora/db';
 import Link from 'next/link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { loadAccounts } from '@/lib/ledger-data';
+import { VatNumberForm } from './VatNumberForm';
 import { VatSettingsForm } from './VatSettingsForm';
 
 /** Which accounts VAT documents post to (ADR-0018). The chart is data: no numbers in code. */
@@ -23,8 +24,9 @@ export default async function VatSettingsPage() {
     );
   }
   const tenant = { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id };
-  const [settings, accounts] = await Promise.all([
+  const [settings, vatNumber, accounts] = await Promise.all([
     withTenant(appPool, tenant, loadVatSettings),
+    withTenant(appPool, tenant, (c) => loadCompanyVatNumber(c, tenant.companyId)),
     loadAccounts(tenant),
   ]);
   return (
@@ -39,6 +41,8 @@ export default async function VatSettingsPage() {
         По кои сметки се осчетоводяват документите. Сметките с контрагент и документ получават
         контрагента и номера на документа.
       </p>
+      <VatNumberForm vatNumber={vatNumber ?? ''} canEdit={can(role, 'company.edit')} />
+      <h2 className="mb-2 text-base font-semibold">Сметки</h2>
       <VatSettingsForm
         canEdit={can(role, 'company.edit')}
         settings={settings}

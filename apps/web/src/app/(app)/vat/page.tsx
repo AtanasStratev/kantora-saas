@@ -41,6 +41,9 @@ export default async function VatPage() {
           <Link href="/vat/ledger?book=purchases" className="text-accent underline">
             Дневник за покупките
           </Link>
+          <Link href="/vat/return" className="text-accent underline">
+            Справка-декларация
+          </Link>
           <Link href="/vat/settings" className="text-accent underline">
             Настройки на ДДС
           </Link>

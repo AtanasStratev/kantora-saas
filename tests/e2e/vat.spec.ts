@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { unzipSync } from 'fflate';
 import { randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { checkThemes } from './a11y';
 import { OWNER_STATE } from './owner';
 
@@ -53,7 +55,7 @@ test.describe('VAT documents, keyboard first', () => {
     await page
       .getByLabel('ДДС за продажбите')
       .selectOption({ label: '4532 Начислен ДДС за продажбите' });
-    await page.getByRole('button', { name: 'Запази' }).press('Enter');
+    await page.getByRole('button', { name: 'Запази', exact: true }).press('Enter');
     await expect(page.getByText('Настройките са запазени.')).toBeVisible();
     await page.reload();
     await expect(page.getByLabel('Доставчици (покупки)')).toHaveValue(/.+/);
@@ -61,6 +63,7 @@ test.describe('VAT documents, keyboard first', () => {
     // A counterparty for the invoice (fictitious test data).
     await page.goto('/counterparties');
     await page.getByLabel('Наименование').fill('Доставчик А');
+    await page.getByLabel('ЕИК').fill('000000000');
     await page.getByLabel('Наименование').press('Enter');
     await expect(page.getByRole('link', { name: 'Доставчик А' })).toBeVisible();
 
@@ -70,7 +73,7 @@ test.describe('VAT documents, keyboard first', () => {
     await expect(
       page.getByRole('alert').filter({ hasText: 'Няма въведени ставки на ДДС' }),
     ).toHaveCount(0);
-    await page.getByLabel('Контрагент').selectOption({ label: 'Доставчик А' });
+    await page.getByLabel('Контрагент').selectOption({ label: 'Доставчик А (000000000)' });
     await page.getByLabel('Номер на документа').fill('0000000123');
     await page.getByLabel('Ред 1, сметка').selectOption({ label: '601 Разходи за материали' });
     await page.getByLabel('Ред 1, данъчна основа').fill('100');
@@ -93,7 +96,7 @@ test.describe('VAT documents, keyboard first', () => {
     // A sale: one line at 20 %, one exempt (no rate, no VAT).
     await page.goto('/vat/new');
     await page.getByLabel('Покупка или продажба').selectOption('sale');
-    await page.getByLabel('Контрагент').selectOption({ label: 'Доставчик А' });
+    await page.getByLabel('Контрагент').selectOption({ label: 'Доставчик А (000000000)' });
     await page.getByLabel('Номер на документа').fill('0000000001');
     await page.getByLabel('Ред 1, сметка').selectOption({ label: '703 Приходи от услуги' });
     await page.getByLabel('Ред 1, данъчна основа').fill('200');
@@ -121,12 +124,60 @@ test.describe('VAT documents, keyboard first', () => {
     );
     expect(xlsx.headers()['content-type']).toContain('spreadsheetml');
 
+    // The return: cells from the ledgers; no files while the company has no VAT number.
+    await page.goto('/vat');
+    await page.getByRole('link', { name: 'Справка-декларация' }).click();
+    await expect(page).toHaveURL('/vat/return');
+    await expect(page.getByTestId('cell-01-01')).toHaveText('200,00');
+    await expect(page.getByTestId('cell-01-20')).toHaveText('40,00');
+    await expect(page.getByTestId('cell-01-19')).toHaveText('50,00');
+    await expect(page.getByTestId('cell-01-41')).toHaveText('20,00');
+    await expect(page.getByTestId('cell-01-50')).toHaveText('20,00'); // 40 − 20 payable
+    await expect(page.getByText('Фирмата няма ДДС номер')).toBeVisible();
+    const download = page.getByRole('button', { name: 'Изтегли файловете за НАП' });
+    await expect(download).toBeDisabled();
+
+    // The company's VAT number (fictitious test value) in the VAT settings.
+    await page.goto('/vat/settings');
+    await page.getByLabel('ДДС номер на фирмата').fill('bg 000000000');
+    await page.getByLabel('ДДС номер на фирмата').press('Enter');
+    await expect(page.getByText('ДДС номерът е запазен.')).toBeVisible();
+    await page.reload();
+    await expect(page.getByLabel('ДДС номер на фирмата')).toHaveValue('BG000000000');
+
+    await page.goto('/vat/return');
+    await expect(page.getByText(/^Преди файловете/)).toHaveCount(0);
+    await page.getByLabel(/01-33/).fill('2');
+    await page.getByLabel(/01-33/).press('Enter'); // Изчисли
+    await expect(page.getByText(/Коефициентът/).first()).toBeVisible();
+    await expect(download).toBeDisabled();
+    await page.getByLabel(/01-33/).fill('0');
+    await page.getByLabel(/01-33/).press('Enter');
+    await expect(download).toBeEnabled();
+    const file = page.waitForEvent('download');
+    await download.press('Enter');
+    const zip = await file;
+    expect(zip.suggestedFilename()).toMatch(/^DDS-BG000000000-\d{6}\.zip$/);
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Файловете са изтеглени' }),
+    ).toBeVisible();
+    const files = unzipSync(await readFile(await zip.path()));
+    expect(Object.keys(files).sort()).toEqual(['DEKLAR.TXT', 'POKUPKI.TXT', 'PRODAGBI.TXT']);
+    // windows-1251, one record each; lengths from ППЗДДС приложение № 12.
+    expect(files['DEKLAR.TXT']).toHaveLength(151 + 29 * 15 + 4);
+    expect(files['PRODAGBI.TXT']).toHaveLength(167 + 17 * 15 + 2);
+    expect(files['POKUPKI.TXT']).toHaveLength(167 + 7 * 15 + 2);
+    expect(new TextDecoder('windows-1251').decode(files['DEKLAR.TXT']).slice(15, 65).trim()).toBe(
+      company,
+    );
+
     await checkThemes(page, context, {
       'vat-list': '/vat',
       'vat-settings': '/vat/settings',
       'vat-new': '/vat/new',
       'vat-ledger-sales': '/vat/ledger?book=sales',
       'vat-ledger-purchases': '/vat/ledger?book=purchases',
+      'vat-return': '/vat/return',
     });
   });
 });
