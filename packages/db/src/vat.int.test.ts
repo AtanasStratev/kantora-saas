@@ -5,6 +5,7 @@
  * for the test and removed afterwards; real rates come only from an official source.
  */
 import { encodeCp1251, lineVat, NO_CHOICES, recordLength, SALES_LAYOUT } from '@kantora/domain';
+import Decimal from 'decimal.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -20,6 +21,7 @@ import {
 } from './vat';
 import { vatReturnPackage } from './vat-return';
 import { saveViesSettings, viesPackage } from './vies';
+import { vatReconciliation } from './vat-reconciliation';
 import { withTenant, withUser, type TenantContext } from './tenant';
 
 const admin = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -542,6 +544,59 @@ describe('VIES-декларация (ADR-0021)', () => {
     expect(
       (await viesPackage(app, { ...other, companyId: owner.companyId }, periods[3]!)).vies.rows,
     ).toEqual([]);
+  });
+});
+
+describe('reconciliation of the ledgers with the VAT accounts (ADR-0022)', () => {
+  const side = async (book: 'sales' | 'purchases') => {
+    const r = await vatReconciliation(app, owner, periods[3]!);
+    expect(r.problems).toEqual([]);
+    return r.sides.find((s) => s.book === book)!;
+  };
+
+  it('the turnover is that of the trial balance; every difference is explained, none is left', async () => {
+    const tb = await trialBalance(app, owner, periods[3]!, 3, 3);
+    const row = (code: string) => tb.rows.find((r) => r.code === code)!;
+    const sales = await side('sales');
+    const purchases = await side('purchases');
+    // Reconciliation with the general ledger (CLAUDE.md, rule 5).
+    expect(sales.accountTurnover).toBe(
+      new Decimal(row('4532').tc).minus(row('4532').td).toFixed(2),
+    );
+    expect(purchases.accountTurnover).toBe(
+      new Decimal(row('4531').td).minus(row('4531').tc).toFixed(2),
+    );
+    expect(sales.account?.code).toBe('4532');
+    expect([sales.difference, sales.items, sales.unexplained]).toEqual(['0.00', [], '0.00']);
+    // The purchase posted in March but entered in the May ledger (чл. 72) explains the gap.
+    expect(purchases.items).toContainEqual({
+      reason: 'осчетоводен този месец, в дневника за 05.' + YEAR,
+      ref: 'Документ № 0000000200',
+      amount: '10.00',
+    });
+    expect(purchases.unexplained).toBe('0.00');
+  });
+
+  it('a reversal of a document entry shows as such while the document stays in the ledger', async () => {
+    const entry = await withTenant(app, owner, async (c) => {
+      const id = (
+        await c.query<{ entry_id: string }>(
+          `SELECT entry_id FROM app.vat_document WHERE number = '0000000100' AND direction = 'sale'`,
+        )
+      ).rows[0]!.entry_id;
+      return (
+        await c.query<{ id: string }>('SELECT app.reverse_entry($1, $2) AS id', [id, day(3, 28)])
+      ).rows[0]!.id;
+    });
+    expect(entry).toBeTruthy();
+    const sales = await side('sales');
+    expect(sales.items).toEqual([
+      expect.objectContaining({
+        reason: 'сторно на статията на документ № 0000000100 (документът е в дневника)',
+        amount: '-40.00',
+      }),
+    ]);
+    expect([sales.difference, sales.unexplained]).toEqual(['-40.00', '0.00']);
   });
 });
 
