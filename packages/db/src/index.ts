@@ -8,3 +8,4 @@ export * from './vat';
 export * from './vat-return';
 export * from './vies';
 export * from './vat-reconciliation';
+export * from './vies-check';

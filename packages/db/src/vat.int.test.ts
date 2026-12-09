@@ -22,6 +22,7 @@ import {
 import { vatReturnPackage } from './vat-return';
 import { saveViesSettings, viesPackage } from './vies';
 import { vatReconciliation } from './vat-reconciliation';
+import { counterpartyVatNumber, recordVatNumberCheck, vatNumberChecks } from './vies-check';
 import { withTenant, withUser, type TenantContext } from './tenant';
 
 const admin = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -600,6 +601,57 @@ describe('reconciliation of the ledgers with the VAT accounts (ADR-0022)', () =>
   });
 });
 
+describe('VIES checks of VAT numbers (ADR-0023)', () => {
+  const kunde = () =>
+    withTenant(
+      app,
+      owner,
+      async (c) =>
+        (await c.query<{ id: string }>(`SELECT id FROM app.counterparty WHERE name = 'Kunde GmbH'`))
+          .rows[0]!.id,
+    );
+
+  it('keeps every answer, newest first, with the consultation number; errors too', async () => {
+    const id = await kunde();
+    expect(await counterpartyVatNumber(app, owner, id)).toEqual({
+      vatNumber: 'DE000000001',
+      companyVatNumber: 'BG000000000',
+    });
+    await recordVatNumberCheck(app, owner, id, 'DE000000001', {
+      status: 'error',
+      error: 'VIES не отговори за номера (MS_UNAVAILABLE). Опитайте по-късно.',
+    });
+    await recordVatNumberCheck(app, owner, id, 'DE000000001', {
+      status: 'valid',
+      name: 'Kunde GmbH',
+      address: null,
+      requestDate: '2026-12-10T10:00:00Z',
+      requestIdentifier: 'WAPI000TEST',
+    });
+    const list = await vatNumberChecks(app, owner, id);
+    expect(list.map((x) => [x.status, x.requestIdentifier])).toEqual([
+      ['valid', 'WAPI000TEST'],
+      ['error', null],
+    ]);
+  });
+
+  it('a stored check is never changed or deleted by the application', async () => {
+    const id = await kunde();
+    await expect(
+      withTenant(app, owner, (c) =>
+        c.query(`UPDATE app.vat_number_check SET status = 'invalid' WHERE counterparty_id = $1`, [
+          id,
+        ]),
+      ),
+    ).rejects.toThrow(/permission denied/);
+    await expect(
+      withTenant(app, owner, (c) =>
+        c.query('DELETE FROM app.vat_number_check WHERE counterparty_id = $1', [id]),
+      ),
+    ).rejects.toThrow(/permission denied/);
+  });
+});
+
 describe('roles and isolation', () => {
   it('payroll and another office see no VAT documents; read-only cannot post', async () => {
     const member = async (role: string): Promise<Ctx> => {
@@ -637,6 +689,23 @@ describe('roles and isolation', () => {
     const other = await company();
     expect(await seen({ ...other, companyId: owner.companyId })).toBe(0);
     expect(await saveCompanyVatNumber(app, await member('accountant'), 'BG111111111')).toBe(false);
+    const checks = (ctx: Ctx) =>
+      withTenant(
+        app,
+        ctx,
+        async (c) => (await c.query('SELECT 1 FROM app.vat_number_check')).rowCount,
+      );
+    expect(await checks(await member('payroll'))).toBe(0);
+    expect(await checks({ ...other, companyId: owner.companyId })).toBe(0);
+    await expect(
+      recordVatNumberCheck(app, await member('read_only'), cp, 'DE000000001', {
+        status: 'invalid',
+        name: null,
+        address: null,
+        requestDate: null,
+        requestIdentifier: null,
+      }),
+    ).rejects.toThrow(/row-level security/);
     const ro = await postVatDocument(app, await member('read_only'), doc({ number: 'RO-1' }));
     expect(ro).toMatchObject({
       ok: false,
