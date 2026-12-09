@@ -19,6 +19,7 @@ import {
   vatRates,
 } from './vat';
 import { vatReturnPackage } from './vat-return';
+import { saveViesSettings, viesPackage } from './vies';
 import { withTenant, withUser, type TenantContext } from './tenant';
 
 const admin = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -454,6 +455,93 @@ describe('VAT return and the NAP files (ADR-0020)', () => {
 
   it('the VAT number is checked by format and changed only by the owner or chief accountant', async () => {
     await expect(saveCompanyVatNumber(app, owner, 'not a number')).rejects.toThrow();
+  });
+});
+
+describe('VIES-декларация (ADR-0021)', () => {
+  it('one row per foreign VAT number from the sales ledger; the company address is required', async () => {
+    const eu = await withTenant(
+      app,
+      owner,
+      async (c) =>
+        (
+          await c.query<{ id: string }>(
+            `INSERT INTO app.counterparty (office_id, company_id, name, vat_number)
+           VALUES ($1, $2, 'Kunde GmbH', 'DE000000001') RETURNING id`,
+            [owner.officeId, owner.companyId],
+          )
+        ).rows[0]!.id,
+    );
+    for (const [number, net, treatment] of [
+      ['0000000300', '500.00', 'zero_icd'],
+      ['0000000301', '120.00', 'services_21_2'],
+    ] as const) {
+      const r = await postVatDocument(
+        app,
+        owner,
+        doc({
+          direction: 'sale',
+          number,
+          counterpartyId: eu,
+          lines: [
+            {
+              accountId: acc['703']!,
+              description: 'Износ',
+              net,
+              treatment,
+              rateKey: treatment === 'zero_icd' ? 'vat_rate_zero' : null,
+              vat: '0.00',
+            },
+          ],
+        }),
+      );
+      if (!r.ok) throw new Error(r.problems.join(' '));
+    }
+    let pkg = await viesPackage(app, owner, periods[3]!);
+    expect(pkg.vies.rows.map((r) => [r.vatNumber, r.goods, r.services])).toEqual([
+      ['DE000000001', '500.00', '120.00'],
+    ]);
+    expect(pkg.vies.total).toBe('620.00');
+    // Reconciliation with the sales ledger: к3 = 02-15, к5 = 02-17.
+    const sales = await vatLedger(app, owner, periods[3]!, 'sales');
+    expect([sales.totals['02-15'], sales.totals['02-17']]).toEqual(['500.00', '120.00']);
+    expect(pkg.problems).toEqual([
+      'Въведете адреса за кореспонденция на фирмата (Настройки на ДДС).',
+    ]);
+    await saveViesSettings(app, owner, {
+      correspondenceAddress: 'гр. София, ул. Тестова 1',
+      name: 'Иван Иванов Иванов',
+      city: 'София',
+      postcode: '1000',
+      address: 'ул. Тестова 1',
+      capacity: 'R',
+    });
+    pkg = await viesPackage(app, owner, periods[3]!);
+    expect(pkg.problems).toEqual([]);
+    expect(pkg.settings.capacity).toBe('R');
+  });
+
+  it('no column for the ЕГН; the database refuses a bad postcode; others cannot write', async () => {
+    const cols = await admin.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_schema = 'app' AND table_name = 'vat_setting'`,
+    );
+    expect(cols.rows.map((c) => c.column_name).filter((c) => /egn|personal|lnch/i.test(c))).toEqual(
+      [],
+    );
+    const s = {
+      correspondenceAddress: 'x',
+      name: 'x',
+      city: 'x',
+      postcode: '10',
+      address: 'x',
+      capacity: 'R' as const,
+    };
+    await expect(saveViesSettings(app, owner, s)).rejects.toThrow(/check constraint/);
+    const other = await company();
+    expect(
+      (await viesPackage(app, { ...other, companyId: owner.companyId }, periods[3]!)).vies.rows,
+    ).toEqual([]);
   });
 });
 

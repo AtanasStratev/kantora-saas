@@ -357,6 +357,8 @@ export async function vatLedger(
       [periodId],
     );
     const month = p.rows[0]?.month ?? '';
+    // A period this user cannot see (RLS) has no ledger: empty, not an error.
+    if (!month) return { book, month, records: [], totals: {} };
     const docs = await c.query<{
       id: string;
       kind: VatDocumentKind;

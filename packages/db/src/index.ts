@@ -6,3 +6,4 @@ export * from './euro-conversion';
 export * from './import';
 export * from './vat';
 export * from './vat-return';
+export * from './vies';

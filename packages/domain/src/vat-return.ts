@@ -173,7 +173,7 @@ export function vatReturn(
 // ---------------------------------------------------------------------------
 // Fixed-width fields (приложение № 12, "Изисквания към съдържанието на полетата")
 // ---------------------------------------------------------------------------
-type Fmt = { kind: 'sym' | 'num' | 'date'; len: number };
+export type Fmt = { kind: 'sym' | 'num' | 'date'; len: number };
 export class FieldError extends Error {}
 
 /**
