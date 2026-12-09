@@ -47,6 +47,9 @@ export default async function VatPage() {
           <Link href="/vat/vies" className="text-accent underline">
             VIES-декларация
           </Link>
+          <Link href="/vat/reconciliation" className="text-accent underline">
+            Равняване
+          </Link>
           <Link href="/vat/settings" className="text-accent underline">
             Настройки на ДДС
           </Link>
@@ -60,9 +63,6 @@ export default async function VatPage() {
           ) : null}
         </span>
       </div>
-      <p role="note" className="mb-3 max-w-3xl text-sm text-fg-muted">
-        Справката-декларацията и файловете за НАП (по ППЗДДС, приложение № 12) следват.
-      </p>
       {docs.length === 0 ? (
         <EmptyState
           title="Няма документи за периода"

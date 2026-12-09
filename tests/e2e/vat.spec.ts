@@ -223,6 +223,18 @@ test.describe('VAT documents, keyboard first', () => {
     await page.reload();
     await expect(page.locator('body')).not.toContainText('0000000000');
 
+    // Reconciliation of the ledgers with the VAT accounts chosen in the settings.
+    await page.goto('/vat');
+    await page.getByRole('link', { name: 'Равняване' }).click();
+    await expect(page).toHaveURL('/vat/reconciliation');
+    await expect(page.getByTestId('rec-sales-ledger')).toHaveText('40,00');
+    await expect(page.getByTestId('rec-sales-account')).toHaveText('40,00');
+    await expect(page.getByTestId('rec-sales-status')).toHaveText('Дневникът и сметката съвпадат.');
+    await expect(page.getByTestId('rec-purchases-account')).toHaveText('20,00');
+    await expect(page.getByTestId('rec-purchases-status')).toHaveText(
+      'Дневникът и сметката съвпадат.',
+    );
+
     await checkThemes(page, context, {
       'vat-list': '/vat',
       'vat-settings': '/vat/settings',
@@ -231,6 +243,7 @@ test.describe('VAT documents, keyboard first', () => {
       'vat-ledger-purchases': '/vat/ledger?book=purchases',
       'vat-return': '/vat/return',
       'vat-vies': '/vat/vies',
+      'vat-reconciliation': '/vat/reconciliation',
     });
   });
 });
