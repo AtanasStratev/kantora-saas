@@ -4,13 +4,21 @@
  * roles and isolation. The rate used here is a FICTITIOUS test parameter (10 %), created
  * for the test and removed afterwards; real rates come only from an official source.
  */
-import { lineVat } from '@kantora/domain';
+import { encodeCp1251, lineVat, NO_CHOICES, recordLength, SALES_LAYOUT } from '@kantora/domain';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { analyticReport } from './analytic-reports';
 import { trialBalance } from './reports';
-import { postVatDocument, saveVatSettings, vatDocuments, vatLedger, vatRates } from './vat';
+import {
+  postVatDocument,
+  saveCompanyVatNumber,
+  saveVatSettings,
+  vatDocuments,
+  vatLedger,
+  vatRates,
+} from './vat';
+import { vatReturnPackage } from './vat-return';
 import { withTenant, withUser, type TenantContext } from './tenant';
 
 const admin = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -405,6 +413,50 @@ describe('VAT ledgers (ППЗДДС приложение № 12)', () => {
   });
 });
 
+describe('VAT return and the NAP files (ADR-0020)', () => {
+  it('nothing is exported while the company VAT number or a counterparty ID is missing', async () => {
+    const pkg = await vatReturnPackage(app, owner, periods[3]!, NO_CHOICES, 'Иван Иванов');
+    expect(pkg.files).toBeNull();
+    expect(pkg.problems).toContain('Фирмата няма ДДС номер (Настройки на ДДС).');
+    expect(pkg.problems).toContainEqual(
+      expect.stringMatching(/^Дневник за покупките, № 1 \(0000000001\): контрагентът няма/),
+    );
+    expect(
+      (await vatReturnPackage(app, owner, periods[3]!, NO_CHOICES, ' ')).problems,
+    ).toContainEqual(expect.stringMatching(/00-04/));
+  });
+
+  it('the cells equal the ledger totals; the files have one record per ledger row', async () => {
+    // Fictitious identifiers: test values only.
+    expect(await saveCompanyVatNumber(app, owner, 'BG000000000')).toBe(true);
+    await withTenant(app, owner, (c) =>
+      c.query(`UPDATE app.counterparty SET eik = '000000000' WHERE id = $1`, [cp]),
+    );
+    const pkg = await vatReturnPackage(app, owner, periods[3]!, NO_CHOICES, 'Иван Иванов');
+    expect(pkg.problems).toEqual([]);
+    const sales = await vatLedger(app, owner, periods[3]!, 'sales');
+    const purchases = await vatLedger(app, owner, periods[3]!, 'purchases');
+    // Reconciliation: the return is the ledgers' totals (ППЗДДС приложение № 12, DEKLAR).
+    expect(pkg.cells['01-01']).toBe(sales.totals['02-10']);
+    expect(pkg.cells['01-20']).toBe(sales.totals['02-20']);
+    expect(pkg.cells['01-41']).toBe(purchases.totals['03-41']);
+    const files = pkg.files!;
+    const sRecs = files['PRODAGBI.TXT'].split('\r\n');
+    expect(sRecs).toHaveLength(sales.records.length);
+    expect(sRecs.every((r) => r.length === recordLength(SALES_LAYOUT))).toBe(true);
+    expect(sRecs[0]!.slice(0, 15)).toBe('BG000000000    ');
+    expect(files['POKUPKI.TXT'].split('\r\n')).toHaveLength(purchases.records.length);
+    expect(files['DEKLAR.TXT']).not.toContain('\r\n');
+    expect(files['DEKLAR.TXT'].slice(15, 65).trimEnd()).toBe('ДДС ООД');
+    // windows-1251: one byte per character.
+    expect(encodeCp1251(files['DEKLAR.TXT'])).toHaveLength(files['DEKLAR.TXT'].length);
+  });
+
+  it('the VAT number is checked by format and changed only by the owner or chief accountant', async () => {
+    await expect(saveCompanyVatNumber(app, owner, 'not a number')).rejects.toThrow();
+  });
+});
+
 describe('roles and isolation', () => {
   it('payroll and another office see no VAT documents; read-only cannot post', async () => {
     const member = async (role: string): Promise<Ctx> => {
@@ -441,6 +493,7 @@ describe('roles and isolation', () => {
     expect(await seen(await member('payroll'))).toBe(0);
     const other = await company();
     expect(await seen({ ...other, companyId: owner.companyId })).toBe(0);
+    expect(await saveCompanyVatNumber(app, await member('accountant'), 'BG111111111')).toBe(false);
     const ro = await postVatDocument(app, await member('read_only'), doc({ number: 'RO-1' }));
     expect(ro).toMatchObject({
       ok: false,

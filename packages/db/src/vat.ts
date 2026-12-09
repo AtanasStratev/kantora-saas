@@ -409,3 +409,29 @@ export async function vatLedger(
     return { book, month, records, totals };
   });
 }
+
+/** The company's VAT number, for the NAP files (00-01, 02-00, 03-02). RLS: owner, chief. */
+export async function loadCompanyVatNumber(
+  c: PoolClient,
+  companyId: string,
+): Promise<string | null> {
+  const r = await c.query<{ vat_number: string | null }>(
+    'SELECT vat_number FROM app.company WHERE id = $1',
+    [companyId],
+  );
+  return r.rows[0]?.vat_number ?? null;
+}
+
+export async function saveCompanyVatNumber(
+  pool: Pool,
+  tenant: ReportTenant,
+  vatNumber: string | null,
+): Promise<boolean> {
+  return withTenant(pool, tenant, async (c) => {
+    const r = await c.query('UPDATE app.company SET vat_number = $2 WHERE id = $1', [
+      tenant.companyId,
+      vatNumber,
+    ]);
+    return r.rowCount === 1;
+  });
+}

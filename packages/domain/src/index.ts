@@ -13,3 +13,5 @@ export * from './euro-conversion';
 export * from './import';
 export * from './vat';
 export * from './vat-ledger';
+export * from './cp1251';
+export * from './vat-return';
