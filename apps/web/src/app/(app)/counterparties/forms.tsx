@@ -96,7 +96,7 @@ export function NewCostObjectForm() {
 }
 
 /** A checkbox that saves on change (Space toggles it); errors are shown next to it. */
-function SavingCheckbox({
+export function SavingCheckbox({
   label,
   checked,
   save,

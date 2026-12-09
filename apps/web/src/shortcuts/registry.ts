@@ -23,6 +23,7 @@ export type ShortcutId =
   | 'goCostObjects'
   | 'goImport'
   | 'goVat'
+  | 'goBank'
   | 'goRates'
   | 'newEntry'
   | 'entryTemplate'
@@ -125,6 +126,13 @@ export const SHORTCUTS: Shortcut[] = [
     keys: ['g', 'v'],
     sequence: true,
     label: 'Към документите по ДДС',
+    group: 'Навигация',
+  },
+  {
+    id: 'goBank',
+    keys: ['g', 'b'],
+    sequence: true,
+    label: 'Към банковите сметки',
     group: 'Навигация',
   },
   {
