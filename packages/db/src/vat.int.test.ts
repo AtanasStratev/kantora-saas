@@ -10,7 +10,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { analyticReport } from './analytic-reports';
 import { trialBalance } from './reports';
-import { postVatDocument, saveVatSettings, vatDocuments, vatRates } from './vat';
+import { postVatDocument, saveVatSettings, vatDocuments, vatLedger, vatRates } from './vat';
 import { withTenant, withUser, type TenantContext } from './tenant';
 
 const admin = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -119,7 +119,8 @@ const doc = (over: Partial<Parameters<typeof postVatDocument>[2]> = {}) => ({
       accountId: acc['601']!,
       description: 'Материали',
       net: '100.00',
-      rateKey: RATE,
+      treatment: 'full_credit' as const,
+      rateKey: RATE as string | null,
       vat: '10.00',
     },
   ],
@@ -206,8 +207,9 @@ describe('VAT documents', () => {
             accountId: acc['703']!,
             description: 'Услуга',
             net: '19.99',
-            rateKey: RATE,
-            vat: '1.99',
+            treatment: 'domestic_20' as const,
+            rateKey: 'vat_rate_standard',
+            vat: '3.99',
           },
         ],
       }),
@@ -215,7 +217,7 @@ describe('VAT documents', () => {
     expect(sale).toEqual({
       ok: false,
       problems: [
-        `Ред 1: ДДС на продажба е ${lineVat('19.99', '10').replace('.', ',')} (по ставката).`,
+        `Ред 1: ДДС на продажба е ${lineVat('19.99', '20').replace('.', ',')} (по ставката).`,
       ],
     });
     const docs = await vatDocuments(app, owner, periods[3]!);
@@ -244,8 +246,8 @@ describe('VAT documents', () => {
           [owner.officeId, owner.companyId, day(7, 1), cp],
         );
         await c.query(
-          `INSERT INTO app.vat_document_line (office_id, company_id, document_id, line_no, account_id, net_amount, rate_key, rate_percent, vat_amount)
-           VALUES ($1, $2, $3, 1, $4, 10, 'vat_rate_made_up', 20, 2)`,
+          `INSERT INTO app.vat_document_line (office_id, company_id, document_id, line_no, account_id, net_amount, treatment, rate_key, rate_percent, vat_amount)
+           VALUES ($1, $2, $3, 1, $4, 10, 'full_credit', 'vat_rate_made_up', 20, 2)`,
           [owner.officeId, owner.companyId, d.rows[0]!.id, acc['601']],
         );
         const e = await c.query<{ id: string }>(
@@ -277,6 +279,129 @@ describe('VAT documents', () => {
       ok: false,
       problems: ['Документ с този номер вече има.'],
     });
+  });
+});
+
+describe('VAT ledgers (ППЗДДС приложение № 12)', () => {
+  it('the purchase ledger of March: the invoice and its credit note (negative), numbered 1, 2', async () => {
+    const led = await vatLedger(app, owner, periods[3]!, 'purchases');
+    expect(
+      led.records.map((r) => [r.seq, r.kindCode, r.number, r.fields['03-31'], r.fields['03-41']]),
+    ).toEqual([
+      [1, '01', '0000000001', '100.00', '10.00'],
+      [2, '03', '0000000002', '-20.00', '-2.00'],
+    ]);
+    expect([led.totals['03-31'], led.totals['03-41']]).toEqual(['80.00', '8.00']);
+  });
+
+  it('a sale at the standard rate and an exempt sale go to their columns; exempt has no rate', async () => {
+    const sale = await postVatDocument(
+      app,
+      owner,
+      doc({
+        direction: 'sale',
+        number: '0000000100',
+        lines: [
+          {
+            accountId: acc['703']!,
+            description: 'Услуга',
+            net: '200.00',
+            treatment: 'domestic_20',
+            rateKey: 'vat_rate_standard',
+            vat: '40.00',
+          },
+          {
+            accountId: acc['703']!,
+            description: 'Освободена',
+            net: '50.00',
+            treatment: 'exempt',
+            rateKey: null,
+            vat: '0.00',
+          },
+        ],
+      }),
+    );
+    if (!sale.ok) throw new Error(sale.problems.join(' '));
+    const led = await vatLedger(app, owner, periods[3]!, 'sales');
+    const r = led.records.find((x) => x.number === '0000000100')!;
+    expect([
+      r.fields['02-10'],
+      r.fields['02-11'],
+      r.fields['02-21'],
+      r.fields['02-19'],
+      r.fields['02-20'],
+    ]).toEqual(['200.00', '200.00', '40.00', '50.00', '40.00']);
+    expect(
+      await postVatDocument(
+        app,
+        owner,
+        doc({
+          direction: 'sale',
+          number: '0000000101',
+          lines: [
+            {
+              accountId: acc['703']!,
+              description: 'x',
+              net: '1.00',
+              treatment: 'exempt',
+              rateKey: 'vat_rate_standard',
+              vat: '0.20',
+            },
+          ],
+        }),
+      ),
+    ).toEqual({ ok: false, problems: ['Ред 1: при този вид облагане няма ДДС.'] });
+  });
+
+  it('a purchase may go to a later ledger month, at most 12 months after the tax event (чл. 72)', async () => {
+    const later = await postVatDocument(
+      app,
+      owner,
+      doc({ number: '0000000200', ledgerMonth: day(5, 1) }),
+    );
+    expect(later.ok).toBe(true);
+    expect(
+      (await vatLedger(app, owner, periods[5]!, 'purchases')).records.map((r) => r.number),
+    ).toEqual(['0000000200']);
+    expect(
+      (await vatLedger(app, owner, periods[3]!, 'purchases')).records.map((r) => r.number),
+    ).not.toContain('0000000200');
+    const tooEarly = await postVatDocument(
+      app,
+      owner,
+      doc({ number: '0000000201', ledgerMonth: day(2, 1) }),
+    );
+    expect(tooEarly).toMatchObject({
+      ok: false,
+      problems: [expect.stringContaining('vat_document_ledger_month_check')],
+    });
+  });
+
+  it('the database refuses a treatment that does not fit the rate or the direction', async () => {
+    const [first] = await vatDocuments(app, owner, periods[3]!);
+    await expect(
+      withTenant(app, owner, async (c) => {
+        const d = await c.query<{ id: string }>(
+          `INSERT INTO app.vat_document (office_id, company_id, direction, kind, number, issue_date, tax_event_date, counterparty_id, ledger_month)
+           VALUES ($1, $2, 'sale', 'invoice', 'T-1', $3, $3, $4, date_trunc('month', $3::date)::date) RETURNING id`,
+          [owner.officeId, owner.companyId, day(3, 9), cp],
+        );
+        await c.query(
+          `INSERT INTO app.vat_document_line (office_id, company_id, document_id, line_no, account_id, net_amount, treatment, rate_key, rate_percent, vat_amount)
+           VALUES ($1, $2, $3, 1, $4, 10, 'domestic_20', 'vat_rate_reduced_9', 9, 0.9)`,
+          [owner.officeId, owner.companyId, d.rows[0]!.id, acc['703']],
+        );
+      }),
+    ).rejects.toThrow(/vat_document_line_treatment_rate_check/);
+    await expect(
+      withTenant(app, owner, (c) =>
+        c.query(
+          `INSERT INTO app.vat_document_line (office_id, company_id, document_id, line_no, account_id, net_amount, treatment, rate_key, rate_percent, vat_amount)
+           VALUES ($1, $2, $3, 9, $4, 10, 'domestic_20', 'vat_rate_standard', 20, 2)`,
+          [owner.officeId, owner.companyId, first!.id, acc['601']],
+        ),
+      ),
+    ).rejects.toThrow();
   });
 });
 

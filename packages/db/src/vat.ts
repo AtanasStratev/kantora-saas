@@ -1,10 +1,15 @@
 import {
+  purchaseLedgerFields,
+  salesLedgerFields,
+  treatmentRate,
+  VAT_KIND_CODE,
   vatDocumentProblems,
   vatPostingLines,
   type VatDirection,
   type VatDocumentKind,
   type VatLine,
   type VatSettings,
+  type VatTreatment,
 } from '@kantora/domain';
 import Decimal from 'decimal.js';
 import { DatabaseError, type Pool, type PoolClient } from 'pg';
@@ -86,7 +91,19 @@ export type VatDocumentInput = {
   taxEventDate: string;
   counterpartyId: string;
   relatedId: string | null;
-  lines: { accountId: string; description: string; net: string; rateKey: string; vat: string }[];
+  /** First day of the ledger month; default the month of the tax event (ЗДДС чл. 72). */
+  ledgerMonth?: string;
+  /** "Вид на стоката/услугата" in the ledger (default: the first line's description). */
+  goodsDescription?: string;
+  lines: {
+    accountId: string;
+    description: string;
+    net: string;
+    treatment: VatTreatment;
+    /** null for the treatments without tax. */
+    rateKey: string | null;
+    vat: string;
+  }[];
 };
 
 export type VatPostResult =
@@ -118,24 +135,39 @@ export async function postVatDocument(
         ).rows.map((a) => [a.id, a.code]),
       );
       const problems: string[] = [];
-      const lines: VatLine[] = input.lines.map((l, i) => {
-        const percent = rates.get(l.rateKey);
-        if (percent === undefined) {
-          problems.push(
-            `Ред ${i + 1}: няма проверена ставка „${l.rateKey}“ към ${input.taxEventDate.split('-').reverse().join('.')}.`,
-          );
-        }
-        if (!accounts.has(l.accountId)) problems.push(`Ред ${i + 1}: изберете сметка.`);
-        return {
-          accountId: l.accountId,
-          accountCode: accounts.get(l.accountId) ?? '',
-          description: l.description,
-          net: l.net,
-          rateKey: l.rateKey,
-          ratePercent: percent ?? '0',
-          vat: l.vat,
-        };
-      });
+      const lines: (VatLine & { treatment: VatTreatment; rateKeyOrNull: string | null })[] =
+        input.lines.map((l, i) => {
+          const needed = treatmentRate(l.treatment);
+          let percent: string | undefined = '0';
+          if (needed === null) {
+            if (l.rateKey !== null || !/^0(\.0+)?$/.test(l.vat)) {
+              problems.push(`Ред ${i + 1}: при този вид облагане няма ДДС.`);
+            }
+          } else if (needed !== 'any' && l.rateKey !== needed) {
+            problems.push(`Ред ${i + 1}: ставката не отговаря на вида облагане.`);
+          } else if (!l.rateKey) {
+            problems.push(`Ред ${i + 1}: изберете ставка.`);
+          } else {
+            percent = rates.get(l.rateKey);
+            if (percent === undefined) {
+              problems.push(
+                `Ред ${i + 1}: няма проверена ставка „${l.rateKey}“ към ${input.taxEventDate.split('-').reverse().join('.')}.`,
+              );
+            }
+          }
+          if (!accounts.has(l.accountId)) problems.push(`Ред ${i + 1}: изберете сметка.`);
+          return {
+            accountId: l.accountId,
+            accountCode: accounts.get(l.accountId) ?? '',
+            description: l.description,
+            net: l.net,
+            rateKey: l.rateKey ?? '',
+            ratePercent: percent ?? '0',
+            vat: l.vat,
+            treatment: l.treatment,
+            rateKeyOrNull: l.rateKey,
+          };
+        });
       if (problems.length) return { ok: false, problems };
       problems.push(...vatDocumentProblems(input.direction, lines, settings).map((p) => p.message));
       if (problems.length) return { ok: false, problems };
@@ -150,8 +182,9 @@ export async function postVatDocument(
 
       const d = await c.query<{ id: string }>(
         `INSERT INTO app.vat_document (office_id, company_id, direction, kind, number, issue_date, tax_event_date,
-                                       counterparty_id, related_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+                                       counterparty_id, related_id, ledger_month, goods_description)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, coalesce($10::date, date_trunc('month', $7::date)::date), $11)
+         RETURNING id`,
         [
           tenant.officeId,
           tenant.companyId,
@@ -162,6 +195,8 @@ export async function postVatDocument(
           input.taxEventDate,
           input.counterpartyId,
           input.relatedId,
+          input.ledgerMonth ?? null,
+          (input.goodsDescription ?? input.lines[0]?.description ?? '').slice(0, 200),
         ],
       );
       const documentId = d.rows[0]?.id;
@@ -170,8 +205,8 @@ export async function postVatDocument(
       for (const l of lines) {
         await c.query(
           `INSERT INTO app.vat_document_line (office_id, company_id, document_id, line_no, account_id, description,
-                                              net_amount, rate_key, rate_percent, vat_amount)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+                                              net_amount, treatment, rate_key, rate_percent, vat_amount)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
           [
             tenant.officeId,
             tenant.companyId,
@@ -180,8 +215,9 @@ export async function postVatDocument(
             l.accountId,
             l.description,
             l.net,
-            l.rateKey,
-            l.ratePercent,
+            l.treatment,
+            l.rateKeyOrNull,
+            l.rateKeyOrNull === null ? null : l.ratePercent,
             l.vat,
           ],
         );
@@ -283,4 +319,93 @@ export async function vatDocuments(
         )
       ).rows,
   );
+}
+
+// ---------------------------------------------------------------------------
+// Дневник за покупките / дневник за продажбите (ППЗДДС приложение № 12, ADR-0019)
+// ---------------------------------------------------------------------------
+export type VatLedgerRecord = {
+  /** "Пореден номер на документа в дневника": 1, 2, 3 … without gaps. */
+  seq: number;
+  documentId: string;
+  /** "Вид на документа" code (01, 02, 03). */
+  kindCode: string;
+  number: string;
+  issueDate: string;
+  counterpartyId: string;
+  counterpartyName: string;
+  goods: string;
+  fields: Record<string, string>;
+};
+export type VatLedger = {
+  book: 'sales' | 'purchases';
+  month: string;
+  records: VatLedgerRecord[];
+  totals: Record<string, string>;
+};
+
+/** The ledger of a month: the posted documents whose ledger month it is. */
+export async function vatLedger(
+  pool: Pool,
+  tenant: ReportTenant,
+  periodId: string,
+  book: 'sales' | 'purchases',
+): Promise<VatLedger> {
+  return withTenant(pool, tenant, async (c) => {
+    const p = await c.query<{ month: string }>(
+      `SELECT to_char(start_date, 'YYYY-MM-DD') AS month FROM app.period WHERE id = $1`,
+      [periodId],
+    );
+    const month = p.rows[0]?.month ?? '';
+    const docs = await c.query<{
+      id: string;
+      kind: VatDocumentKind;
+      number: string;
+      issue_date: string;
+      cp_vat: string | null;
+      cp_eik: string | null;
+      cp_name: string;
+      goods: string;
+    }>(
+      `SELECT d.id, d.kind, d.number, to_char(d.issue_date, 'YYYY-MM-DD') AS issue_date,
+              cp.vat_number AS cp_vat, cp.eik AS cp_eik, cp.name AS cp_name, d.goods_description AS goods
+       FROM app.vat_document d JOIN app.counterparty cp ON cp.id = d.counterparty_id
+       WHERE d.status = 'posted' AND d.direction = $1 AND d.ledger_month = $2::date
+       ORDER BY d.issue_date, d.number, d.created_at`,
+      [book === 'sales' ? 'sale' : 'purchase', month],
+    );
+    const lines = await c.query<{
+      document_id: string;
+      treatment: VatTreatment;
+      net: string;
+      vat: string;
+    }>(
+      `SELECT document_id, treatment, net_amount::text AS net, vat_amount::text AS vat
+       FROM app.vat_document_line WHERE document_id = ANY($1) ORDER BY document_id, line_no`,
+      [docs.rows.map((d) => d.id)],
+    );
+    const byDoc = new Map<string, { treatment: VatTreatment; net: string; vat: string }[]>();
+    for (const l of lines.rows) byDoc.set(l.document_id, [...(byDoc.get(l.document_id) ?? []), l]);
+    const records: VatLedgerRecord[] = docs.rows.map((d, i) => ({
+      seq: i + 1,
+      documentId: d.id,
+      kindCode: VAT_KIND_CODE[d.kind],
+      number: d.number,
+      issueDate: d.issue_date,
+      counterpartyId: d.cp_vat ?? d.cp_eik ?? '',
+      counterpartyName: d.cp_name,
+      goods: d.goods,
+      fields:
+        book === 'sales'
+          ? salesLedgerFields(d.kind, byDoc.get(d.id) ?? [])
+          : purchaseLedgerFields(d.kind, byDoc.get(d.id) ?? []),
+    }));
+    const totals: Record<string, string> = {};
+    for (const r of records) {
+      for (const [k, v] of Object.entries(r.fields)) {
+        totals[k] = new Decimal(totals[k] ?? '0').plus(v).toFixed(2);
+      }
+    }
+    return { book, month, records, totals };
+  });
 }
