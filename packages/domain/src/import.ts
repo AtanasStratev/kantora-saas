@@ -473,3 +473,6 @@ export function parseImportWorkbook(
   );
   return out;
 }
+
+/** The cell readers, for other imports (bank statements, ADR-0026). */
+export { date as cellDate, money as cellMoney };

@@ -12,3 +12,4 @@ export * from './vies-check';
 export * from './field-crypto';
 export * from './bank-accounts';
 export * from './cash';
+export * from './bank-import';
