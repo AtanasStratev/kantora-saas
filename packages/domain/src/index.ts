@@ -20,3 +20,4 @@ export * from './vat-reconciliation';
 export * from './vies-check';
 export * from './cash-limit';
 export * from './iban';
+export * from './cash';
