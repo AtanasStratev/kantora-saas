@@ -1,5 +1,6 @@
-import { can, formatIban, isRole } from '@kantora/domain';
-import { bankAccounts } from '@kantora/db';
+import { can, formatAmount, formatDate, formatIban, isRole } from '@kantora/domain';
+import { bankAccounts, bankStatements } from '@kantora/db';
+import Link from 'next/link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
@@ -31,14 +32,17 @@ export default async function BankPage() {
     loadAccounts(tenant),
   ]);
   const canEdit = can(role, 'company.edit');
+  const canImport = can(role, 'accounting.post');
+  const statements = await Promise.all(
+    list.map(async (b) => ({ account: b, items: await bankStatements(appPool, tenant, b.id) })),
+  );
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
       <section>
         <h1 className="mb-1 text-xl font-semibold">Банкови сметки — {ctx.company.name}</h1>
         <p className="mb-4 text-sm text-fg-muted">
-          Всяка сметка се осчетоводява по своя сметка от сметкоплана. IBAN се пази криптиран. Вносът
-          на извлечения следва.
+          Всяка сметка се осчетоводява по своя сметка от сметкоплана. IBAN се пази криптиран.
         </p>
         {list.length === 0 ? (
           <EmptyState
@@ -81,6 +85,68 @@ export default async function BankPage() {
             </tbody>
           </table>
         )}
+        {list.length > 0 ? (
+          <section aria-labelledby="statements" className="mt-6">
+            <div className="mb-2 flex items-center gap-3">
+              <h2 id="statements" className="font-semibold">
+                Извлечения
+              </h2>
+              {canImport ? (
+                <Link
+                  href="/bank/import"
+                  className="ml-auto rounded bg-accent px-3 py-1.5 text-sm font-medium text-accent-fg"
+                >
+                  Внос на извлечение
+                </Link>
+              ) : null}
+            </div>
+            {statements.every((s) => s.items.length === 0) ? (
+              <p className="text-sm text-fg-muted">Още няма внесени извлечения.</p>
+            ) : (
+              <table className="w-full border-collapse text-sm" aria-label="Внесени извлечения">
+                <thead>
+                  <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
+                    <th className="px-2 py-1 font-normal">Сметка</th>
+                    <th className="px-2 py-1 font-normal">Файл</th>
+                    <th className="px-2 py-1 font-normal">Период</th>
+                    <th className="px-2 py-1 text-right font-normal">Редове</th>
+                    <th className="px-2 py-1 text-right font-normal">Нетно</th>
+                    <th className="px-2 py-1 font-normal">Осчетоводени</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {statements.flatMap(({ account, items }) =>
+                    items.map((st) => (
+                      <tr key={st.id} className="border-b border-line">
+                        <td className="px-2 py-1">{account.name}</td>
+                        <td className="px-2 py-1">
+                          <Link
+                            href={`/bank/statements/${st.id}`}
+                            className="text-accent underline"
+                          >
+                            {st.fileName}
+                          </Link>
+                        </td>
+                        <td className="px-2 py-1 tabular-nums">
+                          {st.from
+                            ? `${formatDate(st.from)} – ${formatDate(st.to ?? st.from)}`
+                            : ''}
+                        </td>
+                        <td className="px-2 py-1 text-right tabular-nums">{st.lines}</td>
+                        <td className="px-2 py-1 text-right tabular-nums">
+                          {formatAmount(st.total)}
+                        </td>
+                        <td className="px-2 py-1 tabular-nums">
+                          {st.posted} от {st.lines}
+                        </td>
+                      </tr>
+                    )),
+                  )}
+                </tbody>
+              </table>
+            )}
+          </section>
+        ) : null}
       </section>
       {canEdit ? (
         <aside className="rounded border border-line p-4" aria-labelledby="new-bank-account">
