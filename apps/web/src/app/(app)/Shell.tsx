@@ -20,6 +20,7 @@ const NAV = [
   { href: '/journal', label: 'Статии', key: 'goJournal' as const },
   { href: '/vat', label: 'Документи по ДДС', key: 'goVat' as const },
   { href: '/bank', label: 'Банка', key: 'goBank' as const },
+  { href: '/cash', label: 'Каса', key: 'goCash' as const },
   { href: '/reports/trial-balance', label: 'Оборотна ведомост', key: 'goTrialBalance' as const },
   { href: '/reports/general-ledger', label: 'Главна книга', key: 'goGeneralLedger' as const },
   { href: '/reports/register', label: 'Хронологичен регистър', key: 'goRegister' as const },
@@ -111,6 +112,7 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
           KeyI: '/import',
           KeyV: '/vat',
           KeyB: '/bank',
+          KeyN: '/cash',
           KeyK: '/rates',
         }[e.code];
         if (target) {
