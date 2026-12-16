@@ -2,6 +2,8 @@
 import {
   createAssetGroup,
   createFixedAsset,
+  postDepreciation,
+  reverseDepreciation,
   saveAssetSettings,
   updateAssetGroup,
   updateFixedAsset,
@@ -172,4 +174,24 @@ export async function editFixedAsset(id: string, input: FixedAssetForm): Promise
   if ('error' in p) return { error: p.error };
   const r = await updateFixedAsset(appPool, scope.tenant, id, p.data);
   return r.ok ? {} : { error: r.error };
+}
+
+/** Accrues the month's depreciation: one entry by groups (ADR-0033). */
+export async function accrueDepreciation(
+  periodId: string,
+): Promise<Result & { entryId?: string; number?: number }> {
+  const scope = await companyScope('accounting.post');
+  if ('error' in scope) return { error: scope.error };
+  if (!z.uuid().safeParse(periodId).success) return { error: 'Периодът не е намерен.' };
+  const r = await postDepreciation(appPool, scope.tenant, periodId);
+  return r.ok ? { entryId: r.entryId, number: r.number } : { error: r.error };
+}
+
+/** Undoes an accrual by reversing its entry (the latest month first). */
+export async function undoDepreciation(runId: string): Promise<Result & { number?: number }> {
+  const scope = await companyScope('accounting.post');
+  if ('error' in scope) return { error: scope.error };
+  if (!z.uuid().safeParse(runId).success) return { error: 'Начисляването не е намерено.' };
+  const r = await reverseDepreciation(appPool, scope.tenant, runId);
+  return r.ok ? { number: r.number } : { error: r.error };
 }

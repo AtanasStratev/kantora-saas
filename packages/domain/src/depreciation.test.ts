@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountingPlan, taxPlan } from './depreciation';
+import { accountingPlan, monthlyAccrual, taxPlan } from './depreciation';
 
 describe('accounting plan (СС 4, straight line)', () => {
   it('starts the month after the asset is put in use; the last month takes the rest', () => {
@@ -164,5 +164,117 @@ describe('tax plan (ЗКПО чл. 58)', () => {
     });
     expect(p.years[0]?.amount).toBe('1000.00');
     expect(p.years.at(-1)?.accumulated).toBe('7000.00');
+  });
+});
+
+describe('monthly accrual (step 5)', () => {
+  const eur = accountingPlan({
+    cost: '1200.00',
+    residualValue: '0',
+    usefulLifeMonths: 36,
+    putInUseDate: '2026-03-15',
+    currency: 'EUR',
+  });
+  const base = {
+    plan: eur,
+    currency: 'EUR' as const,
+    postedBgn: '0',
+    postedEur: '0',
+    lastPosted: null,
+    booksFrom: { year: 2026, month: 1 },
+  };
+
+  it('charges the plan month; nothing before the plan starts or after it ends', () => {
+    expect(monthlyAccrual({ ...base, period: { year: 2026, month: 3 } })).toBeNull();
+    expect(monthlyAccrual({ ...base, period: { year: 2026, month: 4 } })).toEqual({
+      amount: '33.33',
+      months: 1,
+    });
+    expect(
+      monthlyAccrual({
+        ...base,
+        period: { year: 2026, month: 5 },
+        postedEur: '33.33',
+        lastPosted: { year: 2026, month: 4 },
+      }),
+    ).toEqual({ amount: '33.33', months: 1 });
+    const last = {
+      ...base,
+      postedEur: '1166.55',
+      lastPosted: { year: 2029, month: 2 },
+    };
+    expect(monthlyAccrual({ ...last, period: { year: 2029, month: 3 } })).toEqual({
+      amount: '33.45',
+      months: 1,
+    });
+    expect(
+      monthlyAccrual({
+        ...last,
+        postedEur: '1200.00',
+        lastPosted: { year: 2029, month: 3 },
+        period: { year: 2029, month: 4 },
+      }),
+    ).toBeNull();
+  });
+
+  it('catches up a missed month and says how many months it covers', () => {
+    expect(
+      monthlyAccrual({
+        ...base,
+        period: { year: 2026, month: 6 },
+        postedEur: '33.33',
+        lastPosted: { year: 2026, month: 4 },
+      }),
+    ).toEqual({ amount: '66.66', months: 2 });
+  });
+
+  // 1200 лв., 12 months from 09.2025: 100 лв. a month to 12.2025; on 01.01.2026 cost 613,55 €
+  // and accumulated 400 лв. = 204,52 €; the 409,03 € left over 8 months = 51,13 € a month.
+  const bgn = accountingPlan({
+    cost: '1200.00',
+    residualValue: '0',
+    usefulLifeMonths: 12,
+    putInUseDate: '2025-08-10',
+    currency: 'BGN',
+  });
+  const lev = { ...base, plan: bgn, booksFrom: { year: 2025, month: 1 } };
+
+  it('a lev asset: leva in 2025, the converted plan in euro from January 2026', () => {
+    expect(
+      monthlyAccrual({
+        ...lev,
+        currency: 'BGN',
+        period: { year: 2025, month: 12 },
+        postedBgn: '300.00',
+        lastPosted: { year: 2025, month: 11 },
+      }),
+    ).toEqual({ amount: '100.00', months: 1 });
+    expect(
+      monthlyAccrual({
+        ...lev,
+        period: { year: 2026, month: 1 },
+        postedBgn: '400.00',
+        lastPosted: { year: 2025, month: 12 },
+      }),
+    ).toEqual({ amount: '51.13', months: 1 });
+    // December 2025 missed: 204,52 + 51,13 − 300 лв. (153,39 €) = 102,26 €.
+    expect(
+      monthlyAccrual({
+        ...lev,
+        period: { year: 2026, month: 1 },
+        postedBgn: '300.00',
+        lastPosted: { year: 2025, month: 11 },
+      }),
+    ).toEqual({ amount: '102.26', months: 2 });
+  });
+
+  it('months before the company’s books are not charged', () => {
+    expect(
+      monthlyAccrual({
+        ...lev,
+        booksFrom: { year: 2026, month: 1 },
+        period: { year: 2026, month: 1 },
+      }),
+    ).toEqual({ amount: '51.13', months: 1 });
   });
 });

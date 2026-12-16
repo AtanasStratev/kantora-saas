@@ -47,6 +47,12 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
           Амортизационни планове
         </Link>
       </p>
+      {a.accrued ? (
+        <p role="note" className="mb-4 text-sm text-warning">
+          Активът има начислена амортизация: групата, датите, стойностите и полезният живот вече не
+          се променят. Поправка: отменете начисленията или (скоро) въведете промяна.
+        </p>
+      ) : null}
       <AssetForm
         assetId={a.id}
         groups={groups}

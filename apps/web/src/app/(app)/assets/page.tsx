@@ -52,6 +52,9 @@ export default async function AssetRegisterPage({
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-semibold">Регистър на активите</h1>
         <span className="ml-auto flex items-center gap-3">
+          <Link href="/assets/depreciation" className="text-accent underline">
+            Начисляване
+          </Link>
           <Link href="/assets/settings" className="text-accent underline">
             Настройки
           </Link>

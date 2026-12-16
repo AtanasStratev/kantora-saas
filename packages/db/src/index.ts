@@ -17,3 +17,4 @@ export * from './bank-matching';
 export * from './bank-reconciliation';
 export * from './assets';
 export * from './fixed-assets';
+export * from './depreciation';

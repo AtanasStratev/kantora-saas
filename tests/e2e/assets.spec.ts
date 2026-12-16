@@ -145,9 +145,39 @@ test.describe('fixed asset settings, keyboard first', () => {
     await page.getByText(/По месеци \(36\)/).press('Enter');
     await expect(page.getByRole('table', { name: 'Счетоводен план по месеци' })).toBeVisible();
     const planUrl = page.url();
+    const assetUrl = planUrl.replace(/\/plan$/, '');
+
+    // Monthly accrual in the current period: from April 2026, missed months caught up.
+    const months = new Date().getMonth() + 1 - 3;
+    await page.goto('/assets');
+    await page.getByRole('link', { name: 'Начисляване' }).click();
+    await expect(page).toHaveURL('/assets/depreciation');
+    const total = (33.33 * months).toFixed(2).replace('.', ',');
+    await expect(page.getByTestId('dep-1')).toContainText(`${months}`);
+    await expect(page.getByTestId('dep-total')).toHaveText(total);
+    await expect(
+      page.getByRole('table', { name: 'Статия по групи' }).getByRole('row', { name: /Компютри/ }),
+    ).toContainText(`6032414${total}`);
+    await page.getByRole('button', { name: /Начисли амортизациите/ }).press('Control+Enter');
+    await expect(page.getByRole('status')).toContainText('Амортизациите са начислени: статия №');
+    // The accrued asset is locked.
+    await page.goto(assetUrl);
+    await expect(page.getByText(/Активът има начислена амортизация/)).toBeVisible();
+    await page.getByLabel('Полезен живот, месеци').fill('24');
+    await page.getByLabel('Полезен живот, месеци').press('Enter');
+    await expect(page.getByRole('alert').filter({ hasText: /вече не се променят/ })).toBeVisible();
+    // Undo: storno.
+    await page.goto('/assets/depreciation');
+    await page.getByRole('button', { name: /Отмени начисляването/ }).click();
+    await expect(page.getByText('Начисляването е отменено със сторно.')).toBeVisible();
+    await expect(page.getByRole('table', { name: 'Начисления' })).toContainText(
+      /отменено \(сторно №/,
+    );
+    await expect(page.getByTestId('dep-total')).toHaveText(total);
 
     await checkThemes(page, context, {
       assets: '/assets',
+      'asset-depreciation': '/assets/depreciation',
       'asset-new': '/assets/new',
       'asset-plan': new URL(planUrl).pathname,
       'asset-settings': '/assets/settings',

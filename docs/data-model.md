@@ -114,6 +114,8 @@ erDiagram
 | `asset_setting` | company_id, materiality_threshold, tax_start (`same_month`/`next_month`, ЗКПО чл. 58), disposal_account_id |
 | `fixed_asset` | company_id, id, inventory_no, name, group_id, asset/depreciation/expense_account_id (от групата), acquisition_date, put_in_use_date, cost, currency (по годината на придобиване), residual_value, useful_life_months, tax_category, document, counterparty_id; disposal и **saft_asset fields** по-късно |
 | (планове) | Не се пазят: изчисляват се от актива в `packages/domain/src/depreciation.ts` (ADR-0032). В `fixed_asset` са и tax_basis, tax_rate. Осчетоводените суми се пазят от стъпка 5. |
+| depreciation_run | Начисляване за месец: period_id, entry_id (ADR-0033). Само добавяне; отмяна със сторно на статията. |
+| depreciation_line | Сума за актив в начисляването: amount, currency (на книгите за годината), months (>1 = наваксване). |
 | `asset_transaction` | asset_id, kind (придобиване/преоценка/отписване/…), date, amount — за SAF-T AssetTransactions |
 
 ## 7. Минимален склад (за SAF-T при поискване)

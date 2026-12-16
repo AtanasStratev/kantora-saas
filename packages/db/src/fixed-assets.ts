@@ -46,6 +46,8 @@ export type FixedAsset = FixedAssetInput & {
   depreciationAccountLabel: string;
   expenseAccountLabel: string;
   counterpartyName: string | null;
+  /** Has a live depreciation accrual: group, dates, values and life are locked (ADR-0033). */
+  accrued: boolean;
 };
 
 type Outcome = { ok: true; id: string } | { ok: false; error: string };
@@ -72,6 +74,7 @@ type Row = {
   asset_label: string;
   depreciation_label: string;
   expense_label: string;
+  accrued: boolean;
 };
 
 const SELECT = `
@@ -82,7 +85,12 @@ const SELECT = `
          f.counterparty_id, cp.name AS counterparty_name,
          a.code || ' ' || a.name AS asset_label,
          d.code || ' ' || d.name AS depreciation_label,
-         e.code || ' ' || e.name AS expense_label
+         e.code || ' ' || e.name AS expense_label,
+         EXISTS (SELECT 1 FROM app.depreciation_line dl
+                 JOIN app.depreciation_run dr ON dr.id = dl.run_id
+                 WHERE dl.asset_id = f.id
+                   AND NOT EXISTS (SELECT 1 FROM app.journal_entry x
+                                   WHERE x.reverses_entry_id = dr.entry_id)) AS accrued
   FROM app.fixed_asset f
   JOIN app.asset_group g ON g.id = f.group_id
   JOIN app.account a ON a.id = f.asset_account_id
@@ -113,6 +121,7 @@ function toAsset(r: Row): FixedAsset {
     assetAccountLabel: r.asset_label,
     depreciationAccountLabel: r.depreciation_label,
     expenseAccountLabel: r.expense_label,
+    accrued: r.accrued,
   };
 }
 
@@ -269,7 +278,10 @@ function validate(input: FixedAssetInput): string | null {
 function mapError(e: unknown): { ok: false; error: string } {
   if (e instanceof DatabaseError) {
     if (e.code === '23505') return { ok: false, error: 'Този инвентарен номер вече е зает.' };
-    if (e.code === '23514' && e.message.includes('неактивна')) {
+    if (
+      e.code === '23514' &&
+      (e.message.includes('неактивна') || e.message.includes('начислена амортизация'))
+    ) {
       return { ok: false, error: e.message };
     }
     if (e.code === '23503') return { ok: false, error: 'Групата или контрагентът не са намерени.' };
@@ -328,8 +340,8 @@ export async function createFixedAsset(
 }
 
 /**
- * Corrects an asset. Until depreciation is posted (step 5) every field may change; a change
- * of group takes the new group's accounts.
+ * Corrects an asset. A change of group takes the new group's accounts. Once depreciation
+ * is accrued (ADR-0033) the database keeps the group, dates, values and useful life.
  */
 export async function updateFixedAsset(
   pool: Pool,

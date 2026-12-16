@@ -188,3 +188,48 @@ export function taxPlan(input: {
   );
   return { years: [...lev.years, ...eur.years], conversion };
 }
+
+export type YearMonth = { year: number; month: number };
+
+/** What one monthly accrual charges an asset (Phase 5 step 5, ADR-0033). */
+export type Accrual = {
+  amount: string;
+  /** How many plan months it covers: more than 1 means it catches up missed months. */
+  months: number;
+};
+
+/**
+ * The accrual of `period` for one asset: what the plan has accumulated from the first month
+ * of the company's books up to the period, less what is already posted (not reversed).
+ * A missed month is caught up by the next accrual. In euro, the plan's lev months and the
+ * posted lev amounts are each converted as a total (rounding.ts), as the plan converts the
+ * accumulated depreciation on 01.01.2026. Null when there is nothing to charge.
+ */
+export function monthlyAccrual(input: {
+  plan: AccountingPlan;
+  period: YearMonth;
+  /** The currency of the books in the period's year. */
+  currency: Money;
+  postedBgn: string;
+  postedEur: string;
+  lastPosted: YearMonth | null;
+  booksFrom: YearMonth;
+}): Accrual | null {
+  const at = (p: YearMonth) => p.year * 12 + p.month - 1;
+  const target = at(input.period);
+  const from = at(input.booksFrom);
+  const inRange = input.plan.months.filter((m) => at(m) >= from && at(m) <= target);
+  const sum = (c: Money) =>
+    inRange.filter((m) => m.currency === c).reduce((s, m) => s.plus(m.amount), zero);
+  const planned =
+    input.currency === 'BGN' ? sum('BGN') : convertBgnToEur(sum('BGN')).plus(sum('EUR'));
+  const posted =
+    input.currency === 'BGN'
+      ? new Decimal(input.postedBgn)
+      : convertBgnToEur(input.postedBgn).plus(input.postedEur);
+  const amount = planned.minus(posted);
+  if (amount.lte(0)) return null;
+  const after = input.lastPosted ? at(input.lastPosted) : from - 1;
+  const months = inRange.filter((m) => at(m) > after).length;
+  return { amount: s2(amount), months: Math.max(months, 1) };
+}
