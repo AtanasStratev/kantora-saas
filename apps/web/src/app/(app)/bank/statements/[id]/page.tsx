@@ -115,7 +115,17 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
             <Badge kind={r.ok ? 'posted' : 'warning'}>{r.ok ? 'Равнява се' : 'Има разлика'}</Badge>
           ) : null}
         </div>
-        {can(role, 'accounting.post') ? (
+        {rec.format === 'camt053' ? (
+          <p className="text-sm">
+            Салдата са от файла на банката (CAMT.053):{' '}
+            {rec.opening
+              ? `начално ${formatAmount(rec.opening.balance)} към ${formatDate(rec.opening.date)}, `
+              : ''}
+            {rec.closingDate && rec.closingBalance
+              ? `крайно ${formatAmount(rec.closingBalance)} към ${formatDate(rec.closingDate)}.`
+              : 'файлът няма крайно салдо.'}
+          </p>
+        ) : can(role, 'accounting.post') ? (
           <ClosingForm
             statementId={id}
             date={rec.closingDate ?? rec.lastLineDate ?? ''}

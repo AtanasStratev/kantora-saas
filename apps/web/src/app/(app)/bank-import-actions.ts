@@ -2,13 +2,17 @@
 import {
   csvCells,
   mappingProblems,
+  parseCamt053,
   parseCsv,
+  pickCamtStatements,
+  type CamtBalance,
+  type CamtSkipped,
   parseStatement,
   type ImportCell,
   type StatementMapping,
   type StatementRow,
 } from '@kantora/domain';
-import { deleteStatement, importStatement, loadImportProfile } from '@kantora/db';
+import { bankAccounts, deleteStatement, importStatement, loadImportProfile } from '@kantora/db';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { companyScope } from '@/lib/company-scope';
@@ -35,6 +39,12 @@ export type StatementResponse =
   | {
       fileName: string;
       sha256: string;
+      /** A CAMT.053 file needs no columns: its balances and skipped entries are shown. */
+      camt: {
+        opening: CamtBalance | null;
+        closing: CamtBalance | null;
+        skipped: CamtSkipped[];
+      } | null;
       /** The first rows as text, for choosing the columns. */
       sample: string[][];
       totalRows: number;
@@ -77,7 +87,8 @@ export async function statementFile(form: FormData): Promise<StatementResponse> 
   if (!(file instanceof File) || file.size === 0)
     return { error: 'Изберете файл (.csv или .xlsx).' };
   if (file.size > MAX_UPLOAD_BYTES) return { error: 'Файлът е по-голям от 10 MB.' };
-  if (!/\.(csv|txt|xlsx)$/i.test(file.name)) return { error: 'Файлът трябва да е .csv или .xlsx.' };
+  if (!/\.(csv|txt|xlsx|xml)$/i.test(file.name))
+    return { error: 'Файлът трябва да е .csv, .xlsx или .xml (CAMT.053).' };
   const opts = z
     .object({
       mode: z.enum(['read', 'preview', 'commit']),
@@ -102,6 +113,8 @@ export async function statementFile(form: FormData): Promise<StatementResponse> 
   if (mode === 'commit' && sha256 !== opts.data.expectedSha256) {
     return { error: 'Файлът е различен от проверения. Проверете го отново.' };
   }
+  if (/\.xml$/i.test(file.name))
+    return camtFile(scope.tenant, bytes, file.name, sha256, mode, bankAccountId);
   let table;
   try {
     table = readTable(bytes, file.name);
@@ -110,7 +123,7 @@ export async function statementFile(form: FormData): Promise<StatementResponse> 
     throw e;
   }
   const sample = table.rows.slice(0, 8).map((r) => r.map((c) => c?.value ?? ''));
-  const base = { fileName: file.name, sha256, sample, totalRows: table.rows.length };
+  const base = { fileName: file.name, sha256, camt: null, sample, totalRows: table.rows.length };
   if (mode === 'read') {
     return {
       ...base,
@@ -145,6 +158,60 @@ export async function statementFile(form: FormData): Promise<StatementResponse> 
       imported: r.imported,
       duplicates: r.duplicates,
       problems: [...parsed.issues, ...r.problems].sort((a, b) => a.row - b.row),
+    },
+  };
+}
+
+/**
+ * CAMT.053 (ADR-0029): no columns to choose, so `read` already previews. The statements
+ * of the file for the chosen account's IBAN are imported with the bank's balances.
+ */
+async function camtFile(
+  tenant: Parameters<typeof importStatement>[1],
+  bytes: Uint8Array,
+  fileName: string,
+  sha256: string,
+  mode: 'read' | 'preview' | 'commit',
+  bankAccountId: string,
+): Promise<StatementResponse> {
+  let xml: string;
+  try {
+    xml = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return { error: 'XML файлът трябва да е в UTF-8.' };
+  }
+  const parsed = parseCamt053(xml);
+  if (!parsed.ok) return { error: parsed.error };
+  const account = (await bankAccounts(appPool, tenant, fieldKeys())).find(
+    (a) => a.id === bankAccountId,
+  );
+  if (!account) return { error: 'Изберете банкова сметка.' };
+  const pick = pickCamtStatements(parsed, { iban: account.iban, currency: account.currency });
+  if (!pick.ok) return { error: pick.error };
+  const issues = pick.issues;
+  const r = await importStatement(appPool, tenant, fieldKeys(), {
+    bankAccountId,
+    fileName,
+    sha256,
+    rows: pick.rows,
+    mapping: null,
+    commit: mode === 'commit' && issues.length === 0,
+    format: 'camt053',
+    opening: pick.opening,
+    closing: pick.closing,
+  });
+  return {
+    fileName,
+    sha256,
+    camt: { opening: pick.opening, closing: pick.closing, skipped: pick.skipped },
+    sample: [],
+    totalRows: pick.rows.length,
+    mapping: null,
+    preview: {
+      committed: r.committed,
+      imported: r.imported,
+      duplicates: r.duplicates,
+      problems: [...issues, ...r.problems].sort((a, b) => a.row - b.row),
     },
   };
 }

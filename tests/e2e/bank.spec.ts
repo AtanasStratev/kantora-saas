@@ -124,7 +124,7 @@ test.describe('bank accounts, keyboard first', () => {
     };
     await page.getByRole('link', { name: 'Внос на извлечение' }).click();
     await expect(page).toHaveURL('/bank/import');
-    await page.getByLabel('Файл (.csv или .xlsx)').setInputFiles(upload);
+    await page.getByLabel('Файл (.csv, .xlsx или CAMT.053 .xml)').setInputFiles(upload);
     await page.getByRole('button', { name: 'Прочети файла' }).press('Enter');
     await expect(page.getByRole('table', { name: 'Първите редове на файла' })).toContainText(
       'Клиент ООД',
@@ -146,7 +146,7 @@ test.describe('bank accounts, keyboard first', () => {
 
     // The same file again: refused, and the mapping was remembered.
     await page.goto(importUrl);
-    await page.getByLabel('Файл (.csv или .xlsx)').setInputFiles(upload);
+    await page.getByLabel('Файл (.csv, .xlsx или CAMT.053 .xml)').setInputFiles(upload);
     await page.getByRole('button', { name: 'Прочети файла' }).press('Enter');
     await expect(page.getByLabel('Референция на банката')).toHaveValue('6');
     await page.getByRole('button', { name: 'Преглед' }).press('Enter');
@@ -212,12 +212,48 @@ test.describe('bank accounts, keyboard first', () => {
     await expect(page.getByText('Равнява се')).toBeVisible();
     await expect(rec.getByRole('row', { name: /Разлика/ })).toContainText('0,00');
 
+    // CAMT.053 (version 001.02): no columns to choose; the bank's balances come with it.
+    // 900,50 + 49,50 booked = 950,00; the pending entry is listed and skipped.
+    const entry = (amt: string, sts: string, ref: string) =>
+      `<Ntry><Amt Ccy="EUR">${amt}</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>${sts}</Sts><BookgDt><Dt>${y}-12-04</Dt></BookgDt><AcctSvcrRef>${ref}</AcctSvcrRef><BkTxCd/><NtryDtls><TxDtls><RltdPties><Dbtr><Nm>Друг клиент АД</Nm></Dbtr></RltdPties><RmtInf><Ustrd>Аванс</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>`;
+    const bal = (code: string, amt: string, d: string) =>
+      `<Bal><Tp><CdOrPrtry><Cd>${code}</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">${amt}</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>${y}-12-${d}</Dt></Dt></Bal>`;
+    const camt = `<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt>
+<GrpHdr><MsgId>M1</MsgId><CreDtTm>${y}-12-04T18:00:00</CreDtTm></GrpHdr>
+<Stmt><Id>S-04</Id><CreDtTm>${y}-12-04T18:00:00</CreDtTm><Acct><Id><IBAN>${value}</IBAN></Id><Ccy>EUR</Ccy></Acct>
+${bal('OPBD', '900.50', '04')}${bal('CLBD', '950.00', '04')}
+${entry('49.50', 'BOOK', 'CAMT-1')}${entry('7.00', 'PDNG', 'CAMT-2')}
+</Stmt></BkToCstmrStmt></Document>`;
+    await page.goto(importUrl);
+    await page
+      .getByLabel('Файл (.csv, .xlsx или CAMT.053 .xml)')
+      .setInputFiles({ name: 'camt.xml', mimeType: 'application/xml', buffer: Buffer.from(camt) });
+    await page.getByRole('button', { name: 'Прочети файла' }).press('Enter');
+    await expect(page.getByText('извлечение CAMT.053')).toBeVisible();
+    await expect(page.getByText('950,00 към 04.12.')).toBeVisible();
+    await expect(
+      page.getByText('Запис 2: не е осчетоводен от банката (статус PDNG)'),
+    ).toBeVisible();
+    await expect(page.getByText('Ще бъдат внесени 1 ред.')).toBeVisible();
+    await page.getByRole('button', { name: 'Внеси' }).press('Enter');
+    await expect(page.getByText('Извлечението е внесено.')).toBeVisible();
+    await page.goto('/bank');
+    await page.getByRole('link', { name: 'camt.xml' }).click();
+    await expect(page).toHaveURL(/\/bank\/statements\/[0-9a-f-]{36}$/);
+    const camtUrl = new URL(page.url()).pathname;
+    await expect(page.getByText('Салдата са от файла на банката')).toBeVisible();
+    await expect(page.getByLabel('Крайно салдо по извлечението')).toHaveCount(0);
+    // Books 700,00 + not yet posted 200,50 and 49,50 = 950,00.
+    await expect(page.getByText('Равнява се')).toBeVisible();
+
     await checkThemes(page, context, {
       bank: '/bank',
       'bank-import': importUrl,
       'bank-statement': statementUrl,
       'bank-match': matchUrl,
       'bank-matched': firstLine,
+      'bank-statement-camt': camtUrl,
     });
   });
 });

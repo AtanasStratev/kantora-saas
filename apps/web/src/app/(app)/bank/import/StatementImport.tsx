@@ -95,11 +95,11 @@ export function StatementImport({
           </select>
         </div>
         <div className="flex flex-col gap-1 text-xs text-fg-muted">
-          <label htmlFor="si-file">Файл (.csv или .xlsx)</label>
+          <label htmlFor="si-file">Файл (.csv, .xlsx или CAMT.053 .xml)</label>
           <input
             id="si-file"
             type="file"
-            accept=".csv,.txt,.xlsx"
+            accept=".csv,.txt,.xlsx,.xml"
             className="text-sm text-fg"
             onChange={(e) => {
               setFile(e.target.files?.[0] ?? null);
@@ -113,7 +113,49 @@ export function StatementImport({
       </form>
       <ErrorText>{error}</ErrorText>
 
-      {data ? (
+      {data?.camt ? (
+        <section aria-labelledby="si-camt" className="mb-4">
+          <h2 id="si-camt" className="mb-1 text-sm font-semibold">
+            „{data.fileName}“: извлечение CAMT.053
+          </h2>
+          <dl className="mb-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+            <dt className="text-fg-muted">Начално салдо</dt>
+            <dd className="tabular-nums">
+              {data.camt.opening
+                ? `${formatAmount(data.camt.opening.amount)} към ${formatDate(data.camt.opening.date)}`
+                : 'няма във файла'}
+            </dd>
+            <dt className="text-fg-muted">Крайно салдо</dt>
+            <dd className="tabular-nums">
+              {data.camt.closing
+                ? `${formatAmount(data.camt.closing.amount)} към ${formatDate(data.camt.closing.date)}`
+                : 'няма във файла'}
+            </dd>
+          </dl>
+          {data.camt.skipped.length ? (
+            <div className="mb-3 text-sm">
+              <p className="mb-1">Пропуснати записи (не се внасят):</p>
+              <ul className="list-disc pl-5 text-fg-muted">
+                {data.camt.skipped.map((x) => (
+                  <li key={x.row}>
+                    Запис {x.row}: {x.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <Button
+            inline
+            type="button"
+            disabled={busy || !p || p.committed || p.problems.length > 0 || p.imported.length === 0}
+            onClick={() => send('commit')}
+          >
+            {busy ? 'Момент…' : 'Внеси'}
+          </Button>
+        </section>
+      ) : null}
+
+      {data && !data.camt ? (
         <>
           <section aria-labelledby="si-sample" className="mb-4">
             <h2 id="si-sample" className="mb-1 text-sm font-semibold">
@@ -220,7 +262,11 @@ export function StatementImport({
               </Button>
             </div>
           </form>
+        </>
+      ) : null}
 
+      {data ? (
+        <>
           {p ? (
             <section aria-labelledby="si-result">
               <h2 id="si-result" className="mb-2 text-sm font-semibold">
