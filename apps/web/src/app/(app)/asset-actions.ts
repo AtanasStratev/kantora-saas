@@ -1,0 +1,96 @@
+'use server';
+import { createAssetGroup, saveAssetSettings, updateAssetGroup } from '@kantora/db';
+import { TAX_CATEGORIES } from '@kantora/domain';
+import { z } from 'zod';
+import { companyScope } from '@/lib/company-scope';
+import { appPool } from '@/lib/db';
+
+type Result = { error?: undefined } | { error: string };
+
+const optInt = (min: number, max: number, msg: string) =>
+  z
+    .string()
+    .trim()
+    .transform((v, ctx) => {
+      if (v === '') return null;
+      if (!/^\d+$/.test(v) || Number(v) < min || Number(v) > max) {
+        ctx.addIssue({ code: 'custom', message: msg });
+        return z.NEVER;
+      }
+      return Number(v);
+    });
+
+const GroupInput = z.object({
+  name: z.string().trim().min(1, 'Въведете наименование.').max(100),
+  kind: z.enum(['tangible', 'intangible']),
+  assetAccountId: z.uuid('Изберете сметка на актива.'),
+  depreciationAccountId: z.uuid('Изберете сметка на амортизацията.'),
+  expenseAccountId: z.uuid('Изберете сметка на разхода.'),
+  taxCategory: z
+    .union([z.literal(''), z.enum(TAX_CATEGORIES.map(String) as [string, ...string[]])])
+    .transform((v) => (v === '' ? null : (Number(v) as (typeof TAX_CATEGORIES)[number]))),
+  // Entered in years, kept in months (СС 4 allows any period; 1 to 100 years).
+  usefulLifeYears: optInt(1, 100, 'Полезният живот е цяло число години между 1 и 100.'),
+});
+
+export type AssetGroupForm = z.input<typeof GroupInput>;
+
+function parse(input: AssetGroupForm) {
+  const p = GroupInput.safeParse(input);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? 'Невалидни данни.' } as const;
+  const { usefulLifeYears, ...rest } = p.data;
+  return {
+    data: { ...rest, usefulLifeMonths: usefulLifeYears === null ? null : usefulLifeYears * 12 },
+  };
+}
+
+/** A group of similar assets and its accounts (owner and chief accountant). */
+export async function addAssetGroup(input: AssetGroupForm): Promise<Result> {
+  const scope = await companyScope('company.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = parse(input);
+  if ('error' in p) return { error: p.error };
+  const r = await createAssetGroup(appPool, scope.tenant, p.data);
+  return r.ok ? {} : { error: r.error };
+}
+
+export async function editAssetGroup(
+  id: string,
+  input: AssetGroupForm & { isActive: boolean },
+): Promise<Result> {
+  const scope = await companyScope('company.edit');
+  if ('error' in scope) return { error: scope.error };
+  if (!z.uuid().safeParse(id).success) return { error: 'Групата не е намерена.' };
+  const p = parse(input);
+  if ('error' in p) return { error: p.error };
+  const r = await updateAssetGroup(appPool, scope.tenant, id, {
+    ...p.data,
+    isActive: input.isActive === true,
+  });
+  return r.ok ? {} : { error: r.error };
+}
+
+const SettingsInput = z.object({
+  materialityThreshold: z
+    .string()
+    .trim()
+    .transform((v) => v.replace(/\s/g, '').replace(',', '.'))
+    .refine((v) => v === '' || /^\d{1,15}(\.\d{1,2})?$/.test(v), {
+      message: 'Прагът е сума с най-много два знака след запетаята.',
+    })
+    .transform((v) => (v === '' ? null : v)),
+  taxStart: z
+    .union([z.literal(''), z.enum(['same_month', 'next_month'])])
+    .transform((v) => (v === '' ? null : v)),
+  disposalAccountId: z.union([z.uuid(), z.literal('')]).transform((v) => v || null),
+});
+
+/** The company's asset policy (ЗКПО чл. 50–51, 58; СС 16, т. 11). */
+export async function saveAssetPolicy(input: z.input<typeof SettingsInput>): Promise<Result> {
+  const scope = await companyScope('company.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = SettingsInput.safeParse(input);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? 'Невалидни данни.' };
+  const r = await saveAssetSettings(appPool, scope.tenant, p.data);
+  return r.ok ? {} : { error: r.error };
+}

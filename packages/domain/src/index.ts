@@ -21,6 +21,7 @@ export * from './vies-check';
 export * from './cash-limit';
 export * from './iban';
 export * from './cash';
+export * from './fixed-assets';
 export * from './bank-statement';
 export * from './bank-matching';
 export * from './bank-reconciliation';

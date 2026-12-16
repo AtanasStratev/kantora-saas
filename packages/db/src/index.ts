@@ -15,3 +15,4 @@ export * from './cash';
 export * from './bank-import';
 export * from './bank-matching';
 export * from './bank-reconciliation';
+export * from './assets';

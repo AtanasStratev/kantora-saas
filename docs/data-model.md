@@ -110,6 +110,8 @@ erDiagram
 
 | Таблица | Ключови полета |
 |---------|----------------|
+| `asset_group` | company_id, id, name, kind (`tangible`/`intangible`), asset_account_id, depreciation_account_id, expense_account_id, tax_category (I–VII или празно), useful_life_months, is_active |
+| `asset_setting` | company_id, materiality_threshold, tax_start (`same_month`/`next_month`, ЗКПО чл. 58), disposal_account_id |
 | `fixed_asset` | company_id, id, inventory_no, name, category, acquisition_date, put_in_use_date, cost, account_id, disposal_date, **saft_asset fields** |
 | `depreciation_plan` | asset_id, kind (`accounting`/`tax`), method, rate или useful_life, tax_category (от `legal_parameter`), start_period |
 | `depreciation_plan_line` | plan_id, period_id, amount, accumulated, book_value, posted_entry_id |
