@@ -46,7 +46,7 @@
 | VIES декларация | `vies_declaration` | |
 | Банково извлечение | `bank_statement` | |
 | Банково движение | `bank_transaction` | |
-| Разнасяне на плащане | `payment_allocation` | |
+| Разнасяне на плащане | `payment_allocation` | в банката: `bank-matching`, `Allocation` (ADR-0027) |
 | Приходен / разходен касов ордер | `cash_receipt` / `cash_payment` | |
 | Касова книга | `cash_book` | |
 | ДМА (дълготраен материален актив) | `fixed_asset` | |
