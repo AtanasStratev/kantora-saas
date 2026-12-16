@@ -278,3 +278,136 @@ describe('monthly accrual (step 5)', () => {
     ).toEqual({ amount: '51.13', months: 1 });
   });
 });
+
+describe('changes of the asset (step 6)', () => {
+  // 1200 € from 04.2026 over 36 months: 33,33 € a month.
+  const base = {
+    cost: '1200.00',
+    residualValue: '0',
+    usefulLifeMonths: 36,
+    putInUseDate: '2026-03-15',
+    currency: 'EUR' as const,
+  };
+  const at = (p: ReturnType<typeof accountingPlan>, y: number, m: number) =>
+    p.months.find((x) => x.year === y && x.month === m);
+
+  it('an improvement adds to the cost from the next month; the rest over the months left', () => {
+    // After 6 months (199,98 €): 1500 − 199,98 = 1300,02 € over 30 months = 43,33 €.
+    const p = accountingPlan({
+      ...base,
+      changes: [{ kind: 'improvement', date: '2026-09-20', amount: '300.00' }],
+    });
+    expect(at(p, 2026, 9)?.amount).toBe('33.33');
+    expect(at(p, 2026, 10)).toMatchObject({ amount: '43.33', bookValue: '1256.69' });
+    expect(p.months).toHaveLength(36);
+    expect(p.months[35]).toMatchObject({
+      year: 2029,
+      month: 3,
+      amount: '43.45',
+      accumulated: '1500.00',
+    });
+  });
+
+  it('a new useful life spreads what is left over the months left (prospective)', () => {
+    // 24 months in all: 1000,02 € over the 18 left = 55,56 €; the last 55,50 €.
+    const p = accountingPlan({
+      ...base,
+      changes: [{ kind: 'revision', date: '2026-09-30', usefulLifeMonths: 24 }],
+    });
+    expect(at(p, 2026, 10)?.amount).toBe('55.56');
+    expect(p.months).toHaveLength(24);
+    expect(p.months[23]).toMatchObject({ year: 2028, month: 3, amount: '55.50' });
+  });
+
+  it('out of use: no depreciation from the month after, back from the month after the return', () => {
+    const p = accountingPlan({
+      ...base,
+      changes: [
+        { kind: 'suspend', date: '2026-06-10' },
+        { kind: 'resume', date: '2026-09-05' },
+      ],
+    });
+    expect(at(p, 2026, 6)?.amount).toBe('33.33');
+    expect(at(p, 2026, 7)).toBeUndefined();
+    expect(at(p, 2026, 9)).toBeUndefined();
+    expect(at(p, 2026, 10)?.amount).toBe('33.33');
+    expect(p.months).toHaveLength(36);
+    expect(p.months[35]).toMatchObject({ year: 2029, month: 6, accumulated: '1200.00' });
+    const open = accountingPlan({ ...base, changes: [{ kind: 'suspend', date: '2026-06-10' }] });
+    expect(open.months).toHaveLength(3);
+  });
+
+  const tax = {
+    cost: '1200.00',
+    currency: 'EUR' as const,
+    putInUseDate: '2026-03-15',
+    taxStart: 'next_month' as const,
+    ratePercent: '50',
+  };
+  const years = (p: ReturnType<typeof taxPlan>) =>
+    p.years.map((y) => [y.year, y.months, y.amount, y.reversal, y.accumulated]);
+
+  it('tax: an improvement adds to the ДАС from the month it is completed (чл. 63)', () => {
+    // Apr–Aug 5 × 50 € + Sep–Dec 4 × 62,50 € = 500 €.
+    const p = taxPlan({
+      ...tax,
+      changes: [{ kind: 'improvement', date: '2026-09-20', amount: '300.00' }],
+    });
+    expect(years(p)).toEqual([
+      [2026, 9, '500.00', null, '500.00'],
+      [2027, 12, '750.00', null, '1250.00'],
+      [2028, 12, '250.00', null, '1500.00'],
+    ]);
+  });
+
+  it('tax: out of use 12 months or less changes nothing (чл. 59)', () => {
+    const p = taxPlan({
+      ...tax,
+      changes: [
+        { kind: 'suspend', date: '2026-05-10' },
+        { kind: 'resume', date: '2027-03-01' },
+      ],
+    });
+    expect(years(p)).toEqual([
+      [2026, 9, '450.00', null, '450.00'],
+      [2027, 12, '600.00', null, '1050.00'],
+      [2028, 12, '150.00', null, '1200.00'],
+    ]);
+  });
+
+  it('tax: out of use more than 12 months takes the 12 months back and stops (чл. 59)', () => {
+    // Out of use from 06.2026, back in 08.2027: the 12 months 06.2026–05.2027 (600 €) are
+    // taken back in 2027; June and July 2027 are not depreciated.
+    const p = taxPlan({
+      ...tax,
+      changes: [
+        { kind: 'suspend', date: '2026-05-10' },
+        { kind: 'resume', date: '2027-08-03' },
+      ],
+    });
+    expect(years(p)).toEqual([
+      [2026, 9, '450.00', null, '450.00'],
+      [2027, 10, '-100.00', '-600.00', '350.00'],
+      [2028, 12, '600.00', null, '950.00'],
+      [2029, 12, '250.00', null, '1200.00'],
+    ]);
+    const open = taxPlan({ ...tax, changes: [{ kind: 'suspend', date: '2026-05-10' }] });
+    expect(years(open)).toEqual([
+      [2026, 9, '450.00', null, '450.00'],
+      [2027, 5, '-350.00', '-600.00', '100.00'],
+    ]);
+  });
+
+  it('tax: a norm set for a year applies from that year on (чл. 55)', () => {
+    const p = taxPlan({
+      ...tax,
+      changes: [{ kind: 'taxRate', date: '2027-01-01', ratePercent: '30' }],
+    });
+    expect(p.years.map((y) => [y.year, y.ratePercent, y.amount])).toEqual([
+      [2026, '50', '450.00'],
+      [2027, '30', '360.00'],
+      [2028, '30', '360.00'],
+      [2029, '30', '30.00'],
+    ]);
+  });
+});

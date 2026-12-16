@@ -6,6 +6,8 @@
 import {
   accountingPlan,
   bookCurrencyOn,
+  convertBgnToEur,
+  type AssetChange,
   reachesTaxThreshold,
   taxPlan,
   type AccountingPlan,
@@ -392,6 +394,7 @@ export async function updateFixedAsset(
 
 export type AssetPlans = {
   asset: FixedAsset;
+  changes: FixedAssetChange[];
   accounting: AccountingPlan;
   tax:
     | {
@@ -414,10 +417,12 @@ export async function assetPlans(
     const r = await c.query<Row>(`${SELECT} WHERE f.id = $1`, [id]);
     if (!r.rows[0]) return null;
     const asset = toAsset(r.rows[0]);
-    const accounting = accountingPlan(asset);
+    const changes = (await loadChanges(c, [id])).get(id) ?? [];
+    const accounting = accountingPlan({ ...asset, changes: planChanges(changes) });
     if (asset.taxCategory === null) {
       return {
         asset,
+        changes,
         accounting,
         tax: { ok: false, reason: 'Активът не е данъчен амортизируем (без категория).' },
       };
@@ -429,6 +434,7 @@ export async function assetPlans(
     if (start === null) {
       return {
         asset,
+        changes,
         accounting,
         tax: {
           ok: false,
@@ -437,19 +443,255 @@ export async function assetPlans(
       };
     }
     const max = await maxTaxRate(c, asset);
-    if ('error' in max) return { asset, accounting, tax: { ok: false, reason: max.error } };
+    if ('error' in max) {
+      return { asset, changes, accounting, tax: { ok: false, reason: max.error } };
+    }
     // The maximum of category VI is a fraction: it is never used unrounded as a rate.
     const ratePercent = asset.taxRate ?? max.percent.toString();
     return {
       asset,
+      changes,
       accounting,
       tax: {
         ok: true,
-        plan: taxPlan({ ...asset, taxStart: start, ratePercent }),
+        plan: taxPlan({ ...asset, taxStart: start, ratePercent, changes: planChanges(changes) }),
         ratePercent,
         isMax: asset.taxRate === null,
         start,
       },
     };
   });
+}
+
+export type ChangeKind = 'improvement' | 'revision' | 'suspend' | 'resume' | 'tax_rate';
+
+export type FixedAssetChange = {
+  id: string;
+  kind: ChangeKind;
+  date: string;
+  amount: string | null;
+  currency: 'BGN' | 'EUR' | null;
+  usefulLifeMonths: number | null;
+  residualValue: string | null;
+  taxRate: string | null;
+  document: string | null;
+  /** Nothing was accrued after it (and, for a suspension or return, it is the latest). */
+  removable: boolean;
+};
+
+type ChangeRow = {
+  id: string;
+  asset_id: string;
+  kind: ChangeKind;
+  change_date: string;
+  amount: string | null;
+  currency: 'BGN' | 'EUR' | null;
+  useful_life_months: number | null;
+  residual_value: string | null;
+  tax_rate: string | null;
+  document: string | null;
+  removable: boolean;
+};
+
+const CHANGES = `
+  SELECT ch.id, ch.asset_id, ch.kind, ch.change_date::text, ch.amount::text, ch.currency::text,
+         ch.useful_life_months, ch.residual_value::text, ch.tax_rate::text, ch.document,
+         (ch.kind = 'tax_rate'
+          OR app.fixed_asset_accrued_until(ch.asset_id) IS NULL
+          OR date_trunc('month', ch.change_date)
+             >= date_trunc('month', app.fixed_asset_accrued_until(ch.asset_id)))
+         AND NOT (ch.kind IN ('suspend', 'resume') AND EXISTS (
+           SELECT 1 FROM app.fixed_asset_change x
+            WHERE x.asset_id = ch.asset_id AND x.kind IN ('suspend', 'resume')
+              AND (x.change_date, x.created_at) > (ch.change_date, ch.created_at))) AS removable
+  FROM app.fixed_asset_change ch`;
+
+const toChange = (r: ChangeRow): FixedAssetChange => ({
+  id: r.id,
+  kind: r.kind,
+  date: r.change_date,
+  amount: r.amount,
+  currency: r.currency,
+  usefulLifeMonths: r.useful_life_months,
+  residualValue: r.residual_value,
+  taxRate: r.tax_rate === null ? null : new Decimal(r.tax_rate).toString(),
+  document: r.document,
+  removable: r.removable,
+});
+
+/** For the plans (packages/domain): the changes in their domain form. */
+export function planChanges(changes: FixedAssetChange[]): AssetChange[] {
+  return changes.map((c): AssetChange => {
+    switch (c.kind) {
+      case 'improvement':
+        return {
+          kind: 'improvement',
+          date: c.date,
+          amount: c.amount ?? '0',
+          usefulLifeMonths: c.usefulLifeMonths,
+        };
+      case 'revision':
+        return {
+          kind: 'revision',
+          date: c.date,
+          usefulLifeMonths: c.usefulLifeMonths,
+          residualValue: c.residualValue,
+        };
+      case 'tax_rate':
+        return { kind: 'taxRate', date: c.date, ratePercent: c.taxRate ?? '0' };
+      default:
+        return { kind: c.kind, date: c.date };
+    }
+  });
+}
+
+/** The changes of the given assets (all when `assetIds` is null), by date. */
+export async function loadChanges(
+  c: PoolClient,
+  assetIds: string[] | null,
+): Promise<Map<string, FixedAssetChange[]>> {
+  const r = await c.query<ChangeRow>(
+    `${CHANGES} WHERE ($1::uuid[] IS NULL OR ch.asset_id = ANY($1))
+     ORDER BY ch.change_date, ch.created_at`,
+    [assetIds],
+  );
+  const by = new Map<string, FixedAssetChange[]>();
+  for (const row of r.rows) {
+    by.set(row.asset_id, [...(by.get(row.asset_id) ?? []), toChange(row)]);
+  }
+  return by;
+}
+
+export type ChangeInput =
+  | {
+      kind: 'improvement';
+      date: string;
+      amount: string;
+      usefulLifeMonths: number | null;
+      document: string | null;
+    }
+  | {
+      kind: 'revision';
+      date: string;
+      usefulLifeMonths: number | null;
+      residualValue: string | null;
+      document: string | null;
+    }
+  | { kind: 'suspend' | 'resume'; date: string; document: string | null }
+  | { kind: 'tax_rate'; year: number; taxRate: string; document: string | null };
+
+/** Records a change of an asset; the database keeps the order and the accrued months. */
+export async function addAssetChange(
+  pool: Pool,
+  tenant: ReportTenant,
+  assetId: string,
+  input: ChangeInput,
+): Promise<Outcome> {
+  try {
+    return await withTenant(pool, tenant, async (c) => {
+      const r = await c.query<Row>(`${SELECT} WHERE f.id = $1`, [assetId]);
+      if (!r.rows[0]) return { ok: false, error: 'Активът не е намерен.' };
+      const asset = toAsset(r.rows[0]);
+      if (asset.putInUseDate === null) {
+        return { ok: false, error: 'Промени има след въвеждането на актива в употреба.' };
+      }
+      const date = input.kind === 'tax_rate' ? `${input.year}-01-01` : input.date;
+      const currency = bookCurrencyOn(date);
+      if (input.kind === 'tax_rate') {
+        if (input.year < Number(asset.putInUseDate.slice(0, 4))) {
+          return { ok: false, error: 'Годината е преди въвеждането на актива в употреба.' };
+        }
+        const max = await maxTaxRate(c, asset);
+        if ('error' in max) return { ok: false, error: max.error };
+        if (!withinMax(input.taxRate, max)) {
+          return {
+            ok: false,
+            error: `Нормата е над максималната по ЗКПО, чл. 55 (${max.label} %).`,
+          };
+        }
+      }
+      if (input.kind === 'improvement' || input.kind === 'revision') {
+        const before = (await loadChanges(c, [assetId])).get(assetId) ?? [];
+        const plan = accountingPlan({ ...asset, changes: planChanges(before) });
+        const used = plan.months.filter(
+          (m) => `${m.year}-${String(m.month).padStart(2, '0')}` <= date.slice(0, 7),
+        ).length;
+        if (input.usefulLifeMonths !== null && input.usefulLifeMonths <= used) {
+          return {
+            ok: false,
+            error: `Новият полезен живот трябва да е повече от изминалите ${used} месеца.`,
+          };
+        }
+        if (input.kind === 'revision' && input.residualValue !== null) {
+          // The cost at the date, in the date's currency, with the earlier improvements.
+          let cost =
+            asset.currency === currency ? new Decimal(asset.cost) : convertBgnToEur(asset.cost);
+          for (const b of before) {
+            if (b.kind === 'improvement' && b.date <= date && b.amount) {
+              cost = cost.plus(b.currency === currency ? b.amount : convertBgnToEur(b.amount));
+            }
+          }
+          if (new Decimal(input.residualValue).gte(cost)) {
+            return { ok: false, error: 'Остатъчната стойност трябва да е по-малка от отчетната.' };
+          }
+        }
+      }
+      const id = (
+        await c.query<{ id: string }>(
+          `INSERT INTO app.fixed_asset_change (office_id, company_id, asset_id, kind, change_date,
+             amount, currency, useful_life_months, residual_value, tax_rate, document)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+          [
+            tenant.officeId,
+            tenant.companyId,
+            assetId,
+            input.kind,
+            date,
+            input.kind === 'improvement' ? input.amount : null,
+            input.kind === 'improvement' ||
+            (input.kind === 'revision' && input.residualValue !== null)
+              ? currency
+              : null,
+            input.kind === 'improvement' || input.kind === 'revision'
+              ? input.usefulLifeMonths
+              : null,
+            input.kind === 'revision' ? input.residualValue : null,
+            input.kind === 'tax_rate' ? input.taxRate : null,
+            input.document?.trim() || null,
+          ],
+        )
+      ).rows[0]?.id;
+      return id ? { ok: true, id } : { ok: false, error: 'Промяната не е записана.' };
+    });
+  } catch (e) {
+    return changeError(e);
+  }
+}
+
+/** Removes a change entered by mistake, while nothing was accrued after it. */
+export async function removeAssetChange(
+  pool: Pool,
+  tenant: ReportTenant,
+  id: string,
+): Promise<Outcome> {
+  try {
+    return await withTenant(pool, tenant, async (c) => {
+      const n =
+        (await c.query('DELETE FROM app.fixed_asset_change WHERE id = $1', [id])).rowCount ?? 0;
+      return n === 1 ? { ok: true, id } : { ok: false, error: 'Промяната не е намерена.' };
+    });
+  } catch (e) {
+    return changeError(e);
+  }
+}
+
+function changeError(e: unknown): { ok: false; error: string } {
+  if (e instanceof DatabaseError) {
+    if (e.code === '23514' && !e.constraint) return { ok: false, error: e.message };
+    if (e.code === '23505') return { ok: false, error: 'За тази година вече има данъчна норма.' };
+    if (e.code === '23514')
+      return { ok: false, error: 'Данните на промяната не са попълнени правилно.' };
+    if (e.code === '42501') return { ok: false, error: 'Нямате право да въвеждате промени.' };
+  }
+  throw e;
 }

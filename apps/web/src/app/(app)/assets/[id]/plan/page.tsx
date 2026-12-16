@@ -1,4 +1,5 @@
 import {
+  ASSET_CHANGE_LABEL,
   can,
   formatAmount,
   formatDate,
@@ -9,7 +10,7 @@ import {
   taxCategoryRoman,
   type PlanMonth,
 } from '@kantora/domain';
-import { assetPlans } from '@kantora/db';
+import { assetPlans, type FixedAssetChange } from '@kantora/db';
 import Decimal from 'decimal.js';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -17,6 +18,7 @@ import { z } from 'zod';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
+import { ChangeForm, RemoveChange } from './ChangeForm';
 
 const th = 'px-2 py-1 font-normal';
 const num = 'px-2 py-1 text-right tabular-nums';
@@ -44,7 +46,19 @@ function byYear(months: PlanMonth[]) {
   return [...years.values()];
 }
 
-/** Both depreciation plans of an asset side by side (ADR-0032). */
+/** What a change did, in a few words. */
+function changeDetail(c: FixedAssetChange): string {
+  const parts: string[] = [];
+  if (c.amount) parts.push(`${formatAmount(c.amount)} ${c.currency ?? ''}`.trim());
+  if (c.usefulLifeMonths) parts.push(`полезен живот ${formatUsefulLife(c.usefulLifeMonths)}`);
+  if (c.residualValue) {
+    parts.push(`остатъчна стойност ${formatAmount(c.residualValue)} ${c.currency ?? ''}`.trim());
+  }
+  if (c.taxRate) parts.push(`норма ${c.taxRate.replace('.', ',')} %`);
+  return parts.join('; ');
+}
+
+/** Both depreciation plans of an asset side by side (ADR-0032), with its changes (ADR-0034). */
 export default async function AssetPlanPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await getAppContext();
   const role = ctx.office?.role;
@@ -67,6 +81,7 @@ export default async function AssetPlanPage({ params }: { params: Promise<{ id: 
   const a = p.asset;
   const acc = p.accounting;
   const years = byYear(acc.months);
+  const canPost = can(role, 'accounting.post');
 
   return (
     <div>
@@ -74,7 +89,7 @@ export default async function AssetPlanPage({ params }: { params: Promise<{ id: 
         <Link className="text-accent underline" href="/assets">
           ← Регистър на активите
         </Link>
-        {can(role, 'accounting.post') ? (
+        {canPost ? (
           <>
             {' · '}
             <Link className="text-accent underline" href={`/assets/${a.id}`}>
@@ -207,6 +222,7 @@ export default async function AssetPlanPage({ params }: { params: Promise<{ id: 
                     <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
                       <th className={th}>Година</th>
                       <th className={th}>Месеци</th>
+                      <th className={`${th} text-right`}>Норма, %</th>
                       <th className={`${th} text-right`}>Годишна амортизация</th>
                       <th className={`${th} text-right`}>Начислена</th>
                       <th className={`${th} text-right`}>Данъчна стойност</th>
@@ -217,8 +233,14 @@ export default async function AssetPlanPage({ params }: { params: Promise<{ id: 
                       <tr key={y.year} className="border-b border-line">
                         <td className="px-2 py-1 tabular-nums">{y.year}</td>
                         <td className="px-2 py-1 tabular-nums">{y.months}</td>
+                        <td className={num}>{y.ratePercent.replace('.', ',')}</td>
                         <td className={num}>
                           {formatAmount(y.amount)} {y.currency}
+                          {y.reversal ? (
+                            <span className="block text-xs text-warning">
+                              вкл. {formatAmount(y.reversal)} по чл. 59, ал. 2
+                            </span>
+                          ) : null}
                         </td>
                         <td className={num}>{formatAmount(y.accumulated)}</td>
                         <td className={num}>{formatAmount(y.taxValue)}</td>
@@ -231,6 +253,63 @@ export default async function AssetPlanPage({ params }: { params: Promise<{ id: 
           )}
         </section>
       </div>
+
+      <section aria-labelledby="changes" className="mt-8 max-w-4xl">
+        <h2 id="changes" className="mb-1 font-semibold">
+          Промени
+        </h2>
+        <p className="mb-2 text-xs text-fg-muted">
+          Счетоводно промяната действа от месеца след датата си и не засяга начислените месеци (СС
+          4, т. 7.2). Данъчно: подобрението увеличава стойността от месеца на завършването (ЗКПО,
+          чл. 63); спиране за повече от 12 месеца сторнира тези 12 месеца (чл. 59).
+        </p>
+        {p.changes.length === 0 ? (
+          <p className="mb-3 text-sm text-fg-muted">Няма промени.</p>
+        ) : (
+          <table className="mb-4 w-full border-collapse text-sm" aria-label="Промени по актива">
+            <thead>
+              <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
+                <th className={th}>Дата</th>
+                <th className={th}>Вид</th>
+                <th className={th}>Подробности</th>
+                <th className={th}>Документ</th>
+                {canPost ? (
+                  <th className={th}>
+                    <span className="sr-only">Действие</span>
+                  </th>
+                ) : null}
+              </tr>
+            </thead>
+            <tbody>
+              {p.changes.map((c) => (
+                <tr key={c.id} className="border-b border-line">
+                  <td className="px-2 py-1 tabular-nums">
+                    {c.kind === 'tax_rate' ? c.date.slice(0, 4) : formatDate(c.date)}
+                  </td>
+                  <td className="px-2 py-1">{ASSET_CHANGE_LABEL[c.kind]}</td>
+                  <td className="px-2 py-1">{changeDetail(c)}</td>
+                  <td className="px-2 py-1">{c.document ?? ''}</td>
+                  {canPost ? (
+                    <td className="px-2 py-1">
+                      {c.removable ? (
+                        <RemoveChange
+                          id={c.id}
+                          label={`промяната от ${c.kind === 'tax_rate' ? c.date.slice(0, 4) : formatDate(c.date)}`}
+                        />
+                      ) : (
+                        <span className="text-xs text-fg-muted">има начисления след нея</span>
+                      )}
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {canPost && a.putInUseDate ? (
+          <ChangeForm assetId={a.id} hasTax={a.taxCategory !== null} />
+        ) : null}
+      </section>
     </div>
   );
 }

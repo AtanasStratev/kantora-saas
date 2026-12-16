@@ -116,6 +116,7 @@ erDiagram
 | (планове) | Не се пазят: изчисляват се от актива в `packages/domain/src/depreciation.ts` (ADR-0032). В `fixed_asset` са и tax_basis, tax_rate. Осчетоводените суми се пазят от стъпка 5. |
 | depreciation_run | Начисляване за месец: period_id, entry_id (ADR-0033). Само добавяне; отмяна със сторно на статията. |
 | depreciation_line | Сума за актив в начисляването: amount, currency (на книгите за годината), months (>1 = наваксване). |
+| fixed_asset_change | Промяна по актива (ADR-0034): kind, change_date, amount/currency, useful_life_months, residual_value, tax_rate. Само добавяне и изтриване; само за напред от последния начислен месец. |
 | `asset_transaction` | asset_id, kind (придобиване/преоценка/отписване/…), date, amount — за SAF-T AssetTransactions |
 
 ## 7. Минимален склад (за SAF-T при поискване)

@@ -8,6 +8,7 @@ import { accountingPlan, monthlyAccrual, type Money, type YearMonth } from '@kan
 import Decimal from 'decimal.js';
 import { DatabaseError, type Pool, type PoolClient } from 'pg';
 import type { ReportTenant } from './reports';
+import { loadChanges, planChanges } from './fixed-assets';
 import { withTenant } from './tenant';
 
 export type AccrualLine = {
@@ -143,6 +144,10 @@ async function compute(c: PoolClient, periodId: string): Promise<DepreciationPre
      ORDER BY length(f.inventory_no), f.inventory_no`,
     [period.endDate],
   );
+  const changes = await loadChanges(
+    c,
+    assets.rows.map((a) => a.id),
+  );
   const lines: AccrualLine[] = [];
   const rowOf = new Map<string, AssetRow>();
   for (const a of assets.rows) {
@@ -152,6 +157,7 @@ async function compute(c: PoolClient, periodId: string): Promise<DepreciationPre
       usefulLifeMonths: a.useful_life_months,
       putInUseDate: a.put_in_use_date,
       currency: a.currency,
+      changes: planChanges(changes.get(a.id) ?? []),
     });
     const accrual = monthlyAccrual({
       plan,

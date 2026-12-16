@@ -96,3 +96,12 @@ export const TAX_BASIS_CATEGORY: Record<TaxBasis, TaxCategory | null> = {
   listed_software: 4,
   electric_car: 5,
 };
+
+/** The kinds of change of an asset (ADR-0034), as the interface names them. */
+export const ASSET_CHANGE_LABEL = {
+  improvement: 'Последващ разход (подобрение)',
+  revision: 'Нов полезен живот или остатъчна стойност',
+  suspend: 'Спиране (изведен от употреба)',
+  resume: 'Възобновяване (върнат в употреба)',
+  tax_rate: 'Данъчна норма за година',
+} as const;

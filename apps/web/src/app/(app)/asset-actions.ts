@@ -1,14 +1,18 @@
 'use server';
 import {
+  addAssetChange,
   createAssetGroup,
   createFixedAsset,
   postDepreciation,
+  removeAssetChange,
   reverseDepreciation,
   saveAssetSettings,
   updateAssetGroup,
   updateFixedAsset,
+  type ChangeInput,
 } from '@kantora/db';
 import { parseAmount, TAX_CATEGORIES } from '@kantora/domain';
+import Decimal from 'decimal.js';
 import { z } from 'zod';
 import { companyScope } from '@/lib/company-scope';
 import { appPool } from '@/lib/db';
@@ -194,4 +198,75 @@ export async function undoDepreciation(runId: string): Promise<Result & { number
   if (!z.uuid().safeParse(runId).success) return { error: 'Начисляването не е намерено.' };
   const r = await reverseDepreciation(appPool, scope.tenant, runId);
   return r.ok ? { number: r.number } : { error: r.error };
+}
+
+const optMonths = optInt(1, 1200, 'Полезният живот е цяло число месеци между 1 и 1200.');
+const ChangeForm = z.object({
+  kind: z.enum(['improvement', 'revision', 'suspend', 'resume', 'tax_rate']),
+  date: z.string().trim(),
+  year: z.string().trim(),
+  amount: z.string().trim().max(40),
+  usefulLifeMonths: optMonths,
+  residualValue: z.string().trim().max(40),
+  taxRate: z.string().trim().max(20),
+  document: z.string().trim().max(200),
+});
+export type AssetChangeForm = z.input<typeof ChangeForm>;
+
+/** Records a change of an asset (those who post: ADR-0034). */
+export async function addChange(assetId: string, input: AssetChangeForm): Promise<Result> {
+  const scope = await companyScope('accounting.post');
+  if ('error' in scope) return { error: scope.error };
+  if (!z.uuid().safeParse(assetId).success) return { error: 'Активът не е намерен.' };
+  const p = ChangeForm.safeParse(input);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? 'Невалидни данни.' };
+  const f = p.data;
+  const document = f.document === '' ? null : f.document;
+  let change: ChangeInput;
+  if (f.kind === 'tax_rate') {
+    if (!/^\d{4}$/.test(f.year)) return { error: 'Въведете година, напр. 2027.' };
+    const rate = parseAmount(f.taxRate, 4);
+    if (!rate.ok) return { error: `Данъчна норма: ${rate.error}` };
+    change = { kind: 'tax_rate', year: Number(f.year), taxRate: rate.value, document };
+  } else {
+    if (!z.iso.date().safeParse(f.date).success) return { error: 'Въведете дата на промяната.' };
+    if (f.kind === 'improvement') {
+      const amount = parseAmount(f.amount, 2);
+      if (!amount.ok) return { error: `Сума: ${amount.error}` };
+      if (!new Decimal(amount.value).gt(0)) return { error: 'Сумата трябва да е положителна.' };
+      change = {
+        kind: 'improvement',
+        date: f.date,
+        amount: amount.value,
+        usefulLifeMonths: f.usefulLifeMonths,
+        document,
+      };
+    } else if (f.kind === 'revision') {
+      const residual = f.residualValue === '' ? null : parseAmount(f.residualValue, 2);
+      if (residual && !residual.ok) return { error: `Остатъчна стойност: ${residual.error}` };
+      if (f.usefulLifeMonths === null && !residual) {
+        return { error: 'Въведете нов полезен живот или нова остатъчна стойност.' };
+      }
+      change = {
+        kind: 'revision',
+        date: f.date,
+        usefulLifeMonths: f.usefulLifeMonths,
+        residualValue: residual?.ok ? residual.value : null,
+        document,
+      };
+    } else {
+      change = { kind: f.kind, date: f.date, document };
+    }
+  }
+  const r = await addAssetChange(appPool, scope.tenant, assetId, change);
+  return r.ok ? {} : { error: r.error };
+}
+
+/** Removes a change entered by mistake (while nothing was accrued after it). */
+export async function removeChange(id: string): Promise<Result> {
+  const scope = await companyScope('accounting.post');
+  if ('error' in scope) return { error: scope.error };
+  if (!z.uuid().safeParse(id).success) return { error: 'Промяната не е намерена.' };
+  const r = await removeAssetChange(appPool, scope.tenant, id);
+  return r.ok ? {} : { error: r.error };
 }

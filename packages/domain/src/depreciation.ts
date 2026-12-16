@@ -47,146 +47,242 @@ export type AccountingPlan = { months: PlanMonth[]; conversion: PlanEuroConversi
 const zero = new Decimal(0);
 const s2 = (d: Decimal) => d.toFixed(2);
 
-/** Straight line over `months` from month index `from`, on `depreciable`. */
-function straightLine(
-  from: number,
-  months: number,
-  depreciable: Decimal,
-  currency: Money,
-  cost: Decimal,
-  accumulatedBefore: Decimal,
-  until?: number,
-): { lines: PlanMonth[]; accumulated: Decimal } {
-  const lines: PlanMonth[] = [];
-  let acc = accumulatedBefore;
-  let left = depreciable;
-  const monthly = months > 0 ? roundHalfUp(depreciable.dividedBy(months), 2) : zero;
-  for (let k = 1; k <= months && left.gt(0); k++) {
-    const i = from + k - 1;
-    if (until !== undefined && i >= until) break;
-    const amount = k === months ? left : Decimal.min(monthly, left);
-    acc = acc.plus(amount);
-    left = left.minus(amount);
-    lines.push({
-      ...ym(i),
-      currency,
-      amount: s2(amount),
-      accumulated: s2(acc),
-      bookValue: s2(cost.minus(acc)),
-    });
-  }
-  return { lines, accumulated: acc };
-}
+/**
+ * A change of the asset after it is put in use (Phase 5 step 6, ADR-0034). Amounts are in
+ * the books' currency of the change date (BGN up to 2025, EUR from 2026).
+ *   improvement: a subsequent cost that adds to the cost (СС 4, т. 6.5 в; СС 16; ЗКПО
+ *     чл. 63), optionally with a new useful life;
+ *   revision: a new useful life and/or residual value (СС 4, т. 6.5 б, г; т. 7.2);
+ *   suspend / resume: out of use and back (СС 4, т. 6.1–6.2; ЗКПО чл. 59);
+ *   taxRate: the tax norm from the year of the date on (ЗКПО чл. 55: once for a year).
+ */
+export type AssetChange =
+  | { kind: 'improvement'; date: string; amount: string; usefulLifeMonths?: number | null }
+  | {
+      kind: 'revision';
+      date: string;
+      usefulLifeMonths?: number | null;
+      residualValue?: string | null;
+    }
+  | { kind: 'suspend'; date: string }
+  | { kind: 'resume'; date: string }
+  | { kind: 'taxRate'; date: string; ratePercent: string };
 
+const currencyOf = (date: string): Money => (idx(date) < EURO_START ? 'BGN' : 'EUR');
+/** An amount of `date`'s currency in `cur` (a lev amount converted, rounding.ts). */
+const inCurrency = (amount: string, date: string, cur: Money): Decimal =>
+  currencyOf(date) === cur ? new Decimal(amount) : convertBgnToEur(amount);
+const byDate = (a: AssetChange, b: AssetChange) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+
+/**
+ * Accounting plan with the asset's changes. Every change takes effect from the month after
+ * its date (СС 4, т. 6.1–6.2; prospective by т. 7.2). At a change the rest of the
+ * depreciable amount is spread straight over the months left of the useful life; months
+ * out of use are not depreciated and do not count. A lev asset is converted on 01.01.2026.
+ */
 export function accountingPlan(input: {
   cost: string;
   residualValue: string;
   usefulLifeMonths: number;
   putInUseDate: string | null;
   currency: Money;
+  changes?: AssetChange[];
 }): AccountingPlan {
   if (input.putInUseDate === null) return { months: [], conversion: null };
   const start = idx(input.putInUseDate) + 1; // СС 4, т. 6.1
-  const cost = new Decimal(input.cost);
-  const residual = new Decimal(input.residualValue);
-  const life = input.usefulLifeMonths;
-  if (input.currency === 'EUR') {
-    const r = straightLine(start, life, cost.minus(residual), 'EUR', cost, zero);
-    return { months: r.lines, conversion: null };
-  }
-  // Leva up to December 2025, then the converted values in euro.
-  const lev = straightLine(start, life, cost.minus(residual), 'BGN', cost, zero, EURO_START);
-  const done = lev.lines.length;
-  const conversion: PlanEuroConversion = {
-    cost: s2(convertBgnToEur(input.cost)),
-    residualValue: s2(convertBgnToEur(input.residualValue)),
-    accumulated: s2(convertBgnToEur(lev.accumulated)),
+  const changes = (input.changes ?? []).filter((c) => c.kind !== 'taxRate').sort(byDate);
+  let cur: Money = input.currency;
+  let cost = new Decimal(input.cost);
+  let residual = new Decimal(input.residualValue);
+  let life = input.usefulLifeMonths;
+  let acc = zero;
+  let done = 0;
+  let suspended = false;
+  let monthly: Decimal | null = null;
+  let conversion: PlanEuroConversion | null = null;
+  let next = 0;
+  const months: PlanMonth[] = [];
+  const convert = () => {
+    conversion = {
+      cost: s2(convertBgnToEur(cost)),
+      residualValue: s2(convertBgnToEur(residual)),
+      accumulated: s2(convertBgnToEur(acc)),
+    };
+    cost = new Decimal(conversion.cost);
+    residual = new Decimal(conversion.residualValue);
+    acc = new Decimal(conversion.accumulated);
+    cur = 'EUR';
+    monthly = null;
   };
+  const lastChange = changes.at(-1);
+  const lastEffect = lastChange ? idx(lastChange.date) + 1 : start;
+  for (let i = start; i < start + 2400; i++) {
+    if (cur === 'BGN' && i >= EURO_START) convert();
+    for (let c = changes[next]; c && idx(c.date) + 1 <= i; c = changes[++next]) {
+      if (c.kind === 'improvement') {
+        cost = cost.plus(inCurrency(c.amount, c.date, cur));
+        if (c.usefulLifeMonths) life = c.usefulLifeMonths;
+      } else if (c.kind === 'revision') {
+        if (c.usefulLifeMonths) life = c.usefulLifeMonths;
+        if (c.residualValue != null) residual = inCurrency(c.residualValue, c.date, cur);
+      } else if (c.kind === 'suspend') {
+        suspended = true;
+      } else if (c.kind === 'resume') {
+        suspended = false;
+      }
+      monthly = null;
+    }
+    const left = cost.minus(residual).minus(acc);
+    const finished = left.lte(0) || done >= life;
+    if ((finished || suspended) && i >= lastEffect) break;
+    if (suspended || left.lte(0)) continue;
+    // Life used up while value is left (an improvement without a new life): all at once.
+    const remaining = Math.max(life - done, 1);
+    monthly ??= roundHalfUp(left.dividedBy(remaining), 2);
+    const amount = remaining === 1 ? left : Decimal.min(monthly, left);
+    acc = acc.plus(amount);
+    done += 1;
+    months.push({
+      ...ym(i),
+      currency: cur,
+      amount: s2(amount),
+      accumulated: s2(acc),
+      bookValue: s2(cost.minus(acc)),
+    });
+  }
   // Fully depreciated in leva: the values still exist on 01.01.2026 and are converted.
-  if (lev.accumulated.gte(cost.minus(residual))) return { months: lev.lines, conversion };
-  const costEur = new Decimal(conversion.cost);
-  const accEur = new Decimal(conversion.accumulated);
-  const leftEur = costEur.minus(conversion.residualValue).minus(accEur);
-  const from = Math.max(start, EURO_START);
-  const eur = straightLine(from, life - done, Decimal.max(leftEur, zero), 'EUR', costEur, accEur);
-  return { months: [...lev.lines, ...eur.lines], conversion };
+  if (input.currency === 'BGN' && cur === 'BGN') convert();
+  return { months, conversion };
 }
 
 export type TaxYear = {
   year: number;
+  /** Months of the year with tax depreciation. */
   months: number;
   ratePercent: string;
   currency: Money;
+  /** ГДА of the year, after the reversal of чл. 59, ал. 2 if any. */
   amount: string;
+  /** The reversal of чл. 59, ал. 2 included in `amount` (negative), or null. */
+  reversal: string | null;
+  das: string;
   accumulated: string;
   taxValue: string;
 };
 
 export type TaxPlan = { years: TaxYear[]; conversion: { das: string; accumulated: string } | null };
 
-/** The year's ГДА by чл. 58, ал. 3, capped by what is left of the ДАС. */
-function taxYears(
-  firstMonth: number,
-  das: Decimal,
-  accBefore: Decimal,
-  rate: Decimal,
-  currency: Money,
-  untilYear?: number,
-): { years: TaxYear[]; accumulated: Decimal } {
-  const years: TaxYear[] = [];
-  let acc = accBefore;
-  let year = Math.floor(firstMonth / 12);
-  let months = 12 - (firstMonth % 12);
-  for (let guard = 0; guard < 200 && acc.lt(das); guard++) {
-    if (untilYear !== undefined && year >= untilYear) break;
-    const m = months;
-    const gda = roundHalfUp(das.times(rate).dividedBy(100).times(m).dividedBy(12), 2);
-    const amount = Decimal.min(gda, das.minus(acc));
-    acc = acc.plus(amount);
-    years.push({
-      year,
-      months: m,
-      ratePercent: rate.toString(),
-      currency,
-      amount: s2(amount),
-      accumulated: s2(acc),
-      taxValue: s2(das.minus(acc)),
-    });
-    year += 1;
-    months = 12;
-  }
-  return { years, accumulated: acc };
-}
-
+/**
+ * Tax plan by years (ЗКПО чл. 58, ал. 3): ГДА = ДАС × ГДАН × M/12, a month at a time and
+ * rounded once a year, capped by what is left of the ДАС (чл. 53, ал. 3).
+ *   Improvements add to the ДАС from the start of the month they are completed (чл. 63).
+ *   Out of use for MORE than 12 months (чл. 59): depreciation stops from the month after
+ *   the 12th and resumes from the month of the return; the 12 months already charged are
+ *   taken back in the year the 12th falls in (ал. 2). Out of use for 12 months or less:
+ *   no change.
+ *   The norm is the asset's, or the one set for the year (чл. 55, once a year).
+ * A lev asset is converted on 01.01.2026: the ДАС and the accumulated amount.
+ */
 export function taxPlan(input: {
   cost: string;
   currency: Money;
   putInUseDate: string | null;
   taxStart: 'same_month' | 'next_month';
   ratePercent: string;
+  changes?: AssetChange[];
 }): TaxPlan {
   if (input.putInUseDate === null) return { years: [], conversion: null };
   const start = idx(input.putInUseDate) + (input.taxStart === 'next_month' ? 1 : 0);
-  const rate = new Decimal(input.ratePercent);
-  const das = new Decimal(input.cost);
-  if (input.currency === 'EUR') {
-    return { years: taxYears(start, das, zero, rate, 'EUR').years, conversion: null };
-  }
-  const lev = taxYears(start, das, zero, rate, 'BGN', 2026);
-  const conversion = {
-    das: s2(convertBgnToEur(input.cost)),
-    accumulated: s2(convertBgnToEur(lev.accumulated)),
+  const changes = [...(input.changes ?? [])].sort(byDate);
+  const rateOf = (year: number) => {
+    let r = input.ratePercent;
+    for (const c of changes) {
+      if (c.kind === 'taxRate' && Number(c.date.slice(0, 4)) <= year) r = c.ratePercent;
+    }
+    return new Decimal(r);
   };
-  if (lev.accumulated.gte(das)) return { years: lev.years, conversion };
-  const from = Math.max(start, EURO_START);
-  const eur = taxYears(
-    from,
-    new Decimal(conversion.das),
-    new Decimal(conversion.accumulated),
-    rate,
-    'EUR',
-  );
-  return { years: [...lev.years, ...eur.years], conversion };
+  // Months out of use (from the month after the suspension to the month before the return).
+  const off: [number, number][] = [];
+  const reversals = new Map<number, number[]>(); // year → the 12 months taken back
+  let from: number | null = null;
+  const close = (to: number) => {
+    if (from === null) return;
+    if (to - from > 12) {
+      const first = from;
+      const twelve = Array.from({ length: 12 }, (_, k) => first + k);
+      const year = Math.floor((first + 11) / 12);
+      reversals.set(year, [...(reversals.get(year) ?? []), ...twelve]);
+      off.push([first + 12, to]);
+    }
+    from = null;
+  };
+  for (const c of changes) {
+    if (c.kind === 'suspend' && from === null) from = idx(c.date) + 1;
+    if (c.kind === 'resume') close(idx(c.date));
+  }
+  close(Infinity);
+  const isOff = (m: number) => off.some(([a, b]) => m >= a && m < b);
+
+  let cur: Money = input.currency;
+  let das = new Decimal(input.cost);
+  let acc = zero;
+  let conversion: TaxPlan['conversion'] = null;
+  const charged = new Map<number, { amount: Decimal; currency: Money }>();
+  const years: TaxYear[] = [];
+  let next = 0;
+  for (let year = Math.floor(start / 12); year < Math.floor(start / 12) + 200; year++) {
+    if (cur === 'BGN' && year >= 2026) {
+      conversion = { das: s2(convertBgnToEur(das)), accumulated: s2(convertBgnToEur(acc)) };
+      das = new Decimal(conversion.das);
+      acc = new Decimal(conversion.accumulated);
+      cur = 'EUR';
+    }
+    const rate = rateOf(year);
+    let sum = zero;
+    let n = 0;
+    for (let m = Math.max(year * 12, start); m < year * 12 + 12; m++) {
+      for (let c = changes[next]; c && idx(c.date) <= m; c = changes[++next]) {
+        if (c.kind === 'improvement') das = das.plus(inCurrency(c.amount, c.date, cur));
+      }
+      if (isOff(m)) continue;
+      const amt = das.times(rate).dividedBy(1200);
+      sum = sum.plus(amt);
+      charged.set(m, { amount: amt, currency: cur });
+      n += 1;
+    }
+    let back = zero;
+    for (const m of reversals.get(year) ?? []) {
+      const c = charged.get(m);
+      if (!c) continue;
+      back = back.plus(c.currency === cur ? c.amount : convertBgnToEur(roundHalfUp(c.amount, 2)));
+    }
+    const gross = Decimal.min(roundHalfUp(sum, 2), das.minus(acc));
+    const reversal = roundHalfUp(back, 2);
+    const amount = gross.minus(reversal);
+    const pending = next < changes.length || [...reversals.keys()].some((y) => y > year);
+    if ((n === 0 || gross.isZero()) && reversal.isZero()) {
+      const forever = off.some(([a, b]) => a <= year * 12 && b === Infinity);
+      if (!pending && (acc.gte(das) || forever)) break;
+      continue;
+    }
+    acc = acc.plus(amount);
+    years.push({
+      year,
+      months: n,
+      ratePercent: rate.toString(),
+      currency: cur,
+      amount: s2(amount),
+      reversal: reversal.isZero() ? null : s2(reversal.negated()),
+      das: s2(das),
+      accumulated: s2(acc),
+      taxValue: s2(das.minus(acc)),
+    });
+    if (acc.gte(das) && !pending) break;
+  }
+  if (input.currency === 'BGN' && cur === 'BGN') {
+    conversion = { das: s2(convertBgnToEur(das)), accumulated: s2(convertBgnToEur(acc)) };
+  }
+  return { years, conversion };
 }
 
 export type YearMonth = { year: number; month: number };

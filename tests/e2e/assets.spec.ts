@@ -175,6 +175,23 @@ test.describe('fixed asset settings, keyboard first', () => {
     );
     await expect(page.getByTestId('dep-total')).toHaveText(total);
 
+    // Changes: a tax norm for 2027 and a suspension entered by mistake, then removed.
+    await page.goto(planUrl);
+    await page.getByLabel('Вид на промяната').selectOption('tax_rate');
+    await page.getByLabel('Година').fill('2027');
+    await page.getByLabel('Данъчна норма, %').fill('30');
+    await page.getByLabel('Данъчна норма, %').press('Control+Enter');
+    const changes = page.getByRole('table', { name: 'Промени по актива' });
+    await expect(changes).toContainText('норма 30 %');
+    await expect(tax.getByRole('row', { name: /^2027 12/ })).toContainText('360,00 EUR');
+    await page.getByLabel('Вид на промяната').selectOption('suspend');
+    await page.getByLabel('Изведен от употреба на').fill('2026-12-01');
+    await page.getByLabel('Документ').fill('Протокол 5');
+    await page.getByLabel('Документ').press('Enter');
+    await expect(changes).toContainText('Протокол 5');
+    await page.getByRole('button', { name: 'Премахни промяната от 01.12.2026' }).press('Enter');
+    await expect(changes).not.toContainText('Протокол 5');
+
     await checkThemes(page, context, {
       assets: '/assets',
       'asset-depreciation': '/assets/depreciation',
