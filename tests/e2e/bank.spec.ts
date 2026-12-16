@@ -198,6 +198,20 @@ test.describe('bank accounts, keyboard first', () => {
     await page.goto(firstLine);
     await expect(page.getByText('Осчетоводен със статия № 2')).toBeVisible();
 
+    // Равняване: books 700,00 (1 000,00 − 300,00) + not yet posted 200,50 = the bank's 900,50.
+    await page.goto(statementUrl);
+    await expect(page.getByLabel('Дата на крайното салдо')).toHaveValue(`${y}-12-03`);
+    await page.getByLabel('Крайно салдо по извлечението').fill('900');
+    await page.getByLabel('Крайно салдо по извлечението').press('Enter');
+    const rec = page.getByRole('table', { name: 'Равняване' });
+    await expect(rec).toContainText('900,50');
+    await expect(page.getByText('Има разлика')).toBeVisible();
+    await expect(rec.getByRole('row', { name: /Разлика/ })).toContainText('-0,50');
+    await page.getByLabel('Крайно салдо по извлечението').fill('900,50');
+    await page.getByLabel('Крайно салдо по извлечението').press('Enter');
+    await expect(page.getByText('Равнява се')).toBeVisible();
+    await expect(rec.getByRole('row', { name: /Разлика/ })).toContainText('0,00');
+
     await checkThemes(page, context, {
       bank: '/bank',
       'bank-import': importUrl,

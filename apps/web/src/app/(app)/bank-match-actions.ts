@@ -1,5 +1,6 @@
 'use server';
-import { postMatch, undoMatch } from '@kantora/db';
+import { postMatch, setStatementClosing, undoMatch } from '@kantora/db';
+import { parseAmount } from '@kantora/domain';
 import { z } from 'zod';
 import { companyScope } from '@/lib/company-scope';
 import { appPool } from '@/lib/db';
@@ -54,4 +55,35 @@ export async function undoBankMatch(transactionId: string): Promise<Result> {
   if (!z.uuid().safeParse(transactionId).success) return { error: 'Невалиден ред.' };
   const r = await undoMatch(appPool, scope.tenant, transactionId);
   return r.ok ? {} : { error: r.problems[0] ?? 'Разнасянето не е отменено.' };
+}
+
+/** The bank's closing balance of a statement, typed from it; empty clears it (ADR-0028). */
+export async function saveStatementClosing(input: {
+  statementId: string;
+  date: string;
+  balance: string;
+}): Promise<Result> {
+  const scope = await companyScope('accounting.post');
+  if ('error' in scope) return { error: scope.error };
+  const p = z
+    .object({
+      statementId: z.uuid(),
+      date: z.union([z.iso.date('Въведете дата.'), z.literal('')]),
+      balance: z.string().trim().max(25),
+    })
+    .safeParse(input);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? 'Невалидни данни.' };
+  const { statementId, date, balance } = p.data;
+  if (!date && !balance) {
+    const r = await setStatementClosing(appPool, scope.tenant, statementId, null);
+    return r.ok ? {} : { error: r.error };
+  }
+  if (!date) return { error: 'Въведете датата на крайното салдо.' };
+  const amount = parseAmount(balance);
+  if (!amount.ok) return { error: amount.error };
+  const r = await setStatementClosing(appPool, scope.tenant, statementId, {
+    date,
+    balance: amount.value,
+  });
+  return r.ok ? {} : { error: r.error };
 }

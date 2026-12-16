@@ -11,6 +11,7 @@ import type { StatementMapping, StatementRow } from '@kantora/domain';
 import { createBankAccount } from './bank-accounts';
 import { importStatement, statementLines } from './bank-import';
 import { matchScreen, postMatch, undoMatch, type MatchRequest } from './bank-matching';
+import { setStatementClosing, statementReconciliation } from './bank-reconciliation';
 import { parseFieldKeys } from './field-crypto';
 import { withTenant, withUser, type TenantContext } from './tenant';
 
@@ -159,6 +160,12 @@ const mapping: StatementMapping = {
 let fileNo = 0;
 /** Imports the rows as one statement and returns the ids of its lines. */
 async function statement(rows: Partial<StatementRow>[], account = bankAccount): Promise<string[]> {
+  return (await statementWithId(rows, account)).lines;
+}
+async function statementWithId(
+  rows: Partial<StatementRow>[],
+  account = bankAccount,
+): Promise<{ id: string; lines: string[] }> {
   const sha = createHash('sha256').update(`f${++fileNo}${randomUUID()}`).digest('hex');
   const r = await importStatement(app, owner, keys, {
     bankAccountId: account,
@@ -178,7 +185,10 @@ async function statement(rows: Partial<StatementRow>[], account = bankAccount): 
     commit: true,
   });
   if (!r.committed) throw new Error(JSON.stringify(r.problems));
-  return (await statementLines(app, owner, keys, r.statementId!)).map((l) => l.id);
+  return {
+    id: r.statementId!,
+    lines: (await statementLines(app, owner, keys, r.statementId!)).map((l) => l.id),
+  };
 }
 
 const pay = (
@@ -513,5 +523,117 @@ describe('bank matching (ADR-0027)', () => {
       (await pay(id!, [], { accountId: acc.c702!, counterpartyId: null, amount: '5.00' }, other))
         .ok,
     ).toBe(false);
+  });
+});
+
+describe('bank reconciliation (ADR-0028)', () => {
+  let account = '';
+  let ledgerAccount = '';
+  beforeAll(async () => {
+    ledgerAccount = await withTenant(
+      app,
+      owner,
+      async (c) =>
+        (
+          await c.query<{ id: string }>(
+            `INSERT INTO app.account (office_id, company_id, code, name) VALUES ($1, $2, '5031', 'Втора сметка') RETURNING id`,
+            [owner.officeId, owner.companyId],
+          )
+        ).rows[0]!.id,
+    );
+    const b = await createBankAccount(app, owner, keys, {
+      name: 'Равняване',
+      bankName: 'Тест банка',
+      iban: iban('TEST00000000000203'),
+      currency,
+      accountId: ledgerAccount,
+    });
+    if (!b.ok) throw new Error(b.error);
+    account = b.id;
+  });
+
+  it('books + lines not yet posted = the closing balance of the bank; any other entry shows as the difference', async () => {
+    await post(day(6, 1), acc.c411!, acc.c702!, '100.00', {
+      counterpartyId: cp.alfa!,
+      number: 'R-1',
+    });
+    const { id, lines } = await statementWithId(
+      [
+        { date: day(6, 10), amount: '100.00', description: 'R-1' },
+        { date: day(6, 11), amount: '-20.00', description: 'такса' },
+        { date: day(6, 12), amount: '7.00', description: 'неразнесен' },
+      ],
+      account,
+    );
+    const [inLine, fee] = lines;
+    expect(await statementReconciliation(app, owner, id)).toMatchObject({
+      lastLineDate: day(6, 12),
+      closingDate: null,
+      result: null,
+    });
+    expect((await pay(inLine!, [doc('R-1', '100.00')])).ok).toBe(true);
+    expect(
+      (await pay(fee!, [], { accountId: acc.c629!, counterpartyId: null, amount: '20.00' })).ok,
+    ).toBe(true);
+
+    expect(
+      await setStatementClosing(app, owner, id, { date: day(6, 30), balance: '87.00' }),
+    ).toEqual({
+      ok: true,
+    });
+    expect((await statementReconciliation(app, owner, id))?.result).toEqual({
+      ledger: '80.00',
+      unposted: '7.00',
+      expected: '87.00',
+      closing: '87.00',
+      difference: '0.00',
+      ok: true,
+    });
+    // The bank says 90: three are missing from the books.
+    await setStatementClosing(app, owner, id, { date: day(6, 30), balance: '90' });
+    expect((await statementReconciliation(app, owner, id))?.result?.difference).toBe('3.00');
+    // An entry on the bank account outside any statement is a difference too.
+    await setStatementClosing(app, owner, id, { date: day(6, 30), balance: '87.00' });
+    await post(day(6, 20), ledgerAccount, acc.c702!, '5.00', null);
+    expect((await statementReconciliation(app, owner, id))?.result?.difference).toBe('-5.00');
+    // A date before the entry: it is not counted.
+    await setStatementClosing(app, owner, id, { date: day(6, 15), balance: '87.00' });
+    expect((await statementReconciliation(app, owner, id))?.result?.ok).toBe(true);
+  });
+
+  it('another accountant may type the closing balance; read-only may not; the file never changes', async () => {
+    const { id } = await statementWithId([{ date: day(6, 13), amount: '1.00' }], account);
+    expect(
+      await setStatementClosing(app, await member('accountant'), id, {
+        date: day(6, 13),
+        balance: '-12.30',
+      }),
+    ).toEqual({ ok: true });
+    expect(
+      await setStatementClosing(app, await member('read_only'), id, {
+        date: day(6, 13),
+        balance: '1.00',
+      }),
+    ).toEqual({ ok: false, error: 'Нямате право да променяте извлечението.' });
+    expect((await statementReconciliation(app, owner, id))?.closingBalance).toBe('-12.30');
+    await expect(
+      withTenant(app, owner, (c) =>
+        c.query(`UPDATE app.bank_statement SET file_name = 'x.csv' WHERE id = $1`, [id]),
+      ),
+    ).rejects.toThrow(/permission denied/);
+    expect(await setStatementClosing(app, owner, id, null)).toEqual({ ok: true });
+  });
+
+  it('a currency account is not compared; a shared ledger account is named', async () => {
+    const { id } = await statementWithId([{ date: day(6, 14), amount: '1.00' }], usdAccount);
+    await setStatementClosing(app, owner, id, { date: day(6, 14), balance: '1.00' });
+    const r = await statementReconciliation(app, owner, id);
+    expect([r?.blocker, r?.result]).toEqual([expect.stringMatching(/в USD/), null]);
+    const own = (await statementReconciliation(
+      app,
+      owner,
+      (await statementWithId([{ date: day(6, 16), amount: '2.00' }])).id,
+    ))!;
+    expect(own.sharedWith).toEqual([]);
   });
 });

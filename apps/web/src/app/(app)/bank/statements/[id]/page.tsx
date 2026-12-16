@@ -1,17 +1,19 @@
 import { can, formatAmount, formatDate, formatIban, isRole } from '@kantora/domain';
-import { statementLines } from '@kantora/db';
+import { statementLines, statementReconciliation } from '@kantora/db';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
-import { EmptyState } from '@/components/ui';
+import { Badge, EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { fieldKeys } from '@/lib/field-keys';
+import { ClosingForm } from './ClosingForm';
 import { RemoveStatement } from './RemoveStatement';
 
 /**
  * The lines of one imported statement (ADR-0026); removable while none is posted. Each line
- * opens its разнасяне (ADR-0027).
+ * opens its разнасяне (ADR-0027). The reconciliation compares the books with the bank's
+ * closing balance (ADR-0028).
  */
 export default async function StatementPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -30,8 +32,13 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
     );
   }
   const tenant = { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id };
-  const lines = await statementLines(appPool, tenant, fieldKeys(), id);
-  if (lines.length === 0) notFound();
+  const [lines, rec] = await Promise.all([
+    statementLines(appPool, tenant, fieldKeys(), id),
+    statementReconciliation(appPool, tenant, id),
+  ]);
+  if (lines.length === 0 || !rec) notFound();
+  const r = rec.result;
+  const money = (v: string) => formatAmount(v);
   const posted = lines.filter((l) => l.status === 'posted').length;
   const firstOpen = lines.find((l) => l.status === 'open');
   return (
@@ -98,6 +105,82 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
           ))}
         </tbody>
       </table>
+
+      <section aria-labelledby="rec-h" className="mt-6 rounded border border-line p-3">
+        <div className="mb-2 flex flex-wrap items-center gap-3">
+          <h2 id="rec-h" className="font-semibold">
+            Равняване със салдото на банката
+          </h2>
+          {r ? (
+            <Badge kind={r.ok ? 'posted' : 'warning'}>{r.ok ? 'Равнява се' : 'Има разлика'}</Badge>
+          ) : null}
+        </div>
+        {can(role, 'accounting.post') ? (
+          <ClosingForm
+            statementId={id}
+            date={rec.closingDate ?? rec.lastLineDate ?? ''}
+            balance={rec.closingBalance ? formatAmount(rec.closingBalance) : ''}
+          />
+        ) : null}
+        {rec.sharedWith.length ? (
+          <p className="mt-2 text-sm text-warning">
+            Сметка {rec.accountLabel} се ползва и за: {rec.sharedWith.join(', ')}. Салдото и
+            неразнесените редове включват и тях.
+          </p>
+        ) : null}
+        {rec.blocker ? (
+          <p role="alert" className="mt-2 text-sm text-warning">
+            {rec.blocker}
+          </p>
+        ) : r && rec.closingDate ? (
+          <table className="mt-3 text-sm" aria-label="Равняване">
+            <tbody>
+              <tr>
+                <th scope="row" className="pr-6 text-left font-normal text-fg-muted">
+                  Салдо по {rec.accountLabel} към {formatDate(rec.closingDate)}
+                </th>
+                <td className="text-right tabular-nums">{money(r.ledger)}</td>
+              </tr>
+              <tr>
+                <th scope="row" className="pr-6 text-left font-normal text-fg-muted">
+                  + неразнесени редове до тази дата
+                </th>
+                <td className="text-right tabular-nums">{money(r.unposted)}</td>
+              </tr>
+              <tr className="border-t border-line">
+                <th scope="row" className="pr-6 text-left font-normal text-fg-muted">
+                  = очаквано салдо
+                </th>
+                <td className="text-right tabular-nums">{money(r.expected)}</td>
+              </tr>
+              <tr>
+                <th scope="row" className="pr-6 text-left font-normal text-fg-muted">
+                  Крайно салдо по извлечението
+                </th>
+                <td className="text-right tabular-nums">{money(r.closing)}</td>
+              </tr>
+              <tr className="border-t border-line font-semibold">
+                <th scope="row" className="pr-6 text-left">
+                  Разлика
+                </th>
+                <td className="text-right tabular-nums">
+                  {money(r.difference)} {rec.currency}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        ) : (
+          <p className="mt-2 text-sm text-fg-muted">
+            Въведете крайното салдо от извлечението, за да се сравни с книгите.
+          </p>
+        )}
+        {r && !r.ok ? (
+          <p className="mt-2 text-sm text-fg-muted">
+            Разликата идва от статия по банковата сметка извън извлеченията, от липсващо извлечение
+            или от грешно въведено салдо.
+          </p>
+        ) : null}
+      </section>
     </div>
   );
 }

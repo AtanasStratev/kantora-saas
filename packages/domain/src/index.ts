@@ -23,3 +23,4 @@ export * from './iban';
 export * from './cash';
 export * from './bank-statement';
 export * from './bank-matching';
+export * from './bank-reconciliation';
