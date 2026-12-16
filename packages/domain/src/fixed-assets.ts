@@ -80,3 +80,19 @@ export function reachesTaxThreshold(input: {
   const costEur = input.currency === 'EUR' ? cost : convertBgnToEur(input.cost);
   return costEur.gte(input.policyEur);
 }
+
+/** Which maximum of ЗКПО чл. 55 applies (ал. 2, 3, 7, 8). */
+export type TaxBasis = 'standard' | 'initial_investment' | 'listed_software' | 'electric_car';
+export const TAX_BASIS_LABEL: Record<TaxBasis, string> = {
+  standard: 'норма на категорията (ал. 2)',
+  initial_investment: 'първоначална инвестиция, кат. II (ал. 3)',
+  listed_software: 'софтуер по списъка на ЗДДС, кат. IV (ал. 7)',
+  electric_car: 'електрически автомобил, кат. V (ал. 8)',
+};
+/** The category each special basis belongs to. */
+export const TAX_BASIS_CATEGORY: Record<TaxBasis, TaxCategory | null> = {
+  standard: null,
+  initial_investment: 2,
+  listed_software: 4,
+  electric_car: 5,
+};

@@ -113,6 +113,8 @@ const AssetInput = z.object({
   taxCategory: z
     .union([z.literal(''), z.enum(TAX_CATEGORIES.map(String) as [string, ...string[]])])
     .transform((v) => (v === '' ? null : (Number(v) as (typeof TAX_CATEGORIES)[number]))),
+  taxBasis: z.enum(['standard', 'initial_investment', 'listed_software', 'electric_car']),
+  taxRate: z.string().max(20),
   document: z
     .string()
     .trim()
@@ -131,12 +133,23 @@ function parseAsset(input: FixedAssetForm) {
   const residual = p.data.residualValue.trim() === '' ? null : parseAmount(p.data.residualValue);
   if (residual && !residual.ok) return { error: `Остатъчна стойност: ${residual.error}` } as const;
   if (p.data.usefulLifeMonths === null) return { error: 'Въведете полезния живот.' } as const;
+  const rate = p.data.taxRate.trim() === '' ? null : parseAmount(p.data.taxRate, 4);
+  if (rate && !rate.ok) return { error: `Данъчна норма: ${rate.error}` } as const;
+  if (p.data.taxCategory === null && (rate || p.data.taxBasis !== 'standard')) {
+    return { error: 'Норма и основание има само активът с данъчна категория.' } as const;
+  }
+  if (p.data.taxCategory === 6 && !rate) {
+    return {
+      error: 'За категория VI въведете нормата: 100 / години на правното ограничение.',
+    } as const;
+  }
   return {
     data: {
       ...p.data,
       cost: cost.value,
       residualValue: residual?.ok ? residual.value : '0',
       usefulLifeMonths: p.data.usefulLifeMonths,
+      taxRate: rate?.ok ? rate.value : null,
     },
   };
 }

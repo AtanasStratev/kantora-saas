@@ -115,7 +115,11 @@ export default async function AssetRegisterPage({
                     a.inventoryNo
                   )}
                 </td>
-                <td className="px-2 py-1">{a.name}</td>
+                <td className="px-2 py-1">
+                  <Link href={`/assets/${a.id}/plan`} className="text-accent underline">
+                    {a.name}
+                  </Link>
+                </td>
                 <td className="px-2 py-1">{a.groupName}</td>
                 <td className="px-2 py-1 tabular-nums">{formatDate(a.acquisitionDate)}</td>
                 <td className="px-2 py-1 tabular-nums">

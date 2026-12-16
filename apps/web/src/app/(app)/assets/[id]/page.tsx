@@ -42,7 +42,10 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
       </h1>
       <p className="mb-4 text-sm text-fg-muted">
         Сметки: {a.assetAccountLabel} · {a.depreciationAccountLabel} · {a.expenseAccountLabel}. При
-        смяна на групата активът взема сметките на новата група.
+        смяна на групата активът взема сметките на новата група.{' '}
+        <Link className="text-accent underline" href={`/assets/${a.id}/plan`}>
+          Амортизационни планове
+        </Link>
       </p>
       <AssetForm
         assetId={a.id}
@@ -58,6 +61,8 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
           residualValue: a.residualValue === '0.00' ? '' : a.residualValue.replace('.', ','),
           usefulLifeMonths: String(a.usefulLifeMonths),
           taxCategory: a.taxCategory ? String(a.taxCategory) : '',
+          taxBasis: a.taxBasis,
+          taxRate: a.taxRate?.replace('.', ',') ?? '',
           document: a.document ?? '',
           counterpartyId: a.counterpartyId ?? '',
         }}

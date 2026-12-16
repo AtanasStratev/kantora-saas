@@ -2,9 +2,12 @@
 import {
   bookCurrencyOn,
   formatUsefulLife,
+  TAX_BASIS_CATEGORY,
+  TAX_BASIS_LABEL,
   TAX_CATEGORIES,
   TAX_CATEGORY_LABEL,
   taxCategoryRoman,
+  type TaxBasis,
   type TaxCategory,
 } from '@kantora/domain';
 import { useRouter } from 'next/navigation';
@@ -29,6 +32,8 @@ type Values = {
   residualValue: string;
   usefulLifeMonths: string;
   taxCategory: string;
+  taxBasis: TaxBasis;
+  taxRate: string;
   document: string;
   counterpartyId: string;
 };
@@ -60,6 +65,7 @@ export function AssetForm({
       ...s,
       groupId: id,
       taxCategory: g ? (g.taxCategory ? String(g.taxCategory) : '') : s.taxCategory,
+      taxBasis: g ? 'standard' : s.taxBasis,
       usefulLifeMonths: g?.usefulLifeMonths ? String(g.usefulLifeMonths) : s.usefulLifeMonths,
     }));
   }
@@ -193,7 +199,15 @@ export function AssetForm({
             id="fa-category"
             className={inputClass}
             value={v.taxCategory}
-            onChange={(e) => set('taxCategory')(e.target.value)}
+            onChange={(e) => {
+              const c = e.target.value;
+              setV((s) => ({
+                ...s,
+                taxCategory: c,
+                taxBasis: 'standard',
+                taxRate: c ? s.taxRate : '',
+              }));
+            }}
           >
             <option value="">— без категория —</option>
             {TAX_CATEGORIES.map((c) => (
@@ -203,6 +217,42 @@ export function AssetForm({
             ))}
           </select>,
         )}
+        {v.taxCategory ? (
+          <>
+            {field(
+              'fa-basis',
+              'Максимална норма по',
+              <select
+                id="fa-basis"
+                className={inputClass}
+                value={v.taxBasis}
+                onChange={(e) => set('taxBasis')(e.target.value)}
+              >
+                {(Object.keys(TAX_BASIS_LABEL) as TaxBasis[])
+                  .filter((b) => {
+                    const c = TAX_BASIS_CATEGORY[b];
+                    return c === null || String(c) === v.taxCategory;
+                  })
+                  .map((b) => (
+                    <option key={b} value={b}>
+                      {TAX_BASIS_LABEL[b]}
+                    </option>
+                  ))}
+              </select>,
+            )}
+            {field(
+              'fa-rate',
+              'Данъчна норма, %',
+              text('fa-rate', 'taxRate', {
+                inputMode: 'decimal',
+                'aria-describedby': 'fa-rate-hint',
+              }),
+              v.taxCategory === '6'
+                ? 'Задължително: 100 / години на правното ограничение, напр. 14,2857.'
+                : 'Празно: максималната по ЗКПО, чл. 55.',
+            )}
+          </>
+        ) : null}
         {field(
           'fa-document',
           'Документ за придобиване',

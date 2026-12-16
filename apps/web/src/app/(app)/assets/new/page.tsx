@@ -60,6 +60,8 @@ export default async function NewAssetPage() {
           residualValue: '',
           usefulLifeMonths: '',
           taxCategory: '',
+          taxBasis: 'standard',
+          taxRate: '',
           document: '',
           counterpartyId: '',
         }}

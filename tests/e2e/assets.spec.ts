@@ -126,9 +126,30 @@ test.describe('fixed asset settings, keyboard first', () => {
     await expect(page).toHaveURL('/assets');
     await expect(page.getByRole('row', { name: /Лаптоп/ })).toContainText('3 г.');
 
+    // A norm over the maximum of category IV (50 %) is refused.
+    await page.getByRole('link', { name: '1', exact: true }).press('Enter');
+    await page.getByLabel('Данъчна норма, %').fill('60');
+    await page.getByLabel('Данъчна норма, %').press('Enter');
+    await expect(page.getByText(/над максималната по ЗКПО, чл. 55 \(50 %\)/)).toBeVisible();
+    await page.getByLabel('Данъчна норма, %').fill('');
+    await page.getByRole('link', { name: 'Амортизационни планове' }).click();
+
+    // Both plans: accounting from April (month after use), tax from April (policy: next month).
+    await expect(page.getByRole('heading', { name: /Амортизационни планове: № 1/ })).toBeVisible();
+    const acc = page.getByRole('table', { name: 'Счетоводен план по години' });
+    await expect(acc.getByRole('row', { name: /^2026 9/ })).toContainText('299,97 EUR');
+    const tax = page.getByRole('table', { name: 'Данъчен план по години' });
+    await expect(tax.getByRole('row', { name: /^2026 9/ })).toContainText('450,00 EUR');
+    await expect(tax.getByRole('row', { name: /^2027 12/ })).toContainText('600,00 EUR');
+    await expect(page.getByText(/норма 50 % \(максималната\)/)).toBeVisible();
+    await page.getByText(/По месеци \(36\)/).press('Enter');
+    await expect(page.getByRole('table', { name: 'Счетоводен план по месеци' })).toBeVisible();
+    const planUrl = page.url();
+
     await checkThemes(page, context, {
       assets: '/assets',
       'asset-new': '/assets/new',
+      'asset-plan': new URL(planUrl).pathname,
       'asset-settings': '/assets/settings',
     });
   });

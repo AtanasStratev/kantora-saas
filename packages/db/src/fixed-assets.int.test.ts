@@ -14,6 +14,7 @@ import {
   type AssetGroupInput,
 } from './assets';
 import {
+  assetPlans,
   createFixedAsset,
   fixedAsset,
   fixedAssets,
@@ -132,6 +133,8 @@ const asset = (over: Partial<FixedAssetInput> = {}): FixedAssetInput => ({
   residualValue: '0',
   usefulLifeMonths: 36,
   taxCategory: 4,
+  taxBasis: 'standard',
+  taxRate: null,
   document: 'Фактура 100/10.03.2026',
   counterpartyId: null,
   ...over,
@@ -278,11 +281,90 @@ describe('fixed asset register (ADR-0031)', () => {
     await updateAssetGroup(app, owner, computers, { ...groupInput, isActive: true });
   });
 
+  it('ЗКПО чл. 55: the norm up to the maximum of the category and the basis', async () => {
+    const over = await createFixedAsset(
+      app,
+      owner,
+      asset({ inventoryNo: '30', taxRate: '50.0001' }),
+    );
+    expect(over).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/над максималната .*50 %/),
+    });
+    expect(
+      (await createFixedAsset(app, owner, asset({ inventoryNo: '30', taxRate: '30' }))).ok,
+    ).toBe(true);
+    // Listed software: up to 100 %.
+    expect(
+      (
+        await createFixedAsset(
+          app,
+          owner,
+          asset({ inventoryNo: '31', taxBasis: 'listed_software', taxRate: '100' }),
+        )
+      ).ok,
+    ).toBe(true);
+    // An electric car: 50 % only if acquired from 2026; a basis of another category is refused.
+    const car = {
+      groupId: cars,
+      taxCategory: 5 as const,
+      taxBasis: 'electric_car' as const,
+      taxRate: '50',
+    };
+    expect((await createFixedAsset(app, owner, asset({ inventoryNo: '32', ...car }))).ok).toBe(
+      true,
+    );
+    expect(
+      await createFixedAsset(
+        app,
+        owner,
+        asset({
+          inventoryNo: '33',
+          ...car,
+          acquisitionDate: '2025-11-01',
+          putInUseDate: '2025-11-01',
+          cost: '2000.00',
+        }),
+      ),
+    ).toMatchObject({ ok: false, error: expect.stringMatching(/от 01.01.2026/) });
+    await expect(
+      createFixedAsset(app, owner, asset({ inventoryNo: '34', taxBasis: 'electric_car' })),
+    ).rejects.toThrow(/fixed_asset_tax_basis_category/);
+    // Category VI: an explicit norm up to 100/3.
+    const six = { taxCategory: 6 as const };
+    expect(
+      (await createFixedAsset(app, owner, asset({ inventoryNo: '35', ...six, taxRate: '33.3333' })))
+        .ok,
+    ).toBe(true);
+    expect(
+      (await createFixedAsset(app, owner, asset({ inventoryNo: '36', ...six, taxRate: '33.3334' })))
+        .ok,
+    ).toBe(false);
+  });
+
+  it('both plans: accounting from the next month, tax from the policy start, at the chosen norm', async () => {
+    const r = await createFixedAsset(app, owner, asset({ inventoryNo: '40', taxRate: null }));
+    if (!r.ok) throw new Error(r.error);
+    // The policy starts tax depreciation in the month of use (saved in an earlier test).
+    const p = await assetPlans(app, owner, r.id);
+    expect(p?.accounting.months[0]).toMatchObject({ year: 2026, month: 4, amount: '33.33' });
+    expect(p?.tax).toMatchObject({ ok: true, ratePercent: '50', isMax: true, start: 'same_month' });
+    if (p?.tax.ok)
+      expect(p.tax.plan.years.map((y) => y.amount)).toEqual(['500.00', '600.00', '100.00']);
+    const none = await assetPlans(
+      app,
+      owner,
+      (await fixedAssets(app, owner)).find((a) => a.inventoryNo === '6')!.id,
+    );
+    expect(none?.tax).toMatchObject({ ok: false, reason: expect.stringMatching(/без категория/) });
+  });
+
   it('lists the register by number and by group', async () => {
     const all = await fixedAssets(app, owner);
-    expect(all.map((a) => a.inventoryNo)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    expect(all.map((a) => a.inventoryNo).slice(0, 7)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
     expect((await fixedAssets(app, owner, { groupId: cars })).map((a) => a.inventoryNo)).toEqual([
       '3',
+      '32',
     ]);
   });
 
