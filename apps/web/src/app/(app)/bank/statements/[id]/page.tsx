@@ -51,7 +51,7 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-semibold">Банково извлечение</h1>
         <span className="text-sm text-fg-muted">
-          {lines.length} реда · осчетоводени {posted}
+          {lines.length} {lines.length === 1 ? 'ред' : 'реда'} · осчетоводени {posted}
         </span>
         {firstOpen && can(role, 'accounting.post') ? (
           <Link

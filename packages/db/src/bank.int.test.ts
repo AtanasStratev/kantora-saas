@@ -335,4 +335,13 @@ describe('bank statement import (ADR-0026)', () => {
     expect(await deleteStatement(app, owner, last!.id)).toEqual({ ok: true });
     expect((await bankStatements(app, owner, account)).length).toBe(1);
   });
+
+  it('two equal payments without a bank reference in one file are both imported, once', async () => {
+    const twin = row(25, { reference: '', description: 'Такса' });
+    const r = await run([twin, { ...twin, row: 27 }], 'f1', true);
+    expect([r.committed, r.imported.length, r.duplicates.length]).toEqual([true, 2, 0]);
+    // The same file under another name: both are found as already imported.
+    const again = await run([twin, { ...twin, row: 27 }, row(26, { reference: '' })], 'f2', true);
+    expect([again.imported.length, again.duplicates.length]).toEqual([1, 2]);
+  });
 });

@@ -106,23 +106,30 @@ export async function importStatement(
         ],
       );
       const statementId = st.rows[0]?.id ?? null;
-      const seen = new Set<string>();
+      // The same payment twice in one file (same date, amount, party, no bank reference) is
+      // two payments: the second gets its own key. Importing the file again finds both.
+      const occurrences = new Map<string, number>();
       let line = 0;
       for (const r of input.rows) {
-        const key = blindIndex(keys, transactionKey(r), keyContext(input.bankAccountId));
-        const exists =
-          seen.has(key) ||
-          (
-            await c.query(
-              'SELECT 1 FROM app.bank_transaction WHERE bank_account_id = $1 AND dedupe_key = $2',
-              [input.bankAccountId, key],
-            )
-          ).rowCount;
+        const base = transactionKey(r);
+        // A bank reference names one transaction: repeated, it is the same one.
+        const n = r.reference ? 1 : (occurrences.get(base) ?? 0) + 1;
+        occurrences.set(base, n);
+        const key = blindIndex(
+          keys,
+          n === 1 ? base : `${base}|#${n}`,
+          keyContext(input.bankAccountId),
+        );
+        const exists = (
+          await c.query(
+            'SELECT 1 FROM app.bank_transaction WHERE bank_account_id = $1 AND dedupe_key = $2',
+            [input.bankAccountId, key],
+          )
+        ).rowCount;
         if (exists) {
           result.duplicates.push(r);
           continue;
         }
-        seen.add(key);
         const ctx = counterpartyIbanContext(tenant.companyId);
         await c.query('SAVEPOINT line');
         try {
