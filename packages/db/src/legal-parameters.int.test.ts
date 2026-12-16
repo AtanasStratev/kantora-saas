@@ -63,4 +63,28 @@ describe('legal parameters', () => {
       c.release();
     }
   });
+
+  it('tax depreciation under ЗКПО: norms by category and the tax asset threshold by acquisition date', async () => {
+    const v = async (key: string, on: string) =>
+      (
+        await app.query<{ v: string | null }>(`SELECT app.legal_numeric($1, $2::date)::text AS v`, [
+          key,
+          on,
+        ])
+      ).rows[0]!.v;
+    const norms = await Promise.all(
+      [1, 2, 3, 4, 5, 7].map((n) => v(`tax_depreciation_norm_cat${n}`, '2025-06-30')),
+    );
+    expect(norms.map(Number)).toEqual([4, 30, 10, 50, 25, 15]);
+    expect(Number(await v('tax_depreciation_norm_cat5_electric', '2026-01-01'))).toBe(50);
+    expect(await v('tax_depreciation_norm_cat5_electric', '2025-12-31')).toBeNull();
+    // 700 лв. for assets acquired up to 2026; 1000 euro from 2027.
+    expect(Number(await v('tax_asset_threshold_bgn', '2026-12-31'))).toBe(700);
+    expect(await v('tax_asset_threshold_bgn', '2027-01-01')).toBeNull();
+    expect(Number(await v('tax_asset_threshold_eur', '2027-01-01'))).toBe(1000);
+    const cat6 = await app.query<{ value_json: { numerator: number; denominator: number } }>(
+      `SELECT value_json FROM app.legal_parameter WHERE key = 'tax_depreciation_norm_cat6_max'`,
+    );
+    expect(cat6.rows[0]!.value_json).toEqual({ numerator: 100, denominator: 3 });
+  });
 });
