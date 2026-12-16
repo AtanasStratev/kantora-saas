@@ -1,6 +1,12 @@
 'use server';
-import { createAssetGroup, saveAssetSettings, updateAssetGroup } from '@kantora/db';
-import { TAX_CATEGORIES } from '@kantora/domain';
+import {
+  createAssetGroup,
+  createFixedAsset,
+  saveAssetSettings,
+  updateAssetGroup,
+  updateFixedAsset,
+} from '@kantora/db';
+import { parseAmount, TAX_CATEGORIES } from '@kantora/domain';
 import { z } from 'zod';
 import { companyScope } from '@/lib/company-scope';
 import { appPool } from '@/lib/db';
@@ -92,5 +98,65 @@ export async function saveAssetPolicy(input: z.input<typeof SettingsInput>): Pro
   const p = SettingsInput.safeParse(input);
   if (!p.success) return { error: p.error.issues[0]?.message ?? 'Невалидни данни.' };
   const r = await saveAssetSettings(appPool, scope.tenant, p.data);
+  return r.ok ? {} : { error: r.error };
+}
+
+const AssetInput = z.object({
+  inventoryNo: z.string().trim().min(1, 'Въведете инвентарен номер.').max(30),
+  name: z.string().trim().min(1, 'Въведете наименование.').max(200),
+  groupId: z.uuid('Изберете група.'),
+  acquisitionDate: z.iso.date('Въведете дата на придобиване.'),
+  putInUseDate: z.union([z.iso.date(), z.literal('')]).transform((v) => v || null),
+  cost: z.string().max(30),
+  residualValue: z.string().max(30),
+  usefulLifeMonths: optInt(1, 1200, 'Полезният живот е цяло число месеци между 1 и 1200.'),
+  taxCategory: z
+    .union([z.literal(''), z.enum(TAX_CATEGORIES.map(String) as [string, ...string[]])])
+    .transform((v) => (v === '' ? null : (Number(v) as (typeof TAX_CATEGORIES)[number]))),
+  document: z
+    .string()
+    .trim()
+    .max(200)
+    .transform((v) => v || null),
+  counterpartyId: z.union([z.uuid(), z.literal('')]).transform((v) => v || null),
+});
+
+export type FixedAssetForm = z.input<typeof AssetInput>;
+
+function parseAsset(input: FixedAssetForm) {
+  const p = AssetInput.safeParse(input);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? 'Невалидни данни.' } as const;
+  const cost = parseAmount(p.data.cost);
+  if (!cost.ok) return { error: `Отчетна стойност: ${cost.error}` } as const;
+  const residual = p.data.residualValue.trim() === '' ? null : parseAmount(p.data.residualValue);
+  if (residual && !residual.ok) return { error: `Остатъчна стойност: ${residual.error}` } as const;
+  if (p.data.usefulLifeMonths === null) return { error: 'Въведете полезния живот.' } as const;
+  return {
+    data: {
+      ...p.data,
+      cost: cost.value,
+      residualValue: residual?.ok ? residual.value : '0',
+      usefulLifeMonths: p.data.usefulLifeMonths,
+    },
+  };
+}
+
+/** Registers an asset (those who post: ADR-0031). */
+export async function addFixedAsset(input: FixedAssetForm): Promise<Result & { id?: string }> {
+  const scope = await companyScope('accounting.post');
+  if ('error' in scope) return { error: scope.error };
+  const p = parseAsset(input);
+  if ('error' in p) return { error: p.error };
+  const r = await createFixedAsset(appPool, scope.tenant, p.data);
+  return r.ok ? { id: r.id } : { error: r.error };
+}
+
+export async function editFixedAsset(id: string, input: FixedAssetForm): Promise<Result> {
+  const scope = await companyScope('accounting.post');
+  if ('error' in scope) return { error: scope.error };
+  if (!z.uuid().safeParse(id).success) return { error: 'Активът не е намерен.' };
+  const p = parseAsset(input);
+  if ('error' in p) return { error: p.error };
+  const r = await updateFixedAsset(appPool, scope.tenant, id, p.data);
   return r.ok ? {} : { error: r.error };
 }

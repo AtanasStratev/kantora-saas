@@ -50,6 +50,11 @@ export default async function AssetSettingsPage({
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
       <section>
+        <p className="mb-2 text-sm">
+          <Link className="text-accent underline" href="/assets">
+            ← Регистър на активите
+          </Link>
+        </p>
         <h1 className="mb-4 text-xl font-semibold">ДМА: настройки</h1>
         <h2 className="mb-2 font-semibold">Групи активи</h2>
         {groups.length === 0 ? (

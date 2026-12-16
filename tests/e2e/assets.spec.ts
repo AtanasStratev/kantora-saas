@@ -7,7 +7,7 @@ test.use({ storageState: OWNER_STATE });
 
 // Account codes, names and amounts are illustrative test data.
 test.describe('fixed asset settings, keyboard first', () => {
-  test('asset group with its accounts, a change, the asset policy; three themes', async ({
+  test('asset group, asset policy, register: new asset, threshold, correction; three themes', async ({
     page,
     context,
   }) => {
@@ -38,8 +38,10 @@ test.describe('fixed asset settings, keyboard first', () => {
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.locator('body').press('g');
     await page.locator('body').press('m');
-    await expect(page).toHaveURL('/assets/settings');
+    await expect(page).toHaveURL('/assets');
     await expect(page.getByText('Няма групи активи')).toBeVisible();
+    await page.getByRole('link', { name: 'Настройки' }).click();
+    await expect(page).toHaveURL('/assets/settings');
 
     await page.getByLabel('Наименование на групата').fill('Компютри');
     await page.getByLabel('Сметка на актива').selectOption({ label: '204 Компютърна техника' });
@@ -90,6 +92,44 @@ test.describe('fixed asset settings, keyboard first', () => {
     await expect(page.locator('dl')).toContainText('500,00');
     await expect(page.locator('dl')).toContainText('от следващия месец');
 
-    await checkThemes(page, context, { 'asset-settings': '/assets/settings' });
+    // The register: a new asset, keyboard first. The group fills category and life.
+    await page.getByRole('link', { name: '← Регистър на активите' }).click();
+    await expect(page.getByText('Няма въведени активи')).toBeVisible();
+    await page.getByRole('link', { name: 'Нов актив' }).click();
+    await expect(page.getByLabel('Група')).toBeFocused();
+    await page.getByLabel('Група').selectOption({ label: 'Компютри (204 Компютърна техника)' });
+    await expect(page.getByLabel('Инвентарен номер')).toHaveValue('1');
+    await expect(page.getByLabel('Полезен живот, месеци')).toHaveValue('48');
+    await expect(page.getByLabel('Данъчна категория (ЗКПО, чл. 55)')).toHaveValue('4');
+    await page.getByLabel('Наименование', { exact: true }).fill('Лаптоп');
+    await page.getByLabel('Дата на придобиване').fill('2026-03-10');
+    await page.getByLabel('Въведен в употреба на').fill('2026-03-15');
+    // Under the policy threshold (500 €) and under 700 лв. = 357,90 €: refused.
+    await page.getByLabel(/Отчетна стойност/).fill('300');
+    await page.getByLabel(/Отчетна стойност/).press('Control+Enter');
+    await expect(page.getByText(/под прага за данъчен амортизируем актив/)).toBeVisible();
+    await page.getByLabel(/Отчетна стойност/).fill('1 200,00');
+    await page.getByLabel('Документ за придобиване').fill('Фактура 100/10.03.2026');
+    await page.getByLabel('Документ за придобиване').press('Control+Enter');
+    await expect(page).toHaveURL('/assets');
+    const asset = page.getByRole('row', { name: /Лаптоп/ });
+    await expect(asset).toContainText('1 200,00 EUR');
+    await expect(asset).toContainText('4 г.');
+    await expect(asset).toContainText('15.03.2026');
+
+    // Correction: the useful life.
+    await page.getByRole('link', { name: '1', exact: true }).press('Enter');
+    await expect(page.getByRole('heading', { name: /Актив № 1 „Лаптоп“/ })).toBeVisible();
+    await page.getByLabel('Полезен живот, месеци').fill('36');
+    await expect(page.getByText('= 3 г.')).toBeVisible();
+    await page.getByLabel('Полезен живот, месеци').press('Enter');
+    await expect(page).toHaveURL('/assets');
+    await expect(page.getByRole('row', { name: /Лаптоп/ })).toContainText('3 г.');
+
+    await checkThemes(page, context, {
+      assets: '/assets',
+      'asset-new': '/assets/new',
+      'asset-settings': '/assets/settings',
+    });
   });
 });
