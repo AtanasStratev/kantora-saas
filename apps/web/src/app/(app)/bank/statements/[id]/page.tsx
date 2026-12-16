@@ -9,7 +9,10 @@ import { appPool } from '@/lib/db';
 import { fieldKeys } from '@/lib/field-keys';
 import { RemoveStatement } from './RemoveStatement';
 
-/** The lines of one imported statement (ADR-0026); removable while none is posted. */
+/**
+ * The lines of one imported statement (ADR-0026); removable while none is posted. Each line
+ * opens its разнасяне (ADR-0027).
+ */
 export default async function StatementPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
@@ -30,6 +33,7 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
   const lines = await statementLines(appPool, tenant, fieldKeys(), id);
   if (lines.length === 0) notFound();
   const posted = lines.filter((l) => l.status === 'posted').length;
+  const firstOpen = lines.find((l) => l.status === 'open');
   return (
     <div className="max-w-6xl">
       <p className="mb-2 text-sm">
@@ -42,6 +46,14 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
         <span className="text-sm text-fg-muted">
           {lines.length} реда · осчетоводени {posted}
         </span>
+        {firstOpen && can(role, 'accounting.post') ? (
+          <Link
+            className="rounded bg-accent px-3 py-1.5 text-sm font-medium text-accent-fg"
+            href={`/bank/transactions/${firstOpen.id}`}
+          >
+            Разнасяне
+          </Link>
+        ) : null}
         {posted === 0 && can(role, 'accounting.post') ? (
           <span className="ml-auto">
             <RemoveStatement id={id} />
@@ -78,7 +90,9 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
                 {l.amount.startsWith('-') ? formatAmount(l.amount.slice(1)) : ''}
               </td>
               <td className="px-2 py-1">
-                {l.status === 'posted' ? 'осчетоводен' : 'за разнасяне'}
+                <Link className="text-accent underline" href={`/bank/transactions/${l.id}`}>
+                  {l.status === 'posted' ? 'осчетоводен' : 'за разнасяне'}
+                </Link>
               </td>
             </tr>
           ))}

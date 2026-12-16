@@ -32,10 +32,48 @@ test.describe('bank accounts, keyboard first', () => {
     await page.keyboard.press('Enter');
     await expect(page.locator('header')).toContainText(company);
     await page.goto('/accounts');
-    await page.getByLabel('Код').fill('503');
-    await page.getByLabel('Наименование').fill('Разплащателна сметка в евро');
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('cell', { name: 'Разплащателна сметка в евро' })).toBeVisible();
+    for (const [code, name] of [
+      ['503', 'Разплащателна сметка в евро'],
+      ['401', 'Доставчици'],
+      ['411', 'Клиенти'],
+      ['4531', 'Начислен ДДС за покупките'],
+      ['4532', 'Начислен ДДС за продажбите'],
+      ['601', 'Разходи за материали'],
+      ['703', 'Приходи от услуги'],
+    ]) {
+      await page.getByLabel('Код').fill(code);
+      await page.getByLabel('Наименование').fill(name);
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('cell', { name, exact: true })).toBeVisible();
+    }
+
+    // A sale invoice to match later: 1 000,42 + 20 % = 1 200,50 (fictitious).
+    await page.goto('/vat/settings');
+    await page.getByLabel('Доставчици (покупки)').selectOption({ label: '401 Доставчици' });
+    await page
+      .getByLabel('ДДС за покупките')
+      .selectOption({ label: '4531 Начислен ДДС за покупките' });
+    await page.getByLabel('Клиенти (продажби)').selectOption({ label: '411 Клиенти' });
+    await page
+      .getByLabel('ДДС за продажбите')
+      .selectOption({ label: '4532 Начислен ДДС за продажбите' });
+    await page.getByRole('button', { name: 'Запази', exact: true }).press('Enter');
+    await expect(page.getByText('Настройките са запазени.')).toBeVisible();
+    await page.goto('/counterparties');
+    await page.getByLabel('Наименование').fill('Клиент ООД');
+    await page.getByLabel('Наименование').press('Enter');
+    await expect(page.getByRole('cell', { name: 'Клиент ООД', exact: true })).toBeVisible();
+    await page.goto('/vat/new');
+    await page.getByLabel('Покупка или продажба').selectOption('sale');
+    await page.getByLabel('Контрагент').selectOption({ label: 'Клиент ООД' });
+    await page.getByLabel('Номер на документа').fill('0000000123');
+    await page.getByLabel('Ред 1, сметка').selectOption({ label: '703 Приходи от услуги' });
+    await page.getByLabel('Ред 1, данъчна основа').fill('1000,42');
+    await expect(page.getByLabel('Ред 1, ДДС')).toHaveValue('200,08');
+    await page.getByLabel('Ред 1, ДДС').press('Control+Enter');
+    await expect(
+      page.getByText(/Фактура № 0000000123 е осчетоводен\(а\): статия № 1\./),
+    ).toBeVisible();
 
     // g b → bank accounts.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -75,8 +113,9 @@ test.describe('bank accounts, keyboard first', () => {
     const y = new Date().getFullYear();
     const csv = [
       'Дата;Дебит;Кредит;Контрагент;IBAN;Основание;Референция',
-      `01.12.${y};;1 200,50;Клиент ООД;${iban('TEST00000000000099')};Плащане по фактура 0000000123;REF-1`,
+      `01.12.${y};;1 000,00;Клиент ООД;${iban('TEST00000000000099')};Плащане по фактура 0000000123;REF-1`,
       `02.12.${y};300,00;;Доставчик ЕООД;;Наем за декември;REF-2`,
+      `03.12.${y};;200,50;Клиент ООД;${iban('TEST00000000000099')};Остатък;REF-3`,
     ].join('\r\n');
     const upload = {
       name: 'izvlechenie.csv',
@@ -97,9 +136,9 @@ test.describe('bank accounts, keyboard first', () => {
     await page.getByLabel('Основание').selectOption({ label: 'F: Основание' });
     await page.getByLabel('Референция на банката').selectOption({ label: 'G: Референция' });
     await page.getByRole('button', { name: 'Преглед' }).press('Enter');
-    await expect(page.getByText('Ще бъдат внесени 2 реда.')).toBeVisible();
+    await expect(page.getByText('Ще бъдат внесени 3 реда.')).toBeVisible();
     const preview = page.getByRole('table', { name: 'Редове за внос' });
-    await expect(preview).toContainText(/1\s200,50/);
+    await expect(preview).toContainText(/1\s000,00/);
     await expect(preview).toContainText('300,00');
     await page.getByRole('button', { name: 'Внеси' }).press('Enter');
     await expect(page.getByText('Извлечението е внесено.')).toBeVisible();
@@ -123,10 +162,48 @@ test.describe('bank accounts, keyboard first', () => {
     await expect(lines).toContainText('Плащане по фактура 0000000123');
     await expect(lines).toContainText('за разнасяне');
 
+    // Разнасяне: the part payment is suggested by the invoice number; Enter confirms it.
+    await page.getByRole('link', { name: 'Разнасяне', exact: true }).press('Enter');
+    await expect(page.getByRole('heading', { name: 'Разнасяне на ред 1' })).toBeVisible();
+    const firstLine = new URL(page.url()).pathname;
+    const best = page
+      .getByRole('list', { name: 'Предложения за разнасяне' })
+      .getByRole('button')
+      .first();
+    await expect(best).toBeFocused();
+    await expect(best).toContainText('№ 0000000123');
+    await expect(best).toContainText('частично плащане');
+    await page.keyboard.press('Enter');
+
+    // The next line (rent, no open document) goes to an account; Ctrl+Enter posts it.
+    await expect(page.getByRole('heading', { name: 'Разнасяне на ред 2' })).toBeVisible();
+    await expect(page.getByRole('status')).toContainText('статия № 2');
+    await expect(page.getByText('Няма предложение.')).toBeVisible();
+    await page
+      .getByLabel('Сметка', { exact: true })
+      .selectOption({ label: '601 Разходи за материали' });
+    await page.getByLabel('Сметка', { exact: true }).press('Control+Enter');
+
+    // The third line is the rest of the invoice: the amount and the IBAN learnt from line 1.
+    await expect(page.getByRole('heading', { name: 'Разнасяне на ред 3' })).toBeVisible();
+    await expect(page.getByRole('status')).toContainText('статия № 3');
+    const rest = page
+      .getByRole('list', { name: 'Предложения за разнасяне' })
+      .getByRole('button')
+      .first();
+    await expect(rest).toContainText('сумата съвпада');
+    await expect(rest).toContainText('IBAN на контрагента');
+    const matchUrl = new URL(page.url()).pathname;
+
+    await page.goto(firstLine);
+    await expect(page.getByText('Осчетоводен със статия № 2')).toBeVisible();
+
     await checkThemes(page, context, {
       bank: '/bank',
       'bank-import': importUrl,
       'bank-statement': statementUrl,
+      'bank-match': matchUrl,
+      'bank-matched': firstLine,
     });
   });
 });
