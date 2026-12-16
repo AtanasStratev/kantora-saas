@@ -14,6 +14,9 @@ export type StatementReconciliation = {
   lastLineDate: string | null;
   closingDate: string | null;
   closingBalance: string | null;
+  /** 'camt053': both balances came from the bank's file and cannot be changed. */
+  format: 'table' | 'camt053';
+  opening: { date: string; balance: string } | null;
   currency: string;
   accountLabel: string;
   /** Why the comparison cannot be made, if it cannot. */
@@ -37,10 +40,14 @@ export async function statementReconciliation(
         currency: string;
         closing_date: string | null;
         closing_balance: string | null;
+        format: 'table' | 'camt053';
+        opening_date: string | null;
+        opening_balance: string | null;
         last_date: string | null;
       }>(
         `SELECT s.bank_account_id, b.account_id, a.code || ' ' || a.name AS label, b.currency,
                 to_char(s.closing_date, 'YYYY-MM-DD') AS closing_date, s.closing_balance::text,
+                s.format, to_char(s.opening_date, 'YYYY-MM-DD') AS opening_date, s.opening_balance::text,
                 (SELECT to_char(max(booking_date), 'YYYY-MM-DD') FROM app.bank_transaction WHERE statement_id = s.id) AS last_date
          FROM app.bank_statement s
          JOIN app.bank_account b ON b.id = s.bank_account_id
@@ -60,6 +67,11 @@ export async function statementReconciliation(
       lastLineDate: s.last_date,
       closingDate: s.closing_date,
       closingBalance: s.closing_balance,
+      format: s.format,
+      opening:
+        s.opening_date && s.opening_balance !== null
+          ? { date: s.opening_date, balance: s.opening_balance }
+          : null,
       currency: s.currency,
       accountLabel: s.label,
       sharedWith: shared,
@@ -141,6 +153,9 @@ export async function setStatementClosing(
   } catch (err) {
     if (err instanceof DatabaseError && err.code === '42501') {
       return { ok: false, error: 'Нямате право да променяте извлечението.' };
+    }
+    if (err instanceof DatabaseError && err.code === '23514') {
+      return { ok: false, error: err.message };
     }
     if (err instanceof DatabaseError && ['22007', '22008', '22003'].includes(err.code ?? '')) {
       return { ok: false, error: 'Невалидна дата или сума.' };

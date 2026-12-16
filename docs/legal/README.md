@@ -14,6 +14,8 @@
 | `fx/bnb-sample-2025-12-30-bgn.xml` | БНБ: курсове на лева за 30.12.2025 (образец на формата до 2025 г.) | виж „Курсове на БНБ“ долу | 2026-11-22 | 91C012106C38F1FB1FB890FF1D42BEDA1E4927B7B3946A233F442F0A6F79600A |
 | `fx/bnb-sample-2026-11-20-eur.xml` | БНБ: курсове на еврото за 20.11.2026 (образец на формата от 2026 г.) | виж „Курсове на БНБ“ долу | 2026-11-22 | FB4537D404DF9D7A637B3C2C900DCF0AC31FFF54E80032F72194DA81B3CECC46 |
 | `fx/bnb-sample-2026-11-21-no-publication.html` | БНБ: отговорът за ден без публикувани курсове (събота) — HTML вместо XML | виж „Курсове на БНБ“ долу | 2026-11-22 | 79D7C62BA277447AF2BC014390F6087442F81E9AC37477A5F058E3322AF2D098 |
+| `iso20022/camt.053.001.02.xsd` | ISO 20022: схема на CAMT.053 (BankToCustomerStatement), версия 001.02 | https://www.iso20022.org/sites/default/files/documents/messages/camt/schemas/camt.053.001.02.xsd | 2026-12-16 | D664AFD198D1F36386A14E2BFD0505C80C1291A5357D8132AA6AB5443A6F2F3D |
+| `iso20022/camt.053.001.08.xsd` | ISO 20022: схема на CAMT.053, версия 001.08 | https://www.iso20022.org/sites/default/files/documents/messages/camt/schemas/camt.053.001.08.xsd | 2026-12-16 | 338E9CB0C9989B5181802A7B773EECE070D6815FC9D6483AC0579117BC24CCBA |
 
 Консолидираните текстове на ЗВЕРБ и ЗСч са от вторичен портал (АПИС). Преди продукция
 трябва да се сравнят с текста в Държавен вестник.

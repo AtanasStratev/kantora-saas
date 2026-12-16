@@ -101,7 +101,7 @@ erDiagram
 | Таблица | Ключови полета |
 |---------|----------------|
 | `bank_account` | company_id, id, enc_iban, iban_last4, bank_code, currency, account_id |
-| `bank_statement` | company_id, bank_account_id, format (`mt940`/`camt053`/`csv_*`), period, opening, closing, file_key |
+| `bank_statement` | company_id, bank_account_id, format (`table`/`camt053`; `mt940` по-късно), opening_date/balance, closing_date/balance, file_sha256 |
 | `bank_transaction` | statement_id, booking_date, value_date, amount, currency, counterparty_name, enc_counterparty_iban, reference, status |
 | `payment_allocation` | bank_transaction_id или cash_order_id, document_id, amount, match_score, confirmed_by |
 | `cash_order` | company_id, kind (`receipt`/`payment`), number, date, amount, counterparty_id, entry_id |

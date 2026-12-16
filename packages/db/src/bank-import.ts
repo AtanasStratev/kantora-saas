@@ -50,8 +50,13 @@ export async function importStatement(
     fileName: string;
     sha256: string;
     rows: readonly StatementRow[];
-    mapping: StatementMapping;
+    /** The column mapping of a CSV/Excel file, remembered for the account; null for CAMT.053. */
+    mapping: StatementMapping | null;
     commit: boolean;
+    /** CAMT.053 carries the bank's balances (ADR-0029); a table does not. */
+    format?: 'table' | 'camt053';
+    opening?: { date: string; amount: string } | null;
+    closing?: { date: string; amount: string } | null;
   },
 ): Promise<StatementImportResult> {
   const result: StatementImportResult = {
@@ -83,8 +88,9 @@ export async function importStatement(
         };
 
       const st = await c.query<{ id: string }>(
-        `INSERT INTO app.bank_statement (office_id, company_id, bank_account_id, file_name, file_sha256, imported_by)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        `INSERT INTO app.bank_statement (office_id, company_id, bank_account_id, file_name, file_sha256, imported_by,
+                                         format, opening_date, opening_balance, closing_date, closing_balance)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
         [
           tenant.officeId,
           tenant.companyId,
@@ -92,6 +98,11 @@ export async function importStatement(
           input.fileName.slice(0, 255),
           input.sha256,
           tenant.userId,
+          input.format ?? 'table',
+          input.opening?.date ?? null,
+          input.opening?.amount ?? null,
+          input.closing?.date ?? null,
+          input.closing?.amount ?? null,
         ],
       );
       const statementId = st.rows[0]?.id ?? null;
@@ -153,12 +164,13 @@ export async function importStatement(
       const ok = result.problems.length === 0;
       if (!input.commit || !ok)
         throw new Preview({ ...result, committed: false, statementId: null });
-      await c.query(
-        `INSERT INTO app.bank_import_profile (office_id, company_id, bank_account_id, mapping)
+      if (input.mapping)
+        await c.query(
+          `INSERT INTO app.bank_import_profile (office_id, company_id, bank_account_id, mapping)
          VALUES ($1, $2, $3, $4)
          ON CONFLICT (bank_account_id) DO UPDATE SET mapping = EXCLUDED.mapping, updated_at = now()`,
-        [tenant.officeId, tenant.companyId, input.bankAccountId, JSON.stringify(input.mapping)],
-      );
+          [tenant.officeId, tenant.companyId, input.bankAccountId, JSON.stringify(input.mapping)],
+        );
       return { ...result, committed: true, statementId };
     });
   } catch (e) {

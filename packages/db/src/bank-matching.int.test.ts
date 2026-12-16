@@ -7,9 +7,14 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { StatementMapping, StatementRow } from '@kantora/domain';
+import {
+  parseCamt053,
+  pickCamtStatements,
+  type StatementMapping,
+  type StatementRow,
+} from '@kantora/domain';
 import { createBankAccount } from './bank-accounts';
-import { importStatement, statementLines } from './bank-import';
+import { importStatement, loadImportProfile, statementLines } from './bank-import';
 import { matchScreen, postMatch, undoMatch, type MatchRequest } from './bank-matching';
 import { setStatementClosing, statementReconciliation } from './bank-reconciliation';
 import { parseFieldKeys } from './field-crypto';
@@ -635,5 +640,49 @@ describe('bank reconciliation (ADR-0028)', () => {
       (await statementWithId([{ date: day(6, 16), amount: '2.00' }])).id,
     ))!;
     expect(own.sharedWith).toEqual([]);
+  });
+
+  it('a CAMT.053 statement brings the bank balances; they cannot be changed', async () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"><BkToCstmrStmt>
+ <GrpHdr><MsgId>M</MsgId><CreDtTm>${day(7, 2)}T10:00:00</CreDtTm></GrpHdr>
+ <Stmt><Id>C1</Id><Acct><Id><IBAN>${iban('TEST00000000000203')}</IBAN></Id><Ccy>${currency}</Ccy></Acct>
+  <Bal><Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp><Amt Ccy="${currency}">10.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>${day(7, 1)}</Dt></Dt></Bal>
+  <Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="${currency}">14.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>${day(7, 2)}</Dt></Dt></Bal>
+  <Ntry><Amt Ccy="${currency}">4.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts><BookgDt><Dt>${day(7, 2)}</Dt></BookgDt><AcctSvcrRef>CAMT-1</AcctSvcrRef><BkTxCd/></Ntry>
+ </Stmt></BkToCstmrStmt></Document>`;
+    const parsed = parseCamt053(xml);
+    if (!parsed.ok) throw new Error(parsed.error);
+    const pick = pickCamtStatements(parsed, { iban: iban('TEST00000000000203'), currency });
+    if (!pick.ok) throw new Error(pick.error);
+    const r = await importStatement(app, owner, keys, {
+      bankAccountId: account,
+      fileName: 'c1.xml',
+      sha256: createHash('sha256').update(xml).digest('hex'),
+      rows: pick.rows,
+      mapping: null,
+      commit: true,
+      format: 'camt053',
+      opening: pick.opening,
+      closing: pick.closing,
+    });
+    expect([r.committed, r.problems]).toEqual([true, []]);
+    const rec = await statementReconciliation(app, owner, r.statementId!);
+    expect(rec).toMatchObject({
+      format: 'camt053',
+      opening: { date: day(7, 1), balance: '10.00' },
+      closingDate: day(7, 2),
+      closingBalance: '14.00',
+    });
+    // Open lines of the account up to the date: 7.00 and 1.00 above, 4.00 of this file.
+    expect(rec?.result).toMatchObject({ unposted: '12.00', closing: '14.00' });
+    expect(
+      await setStatementClosing(app, owner, r.statementId!, { date: day(7, 2), balance: '1.00' }),
+    ).toEqual({ ok: false, error: 'Крайното салдо идва от файла на банката и не се променя.' });
+    expect(await setStatementClosing(app, owner, r.statementId!, null)).toMatchObject({
+      ok: false,
+    });
+    // The CSV import keeps its column mapping; CAMT.053 leaves it untouched.
+    expect(await loadImportProfile(app, owner, account)).toEqual(mapping);
   });
 });
