@@ -29,3 +29,4 @@ export * from './bank-reconciliation';
 export * from './camt053';
 export * from './xml-tree';
 export * from './asset-import';
+export * from './year-end';

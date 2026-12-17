@@ -119,6 +119,7 @@ erDiagram
 | fixed_asset_change | Промяна по актива (ADR-0034): kind, change_date, amount/currency, useful_life_months, residual_value, tax_rate. Само добавяне и изтриване; само за напред от последния начислен месец. |
 | fixed_asset (opening_*) | Поет актив (ADR-0036): opening_date (край на месец), opening_currency, opening_accumulated, opening_tax_accumulated. Плановете и начисляването продължават от следващия месец. |
 | fixed_asset_disposal | Отписване на актив (ADR-0035): kind (sale, scrap, shortage), disposal_date, account_id (за балансовата стойност), entry_id (статията). Само добавяне; отмяна със сторно на статията; едно живо отписване на актив. |
+| year_end_close | Приключване на приходите и разходите (ADR-0038): fiscal_year_id, result_account_id, entry_id (статията към последния ден на годината). Само добавяне; отмяна със сторно; едно живо приключване на година. Сметките, които се приключват: `account.closes_at_year_end`. |
 | `asset_transaction` | asset_id, kind (придобиване/преоценка/отписване/…), date, amount — за SAF-T AssetTransactions |
 
 ## 7. Минимален склад (за SAF-T при поискване)
