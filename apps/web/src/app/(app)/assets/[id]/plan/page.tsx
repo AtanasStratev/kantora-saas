@@ -109,6 +109,16 @@ export default async function AssetPlanPage({ params }: { params: Promise<{ id: 
         {a.groupName} · отчетна стойност {formatAmount(a.cost)} {a.currency}
         {a.putInUseDate ? ` · в употреба от ${formatDate(a.putInUseDate)}` : ' · не е в употреба'}
       </p>
+      {a.opening ? (
+        <p className="mb-4 rounded border border-line p-3 text-sm" role="note">
+          Поет от досегашната програма: към {formatDate(a.opening.date)} натрупана амортизация{' '}
+          {formatAmount(a.opening.accumulated)} {a.opening.currency}
+          {a.opening.taxAccumulated !== null
+            ? `, данъчна ${formatAmount(a.opening.taxAccumulated)} ${a.opening.currency}`
+            : ''}
+          . Плановете продължават от следващия месец.
+        </p>
+      ) : null}
       {a.disposedOn ? (
         <p className="mb-4 rounded border border-line p-3 text-sm" role="note">
           Отписан на {formatDate(a.disposedOn)}: плановете свършват с отписването.{' '}

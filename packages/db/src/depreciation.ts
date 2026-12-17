@@ -69,6 +69,8 @@ type AssetRow = {
   last_year: number | null;
   last_month: number | null;
   disposed_on: string | null;
+  opening_date: string | null;
+  opening_accumulated: string | null;
 };
 
 const LIVE =
@@ -131,7 +133,8 @@ async function compute(c: PoolClient, periodId: string): Promise<DepreciationPre
             coalesce(sum(l.amount) FILTER (WHERE l.currency = 'EUR'), 0)::text AS posted_eur,
             (array_agg(fy.year ORDER BY lp.end_date DESC) FILTER (WHERE l.id IS NOT NULL))[1] AS last_year,
             (array_agg(lp.month ORDER BY lp.end_date DESC) FILTER (WHERE l.id IS NOT NULL))[1] AS last_month,
-            app.fixed_asset_disposed_on(f.id)::text AS disposed_on
+            app.fixed_asset_disposed_on(f.id)::text AS disposed_on,
+            f.opening_date::text, f.opening_accumulated::text
      FROM app.fixed_asset f
      JOIN app.asset_group g ON g.id = f.group_id
      JOIN app.account ea ON ea.id = f.expense_account_id
@@ -161,6 +164,10 @@ async function compute(c: PoolClient, periodId: string): Promise<DepreciationPre
       currency: a.currency,
       changes: planChanges(changes.get(a.id) ?? []),
       disposalDate: a.disposed_on,
+      opening:
+        a.opening_date && a.opening_accumulated !== null
+          ? { date: a.opening_date, accumulated: a.opening_accumulated, taxAccumulated: null }
+          : null,
     });
     const accrual = monthlyAccrual({
       plan,

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 import { checkThemes } from './a11y';
+import { xlsx } from './xlsx';
 import { OWNER_STATE } from './owner';
 
 test.use({ storageState: OWNER_STATE });
@@ -223,7 +224,65 @@ test.describe('fixed asset settings, keyboard first', () => {
     await page.goto(assetUrl);
     await expect(page.getByText(/Активът е отписан на 15.10.2026/)).toBeVisible();
 
+    // Import from Excel: a printer taken over with 750 лв. charged by 31.12.2025 (18 months).
+    await page.goto('/assets');
+    await page.getByRole('link', { name: 'Внос на активи' }).click();
+    await expect(page.getByLabel('Натрупаните амортизации са към')).toHaveValue('2025-12-31');
+    const columns = [
+      'Инв. №',
+      'Наименование',
+      'Група',
+      'Дата на придобиване',
+      'В употреба от',
+      'Отчетна стойност',
+      'Полезен живот, месеци',
+      'Натрупана амортизация',
+      'Натрупана данъчна амортизация',
+    ];
+    const printer = (group: string) =>
+      xlsx({
+        Активи: [
+          columns,
+          [
+            '20',
+            'Принтер',
+            group,
+            '15.06.2024',
+            '20.06.2024',
+            '1 500,00',
+            '36',
+            '750,00',
+            '600,00',
+          ],
+        ],
+      });
+    const upload = page.getByLabel('Файл (.xlsx, до 10 MB)');
+    await upload.setInputFiles({
+      name: 'aktivi.xlsx',
+      mimeType: 'application/octet-stream',
+      buffer: printer('Мебели'),
+    });
+    await upload.press('Control+Enter');
+    await expect(
+      page.getByRole('table', { name: 'Проблеми във файла' }).getByRole('row', { name: /^2 / }),
+    ).toContainText('Няма група „Мебели“');
+    await upload.setInputFiles({
+      name: 'aktivi.xlsx',
+      mimeType: 'application/octet-stream',
+      buffer: printer('Компютри'),
+    });
+    await upload.press('Control+Enter');
+    await expect(page.getByRole('status')).toContainText('Проверката мина: 1 актива.');
+    await upload.press('Control+Enter');
+    await expect(page.getByRole('status')).toHaveText('Внесени са 1 актива.');
+    await page.getByRole('link', { name: 'Към регистъра' }).click();
+    await page.getByRole('link', { name: 'Принтер' }).click();
+    await expect(page.getByText(/Поет от досегашната програма: към 31.12.2025/)).toBeVisible();
+    // On 01.01.2026: 766,94 and 383,47 €; (766,94 − 383,47) / 18 = 21,30 a month.
+    await expect(acc.getByRole('row', { name: /^2026 12/ })).toContainText('255,60 EUR');
+
     await checkThemes(page, context, {
+      'asset-import': '/assets/import',
       'asset-disposal': disposalUrl,
       assets: '/assets',
       'asset-depreciation': '/assets/depreciation',

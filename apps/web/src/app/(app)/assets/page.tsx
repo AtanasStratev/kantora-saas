@@ -60,6 +60,11 @@ export default async function AssetRegisterPage({
             Настройки
           </Link>
           {canPost && groups.some((g) => g.isActive) ? (
+            <Link href="/assets/import" className="text-accent underline">
+              Внос на активи
+            </Link>
+          ) : null}
+          {canPost && groups.some((g) => g.isActive) ? (
             <Link
               href="/assets/new"
               className="rounded bg-accent px-3 py-1.5 font-medium text-accent-fg"

@@ -1,4 +1,4 @@
-import { IMPORT_TEMPLATE } from '@kantora/domain';
+import { ASSET_IMPORT_COLUMNS, ASSET_IMPORT_SHEET, IMPORT_TEMPLATE } from '@kantora/domain';
 import { strToU8, zipSync } from 'fflate';
 import { colName, xmlText } from '../export/xlsx';
 
@@ -54,16 +54,60 @@ const INSTRUCTIONS: string[][] = [
   ],
 ];
 
+type TemplateSheet = { name: string; rows: string[][]; widths: number[]; header: boolean };
+const headerSheet = (name: string, columns: readonly string[]): TemplateSheet => ({
+  name,
+  rows: [[...columns]],
+  widths: columns.map((c) => Math.max(12, c.length + 4)),
+  header: true,
+});
+
 export function importTemplateXlsx(): Uint8Array {
-  const sheets: { name: string; rows: string[][]; widths: number[]; header: boolean }[] = [
+  return templateXlsx([
     { name: 'Указания', rows: INSTRUCTIONS, widths: [16, 110], header: false },
-    ...Object.values(IMPORT_TEMPLATE).map((t) => ({
-      name: t.sheet,
-      rows: [[...t.columns]],
-      widths: t.columns.map((c) => Math.max(12, c.length + 4)),
-      header: true,
-    })),
-  ];
+    ...Object.values(IMPORT_TEMPLATE).map((t) => headerSheet(t.sheet, t.columns)),
+  ]);
+}
+
+const ASSET_INSTRUCTIONS: string[][] = [
+  ['Шаблон за внос на активи в Кантора'],
+  [''],
+  [
+    'Един ред на актив, на листа „Активи“. Колоните се търсят по заглавие. Преди запис програмата показва всички грешки с ред; записва се всичко или нищо.',
+  ],
+  [
+    'Датата на вноса (последен ден на месец) се избира в програмата: натрупаните амортизации са към нея и плановете продължават от следващия месец.',
+  ],
+  [''],
+  ['Инв. №', 'Уникален в регистъра, до 30 знака.'],
+  ['Група', 'Наименованието на група от „ДМА: настройки“; активът взема нейните сметки.'],
+  ['Дати', '15.03.2023 или дата от Excel. „В употреба от“ е празно, ако активът не е въведен.'],
+  [
+    'Отчетна стойност',
+    'Във валутата на книгите за годината на придобиване (лева до 2025 г., евро от 2026 г.).',
+  ],
+  ['Полезен живот, месеци', 'Общият, от въвеждането в употреба; празно: този на групата.'],
+  [
+    'Данъчна категория',
+    'I–VII или 1–7; „без“ за актив, който не е данъчен; празно: тази на групата.',
+  ],
+  ['Данъчна норма, %', 'Празно: максималната по ЗКПО, чл. 55.'],
+  [
+    'Натрупана амортизация',
+    'Счетоводната и данъчната към датата на вноса, във валутата на книгите към тази дата. Задължителни за активите в употреба (може 0).',
+  ],
+  [''],
+  ['Вносът не осчетоводява: салдата на сметките 20x и 241 идват с началните салда на книгите.'],
+];
+
+export function assetTemplateXlsx(): Uint8Array {
+  return templateXlsx([
+    { name: 'Указания', rows: ASSET_INSTRUCTIONS, widths: [24, 110], header: false },
+    headerSheet(ASSET_IMPORT_SHEET, ASSET_IMPORT_COLUMNS),
+  ]);
+}
+
+function templateXlsx(sheets: TemplateSheet[]): Uint8Array {
   const sheetXml = (s: (typeof sheets)[number]) => {
     const rows = s.rows
       .map(

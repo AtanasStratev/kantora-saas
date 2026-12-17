@@ -81,6 +81,18 @@ export type AssetChange =
   | { kind: 'resume'; date: string }
   | { kind: 'taxRate'; date: string; ratePercent: string };
 
+/**
+ * The values of an asset taken over from another program (Phase 5 step 8, ADR-0036): the
+ * accumulated depreciation at the end of the month of `date`, in the books' currency of
+ * that date. The plans go on from the next month; the months before are not listed.
+ */
+export type PlanOpening = {
+  date: string;
+  accumulated: string;
+  /** Null: not a tax depreciable asset. */
+  taxAccumulated: string | null;
+};
+
 const currencyOf = (date: string): Money => (idx(date) < EURO_START ? 'BGN' : 'EUR');
 /** An amount of `date`'s currency in `cur` (a lev amount converted, rounding.ts). */
 const inCurrency = (amount: string, date: string, cur: Money): Decimal =>
@@ -102,10 +114,14 @@ export function accountingPlan(input: {
   changes?: AssetChange[];
   /** Written off on this date: the plan ends with its month (СС 4, т. 6.2). */
   disposalDate?: string | null;
+  /** Taken over with its accumulated depreciation at this date. */
+  opening?: PlanOpening | null;
 }): AccountingPlan {
   const disposal = input.disposalDate ?? null;
+  const opening = input.putInUseDate === null ? null : (input.opening ?? null);
   const cut = disposal === null ? Infinity : idx(disposal);
-  const start = input.putInUseDate === null ? Infinity : idx(input.putInUseDate) + 1; // т. 6.1
+  const useStart = input.putInUseDate === null ? Infinity : idx(input.putInUseDate) + 1; // т. 6.1
+  const start = opening ? Math.max(useStart, idx(opening.date) + 1) : useStart;
   const changes = (input.changes ?? [])
     .filter((c) => c.kind !== 'taxRate' && (disposal === null || c.date <= disposal))
     .sort(byDate);
@@ -132,6 +148,21 @@ export function accountingPlan(input: {
     cur = 'EUR';
     monthly = null;
   };
+  if (opening) {
+    // The months of the useful life already used, and what was charged in them.
+    done = Math.max(0, idx(opening.date) + 1 - useStart);
+    acc = new Decimal(opening.accumulated);
+    if (cur === 'BGN' && currencyOf(opening.date) === 'EUR') {
+      conversion = {
+        cost: s2(convertBgnToEur(cost)),
+        residualValue: s2(convertBgnToEur(residual)),
+        accumulated: s2(acc),
+      };
+      cost = new Decimal(conversion.cost);
+      residual = new Decimal(conversion.residualValue);
+      cur = 'EUR';
+    }
+  }
   const lastChange = changes.at(-1);
   const lastEffect = lastChange ? idx(lastChange.date) + 1 : start;
   for (let i = start; i < start + 2400 && i <= cut; i++) {
@@ -244,6 +275,8 @@ export function taxPlan(input: {
    * stays until fully depreciated for tax (ал. 3, т. 1 and ал. 4).
    */
   disposal?: { date: string; fullyDepreciated: boolean } | null;
+  /** Taken over with its accumulated tax depreciation at this date. */
+  opening?: PlanOpening | null;
 }): TaxPlan {
   const disposal = input.disposal ?? null;
   const cut = disposal && !disposal.fullyDepreciated ? idx(disposal.date) : Infinity;
@@ -258,7 +291,9 @@ export function taxPlan(input: {
       writeOff: { year: at.year, month: at.month, currency: era, taxValue: s2(das) },
     };
   }
-  const start = idx(input.putInUseDate) + (input.taxStart === 'next_month' ? 1 : 0);
+  const opening = input.opening ?? null;
+  const useStart = idx(input.putInUseDate) + (input.taxStart === 'next_month' ? 1 : 0);
+  const start = opening ? Math.max(useStart, idx(opening.date) + 1) : useStart;
   const changes = [...(input.changes ?? [])]
     .filter((c) => !disposal || c.kind === 'taxRate' || c.date <= disposal.date)
     .sort(byDate);
@@ -293,8 +328,13 @@ export function taxPlan(input: {
 
   let cur: Money = input.currency;
   let das = new Decimal(input.cost);
-  let acc = zero;
+  let acc = new Decimal(opening?.taxAccumulated ?? 0);
   let conversion: TaxPlan['conversion'] = null;
+  if (opening && cur === 'BGN' && currencyOf(opening.date) === 'EUR') {
+    conversion = { das: s2(convertBgnToEur(das)), accumulated: s2(acc) };
+    das = new Decimal(conversion.das);
+    cur = 'EUR';
+  }
   const charged = new Map<number, { amount: Decimal; currency: Money }>();
   const years: TaxYear[] = [];
   let next = 0;
@@ -314,6 +354,8 @@ export function taxPlan(input: {
         if (c.kind === 'improvement') das = das.plus(inCurrency(c.amount, c.date, cur));
       }
       if (isOff(m) || m >= cut) continue;
+      // Fully depreciated during the year: the months after it do not count.
+      if (roundHalfUp(sum, 2).gte(das.minus(acc))) continue;
       const amt = das.times(rate).dividedBy(1200);
       sum = sum.plus(amt);
       charged.set(m, { amount: amt, currency: cur });

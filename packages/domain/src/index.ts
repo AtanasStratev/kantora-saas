@@ -28,3 +28,4 @@ export * from './bank-matching';
 export * from './bank-reconciliation';
 export * from './camt053';
 export * from './xml-tree';
+export * from './asset-import';

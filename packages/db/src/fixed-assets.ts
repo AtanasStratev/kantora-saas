@@ -13,6 +13,7 @@ import {
   taxPlan,
   type AccountingPlan,
   type AssetKind,
+  type PlanOpening,
   type TaxBasis,
   type TaxCategory,
   type TaxPlan,
@@ -53,6 +54,8 @@ export type FixedAsset = FixedAssetInput & {
   accrued: boolean;
   /** The date of its live disposal: the asset is locked (ADR-0035). */
   disposedOn: string | null;
+  /** Taken over from another program with its accumulated depreciation (ADR-0036). */
+  opening: (PlanOpening & { currency: 'BGN' | 'EUR' }) | null;
 };
 
 type Outcome = { ok: true; id: string } | { ok: false; error: string };
@@ -81,6 +84,10 @@ type Row = {
   expense_label: string;
   accrued: boolean;
   disposed_on: string | null;
+  opening_date: string | null;
+  opening_currency: 'BGN' | 'EUR' | null;
+  opening_accumulated: string | null;
+  opening_tax_accumulated: string | null;
 };
 
 const SELECT = `
@@ -97,7 +104,9 @@ const SELECT = `
                  WHERE dl.asset_id = f.id
                    AND NOT EXISTS (SELECT 1 FROM app.journal_entry x
                                    WHERE x.reverses_entry_id = dr.entry_id)) AS accrued,
-         app.fixed_asset_disposed_on(f.id)::text AS disposed_on
+         app.fixed_asset_disposed_on(f.id)::text AS disposed_on,
+         f.opening_date::text, f.opening_currency::text, f.opening_accumulated::text,
+         f.opening_tax_accumulated::text
   FROM app.fixed_asset f
   JOIN app.asset_group g ON g.id = f.group_id
   JOIN app.account a ON a.id = f.asset_account_id
@@ -130,6 +139,15 @@ function toAsset(r: Row): FixedAsset {
     expenseAccountLabel: r.expense_label,
     accrued: r.accrued,
     disposedOn: r.disposed_on,
+    opening:
+      r.opening_date && r.opening_currency && r.opening_accumulated !== null
+        ? {
+            date: r.opening_date,
+            currency: r.opening_currency,
+            accumulated: r.opening_accumulated,
+            taxAccumulated: r.opening_tax_accumulated,
+          }
+        : null,
   };
 }
 
@@ -173,7 +191,7 @@ export async function nextInventoryNo(pool: Pool, tenant: ReportTenant): Promise
 }
 
 /** ЗКПО чл. 50–51: the threshold check for an asset with a tax category. */
-async function taxError(
+export async function taxError(
   c: PoolClient,
   input: FixedAssetInput,
   currency: 'BGN' | 'EUR',
@@ -267,7 +285,7 @@ async function maxTaxRate(
   return { percent: new Decimal(p.v ?? '0'), label: new Decimal(p.v ?? '0').toString() };
 }
 
-function validate(input: FixedAssetInput): string | null {
+export function validateAsset(input: FixedAssetInput): string | null {
   const cost = new Decimal(input.cost);
   const residual = new Decimal(input.residualValue);
   if (!cost.gt(0)) return 'Отчетната стойност трябва да е положителна.';
@@ -305,7 +323,7 @@ export async function createFixedAsset(
   tenant: ReportTenant,
   input: FixedAssetInput,
 ): Promise<Outcome> {
-  const invalid = validate(input);
+  const invalid = validateAsset(input);
   if (invalid) return { ok: false, error: invalid };
   const currency = bookCurrencyOn(input.acquisitionDate);
   try {
@@ -359,7 +377,7 @@ export async function updateFixedAsset(
   id: string,
   input: FixedAssetInput,
 ): Promise<Outcome> {
-  const invalid = validate(input);
+  const invalid = validateAsset(input);
   if (invalid) return { ok: false, error: invalid };
   const currency = bookCurrencyOn(input.acquisitionDate);
   try {
@@ -425,7 +443,12 @@ export async function plansOf(
   changes: FixedAssetChange[],
   disposalDate: string | null,
 ): Promise<Omit<AssetPlans, 'asset' | 'changes'>> {
-  const accounting = accountingPlan({ ...asset, changes: planChanges(changes), disposalDate });
+  const accounting = accountingPlan({
+    ...asset,
+    changes: planChanges(changes),
+    disposalDate,
+    opening: asset.opening,
+  });
   if (asset.taxCategory === null) {
     return {
       accounting,
@@ -463,6 +486,10 @@ export async function plansOf(
         ratePercent,
         changes: planChanges(changes),
         disposal,
+        opening: asset.opening && {
+          ...asset.opening,
+          taxAccumulated: asset.opening.taxAccumulated ?? '0',
+        },
       }),
       ratePercent,
       isMax: asset.taxRate === null,
@@ -642,9 +669,16 @@ export async function addAssetChange(
       if (input.kind === 'improvement' || input.kind === 'revision') {
         const before = (await loadChanges(c, [assetId])).get(assetId) ?? [];
         const plan = accountingPlan({ ...asset, changes: planChanges(before) });
-        const used = plan.months.filter(
-          (m) => `${m.year}-${String(m.month).padStart(2, '0')}` <= date.slice(0, 7),
-        ).length;
+        // Months used: those the old program depreciated (ADR-0036) and those of the plan.
+        const ym = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
+        const taken = asset.opening
+          ? Math.max(0, ym(asset.opening.date) - ym(asset.putInUseDate))
+          : 0;
+        const used =
+          taken +
+          plan.months.filter(
+            (m) => `${m.year}-${String(m.month).padStart(2, '0')}` <= date.slice(0, 7),
+          ).length;
         if (input.usefulLifeMonths !== null && input.usefulLifeMonths <= used) {
           return {
             ok: false,

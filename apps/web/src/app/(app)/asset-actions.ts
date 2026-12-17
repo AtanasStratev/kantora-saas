@@ -4,7 +4,9 @@ import {
   createAssetGroup,
   disposalPreview,
   disposeAsset,
+  importFixedAssets,
   undoDisposal,
+  type AssetImportResult,
   type DisposalPreview,
   createFixedAsset,
   postDepreciation,
@@ -15,11 +17,13 @@ import {
   updateFixedAsset,
   type ChangeInput,
 } from '@kantora/db';
-import { parseAmount, TAX_CATEGORIES } from '@kantora/domain';
+import { parseAmount, parseAssetWorkbook, TAX_CATEGORIES } from '@kantora/domain';
+import { createHash } from 'node:crypto';
 import Decimal from 'decimal.js';
 import { z } from 'zod';
 import { companyScope } from '@/lib/company-scope';
 import { appPool } from '@/lib/db';
+import { MAX_UPLOAD_BYTES, readXlsx, XlsxError } from '@/lib/import/xlsx-read';
 
 type Result = { error?: undefined } | { error: string };
 
@@ -322,4 +326,60 @@ export async function undoAssetDisposal(id: string): Promise<Result & { number?:
   if (!z.uuid().safeParse(id).success) return { error: 'Отписването не е намерено.' };
   const r = await undoDisposal(appPool, scope.tenant, id);
   return r.ok ? { number: r.number } : { error: r.error };
+}
+
+export type AssetImportResponse = { error: string } | (AssetImportResult & { sha256: string });
+
+/**
+ * Checks (preview) or imports the assets of a template file (ADR-0036). The import is
+ * accepted only for the very file that was checked (same SHA-256) and the same date.
+ */
+export async function importAssets(form: FormData): Promise<AssetImportResponse> {
+  const scope = await companyScope('accounting.post');
+  if ('error' in scope) return { error: scope.error };
+  const file = form.get('file');
+  if (!(file instanceof File) || file.size === 0) return { error: 'Изберете файл .xlsx.' };
+  if (file.size > MAX_UPLOAD_BYTES) return { error: 'Файлът е по-голям от 10 MB.' };
+  const opts = z
+    .object({
+      commit: z.enum(['0', '1']),
+      expectedSha256: z
+        .string()
+        .regex(/^[0-9a-f]{64}$/)
+        .or(z.literal('')),
+      openingDate: z.iso.date('Изберете датата на вноса.'),
+    })
+    .safeParse({
+      commit: form.get('commit'),
+      expectedSha256: form.get('expectedSha256') ?? '',
+      openingDate: form.get('openingDate'),
+    });
+  if (!opts.success) return { error: opts.error.issues[0]?.message ?? 'Невалидна заявка.' };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const sha256 = createHash('sha256').update(bytes).update(opts.data.openingDate).digest('hex');
+  const commit = opts.data.commit === '1';
+  if (commit && sha256 !== opts.data.expectedSha256) {
+    return { error: 'Файлът или датата са различни от проверените. Проверете отново.' };
+  }
+  let parsed;
+  try {
+    const wb = readXlsx(bytes);
+    parsed = parseAssetWorkbook(wb.sheets, { date1904: wb.date1904 });
+  } catch (err) {
+    if (err instanceof XlsxError) return { error: err.message };
+    throw err;
+  }
+  if (parsed.issues.length > 0) {
+    return {
+      ok: false,
+      issues: parsed.issues,
+      summary: { assets: parsed.assets.length, totals: [] },
+      sha256,
+    };
+  }
+  const r = await importFixedAssets(appPool, scope.tenant, parsed.assets, {
+    openingDate: opts.data.openingDate,
+    commit,
+  });
+  return { ...r, sha256 };
 }

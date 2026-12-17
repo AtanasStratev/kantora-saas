@@ -118,7 +118,7 @@ describe('tax plan (ЗКПО чл. 58)', () => {
     expect(same.years.map((y) => [y.year, y.months, y.amount, y.taxValue])).toEqual([
       [2026, 10, '500.00', '700.00'],
       [2027, 12, '600.00', '100.00'],
-      [2028, 12, '100.00', '0.00'],
+      [2028, 2, '100.00', '0.00'],
     ]);
     const next = taxPlan({
       cost: '1200.00',
@@ -362,7 +362,7 @@ describe('changes of the asset (step 6)', () => {
     expect(years(p)).toEqual([
       [2026, 9, '500.00', null, '500.00'],
       [2027, 12, '750.00', null, '1250.00'],
-      [2028, 12, '250.00', null, '1500.00'],
+      [2028, 4, '250.00', null, '1500.00'],
     ]);
   });
 
@@ -377,7 +377,7 @@ describe('changes of the asset (step 6)', () => {
     expect(years(p)).toEqual([
       [2026, 9, '450.00', null, '450.00'],
       [2027, 12, '600.00', null, '1050.00'],
-      [2028, 12, '150.00', null, '1200.00'],
+      [2028, 3, '150.00', null, '1200.00'],
     ]);
   });
 
@@ -395,7 +395,7 @@ describe('changes of the asset (step 6)', () => {
       [2026, 9, '450.00', null, '450.00'],
       [2027, 10, '-100.00', '-600.00', '350.00'],
       [2028, 12, '600.00', null, '950.00'],
-      [2029, 12, '250.00', null, '1200.00'],
+      [2029, 5, '250.00', null, '1200.00'],
     ]);
     const open = taxPlan({ ...tax, changes: [{ kind: 'suspend', date: '2026-05-10' }] });
     expect(years(open)).toEqual([
@@ -539,5 +539,83 @@ describe('disposal (step 7)', () => {
     expect(
       disposalTaxEffect({ kind: 'shortage', bookValue: '300.00', taxValue: '100.00' }),
     ).toMatchObject({ increase: '300.00', decrease: '100.00' });
+  });
+});
+
+describe('opening values of an asset taken over (step 8)', () => {
+  const lev = {
+    cost: '12000.00',
+    residualValue: '0',
+    usefulLifeMonths: 60,
+    putInUseDate: '2023-01-10',
+    currency: 'BGN' as const,
+  };
+
+  it('goes on from the opening: the rest over the months left, converted on 01.01.2026', () => {
+    // 35 months used (02.2023–12.2025), 6000 лв. charged by the old program (not 7000).
+    const p = accountingPlan({
+      ...lev,
+      opening: { date: '2025-12-31', accumulated: '6000.00', taxAccumulated: null },
+    });
+    expect(p.conversion).toEqual({
+      cost: '6135.50',
+      residualValue: '0.00',
+      accumulated: '3067.75',
+    });
+    // (6135,50 − 3067,75) / 25 = 122,71.
+    expect(p.months).toHaveLength(25);
+    expect(p.months[0]).toMatchObject({ year: 2026, month: 1, amount: '122.71' });
+    expect(p.months.at(-1)).toMatchObject({ year: 2028, month: 1, bookValue: '0.00' });
+  });
+
+  it('the tax plan goes on from the accumulated tax depreciation', () => {
+    const p = taxPlan({
+      cost: '12000.00',
+      currency: 'BGN',
+      putInUseDate: '2023-01-10',
+      taxStart: 'same_month',
+      ratePercent: '10',
+      opening: { date: '2025-12-31', accumulated: '6000.00', taxAccumulated: '3500.00' },
+    });
+    expect(p.conversion).toEqual({ das: '6135.50', accumulated: '1789.52' });
+    expect(p.years[0]).toMatchObject({ year: 2026, months: 12, amount: '613.55' });
+  });
+
+  it('an opening in the middle of 2026: the months before it are not charged again', () => {
+    const eur = {
+      cost: '1200.00',
+      residualValue: '0',
+      usefulLifeMonths: 36,
+      putInUseDate: '2026-03-15',
+      currency: 'EUR' as const,
+    };
+    const opening = { date: '2026-06-30', accumulated: '150.00', taxAccumulated: '150.00' };
+    const p = accountingPlan({ ...eur, opening });
+    // 3 months used, (1200 − 150) / 33 = 31,82.
+    expect(p.months[0]).toMatchObject({ year: 2026, month: 7, amount: '31.82' });
+    expect(
+      monthlyAccrual({
+        plan: p,
+        period: { year: 2026, month: 7 },
+        currency: 'EUR',
+        postedBgn: '0',
+        postedEur: '0',
+        lastPosted: null,
+        booksFrom: { year: 2026, month: 1 },
+      }),
+    ).toEqual({ amount: '31.82', months: 1 });
+    const t = taxPlan({
+      cost: '1200.00',
+      currency: 'EUR',
+      putInUseDate: '2026-03-15',
+      taxStart: 'next_month',
+      ratePercent: '50',
+      opening,
+    });
+    expect(t.years.map((y) => [y.year, y.months, y.amount, y.accumulated])).toEqual([
+      [2026, 6, '300.00', '450.00'],
+      [2027, 12, '600.00', '1050.00'],
+      [2028, 3, '150.00', '1200.00'],
+    ]);
   });
 });

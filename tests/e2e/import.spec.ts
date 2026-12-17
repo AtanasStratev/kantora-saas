@@ -1,40 +1,14 @@
 import { expect, test } from '@playwright/test';
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { strFromU8, unzipSync } from 'fflate';
 import { randomBytes } from 'node:crypto';
 import { checkThemes } from './a11y';
 import { OWNER_STATE } from './owner';
+import { xlsx } from './xlsx';
 
 test.use({ storageState: OWNER_STATE });
 
 // Account codes, names and amounts are illustrative test data.
 const YEAR = new Date().getFullYear();
-
-/** A minimal .xlsx with inline-string cells, one sheet per entry of `sheets`. */
-function xlsx(sheets: Record<string, string[][]>): Buffer {
-  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const col = (i: number) => String.fromCharCode(65 + i);
-  const names = Object.keys(sheets);
-  const files: Record<string, Uint8Array> = {
-    'xl/workbook.xml': strToU8(
-      `<workbook xmlns:r="r"><sheets>${names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`,
-    ),
-    'xl/_rels/workbook.xml.rels': strToU8(
-      `<Relationships>${names.map((_, i) => `<Relationship Id="rId${i + 1}" Target="worksheets/s${i + 1}.xml"/>`).join('')}</Relationships>`,
-    ),
-  };
-  names.forEach((n, i) => {
-    const rows = (sheets[n] ?? [])
-      .map(
-        (r, k) =>
-          `<row r="${k + 1}">${r.map((v, j) => (v === '' ? '' : `<c r="${col(j)}${k + 1}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`)).join('')}</row>`,
-      )
-      .join('');
-    files[`xl/worksheets/s${i + 1}.xml`] = strToU8(
-      `<worksheet><sheetData>${rows}</sheetData></worksheet>`,
-    );
-  });
-  return Buffer.from(zipSync(files));
-}
 
 const book = (payAccount: string) => ({
   Сметки: [
