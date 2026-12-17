@@ -74,6 +74,14 @@ export default async function YearEndPage() {
         </p>
       </div>
 
+      <h2 className="mb-2 text-lg font-semibold">Данъчен финансов резултат</h2>
+      <p className="mb-6 text-sm">
+        <Link href="/year-end/tax" className="text-accent underline">
+          Корпоративен данък и данни за годишната данъчна декларация
+        </Link>
+        <span className="text-fg-muted">: запишете данъка преди приключването.</span>
+      </p>
+
       <h2 className="mb-2 text-lg font-semibold">Приключване на приходите и разходите</h2>
       {st.close ? (
         <div

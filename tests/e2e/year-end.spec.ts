@@ -123,4 +123,102 @@ test.describe('year-end closing, keyboard first', () => {
     await expect(page.getByRole('button', { name: 'Приключи годината' })).toBeVisible();
     await expect(page.getByText(/Годината е приключена/)).toHaveCount(0);
   });
+
+  test('corporate tax: adjustment, a 2025 loss in leva, the tax entry, revoke; three themes', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(300_000);
+    const company = `Данък ${randomBytes(3).toString('hex')} ООД`;
+    await page.goto('/companies');
+    await page.getByLabel('Наименование').fill(company);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('cell', { name: company, exact: true })).toBeVisible();
+    await page.locator('body').press('Control+Shift+K');
+    await page.keyboard.type(company);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('header')).toContainText(company);
+    await page.goto('/accounts');
+    for (const [code, name] of [
+      ['453', 'Разчети за корпоративен данък'],
+      ['503', 'Разплащателна сметка'],
+      ['602', 'Разходи за външни услуги'],
+      ['609', 'Други разходи'],
+      ['691', 'Разходи за данъци от печалбата'],
+      ['703', 'Приходи от продажби на услуги'],
+    ]) {
+      await page.getByLabel('Код').fill(code);
+      await page.getByLabel('Наименование').fill(name);
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('cell', { name, exact: true })).toBeVisible();
+    }
+    await period(page, 'дек 2026', 'декември 2026');
+    await post(page, '10.12', [
+      ['503', 'D', '5000'],
+      ['703', 'C', '5000'],
+    ]);
+    await post(page, '11.12', [
+      ['602', 'D', '1500'],
+      ['503', 'C', '1500'],
+    ]);
+    await post(page, '12.12', [
+      ['609', 'D', '500'],
+      ['503', 'C', '500'],
+    ]);
+    await page.goto('/year-end');
+    await page.getByLabel('Сметки, започващи с').fill('6, 7');
+    await page.getByLabel('Сметки, започващи с').press('Enter');
+    await expect(page.getByText('Променени сметки: 4.')).toBeVisible();
+
+    await page.getByRole('link', { name: /Корпоративен данък и данни/ }).click();
+    await expect(page).toHaveURL('/year-end/tax');
+    const result = page.getByRole('table', { name: 'Данъчен финансов резултат' });
+    await expect(result.getByRole('row', { name: /Счетоводен финансов резултат/ })).toContainText(
+      '3 000,00',
+    );
+
+    // A non-deductible expense: an increase with its basis.
+    await page.getByLabel('Основание').fill('ЗКПО, чл. 26, т. 1');
+    await page.getByLabel('Сума').fill('500');
+    await page.getByLabel('Описание').fill('Разходи, несвързани с дейността');
+    await page.getByLabel('Описание').press('Enter');
+    await expect(result.getByRole('row', { name: /Общо увеличения/ })).toContainText('500,00');
+
+    // A 2025 loss in leva: 1000 лв. → 511,29 € deducted in full in 2026 (100 %).
+    await page.getByLabel('Година на загубата').fill('2025');
+    await page.getByLabel('Данъчна загуба').fill('1000');
+    await page.getByLabel('Данъчна загуба').press('Enter');
+    await expect(
+      page.getByRole('table', { name: 'Данъчни загуби' }).getByRole('row', { name: /2025/ }),
+    ).toContainText('511,29');
+    await expect(result.getByRole('row', { name: /загуба от 2025 г./ })).toContainText('511,29');
+    // 3500 − 511,29 = 2988,71; 10 % → 298,87.
+    await expect(
+      result.getByRole('row', { name: /^Данъчен финансов резултат ЗКПО/ }),
+    ).toContainText('2 988,71');
+    await expect(result.getByRole('row', { name: /Корпоративен данък/ })).toContainText('298,87');
+
+    await page
+      .getByLabel('Сметка за разхода за данък (Дт)')
+      .selectOption({ label: '691 Разходи за данъци от печалбата' });
+    await page
+      .getByLabel('Сметка за задължението (Кт)')
+      .selectOption({ label: '453 Разчети за корпоративен данък' });
+    await page.getByLabel('Сметка за задължението (Кт)').press('Control+Enter');
+    await expect(page.getByText(/Данъчният резултат е записан/)).toBeVisible();
+    await expect(page.getByRole('link', { name: /статия № 4/ })).toBeVisible();
+    await expect(page.getByRole('form', { name: 'Нова корекция' })).toHaveCount(0);
+
+    for (const format of ['xlsx', 'pdf']) {
+      const r = await page.request.get(`/export/corporate-tax?format=${format}`);
+      expect(r.status()).toBe(200);
+      expect(r.headers()['content-disposition']).toContain(`danachen-rezultat-2026.${format}`);
+    }
+
+    await checkThemes(page, context, { 'corporate-tax': '/year-end/tax' });
+
+    await page.getByRole('button', { name: 'Отмени записа…' }).press('Enter');
+    await page.getByRole('button', { name: 'Отмени записа', exact: true }).press('Enter');
+    await expect(page.getByRole('button', { name: /Запиши данъчния резултат/ })).toBeVisible();
+  });
 });

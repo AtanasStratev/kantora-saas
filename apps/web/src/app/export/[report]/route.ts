@@ -6,9 +6,10 @@ import { contentDisposition, type ReportTable } from '@/lib/export/table';
 import { toXlsx } from '@/lib/export/xlsx';
 import { periodLabel } from '@/lib/period';
 import { vatLedger, vatLedgerTable } from '@/lib/vat-ledger';
-import { assetRegister, assetTaxYear } from '@kantora/db';
+import { assetRegister, assetTaxYear, corporateTaxState } from '@kantora/db';
 import { appPool } from '@/lib/db';
 import { assetRegisterTable, assetTaxYearTable } from '@/lib/asset-reports';
+import { corporateTaxTable } from '@/lib/corporate-tax';
 import {
   accountCard,
   accountCardTable,
@@ -113,6 +114,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ report: 
     const r = await assetTaxYear(appPool, tenant, period.id);
     if (!r) return fail(404, 'Периодът не е намерен.');
     table = assetTaxYearTable(r, ctx.company.name);
+  } else if (report === 'corporate-tax') {
+    const r = await corporateTaxState(appPool, tenant, period.id);
+    if (!r) return fail(404, 'Периодът не е намерен.');
+    table = corporateTaxTable(r, ctx.company.name);
   } else {
     return fail(404, 'Няма такава справка.');
   }

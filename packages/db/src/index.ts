@@ -22,3 +22,4 @@ export * from './disposals';
 export * from './asset-import';
 export * from './asset-reports';
 export * from './year-end';
+export * from './corporate-tax';
