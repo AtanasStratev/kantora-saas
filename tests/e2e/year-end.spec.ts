@@ -221,4 +221,137 @@ test.describe('year-end closing, keyboard first', () => {
     await page.getByRole('button', { name: 'Отмени записа', exact: true }).press('Enter');
     await expect(page.getByRole('button', { name: /Запиши данъчния резултат/ })).toBeVisible();
   });
+
+  test('annual financial statements: map accounts by prefix, balance = liabilities, micro form; three themes', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(300_000);
+    const company = `ГФО ${randomBytes(3).toString('hex')} ООД`;
+    await page.goto('/companies');
+    await page.getByLabel('Наименование').fill(company);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('cell', { name: company, exact: true })).toBeVisible();
+    await page.locator('body').press('Control+Shift+K');
+    await page.keyboard.type(company);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('header')).toContainText(company);
+    await page.goto('/accounts');
+    for (const [code, name] of [
+      ['101', 'Записан капитал'],
+      ['411', 'Клиенти'],
+      ['503', 'Разплащателна сметка'],
+      ['602', 'Разходи за външни услуги'],
+      ['703', 'Приходи от продажби на услуги'],
+    ]) {
+      await page.getByLabel('Код').fill(code);
+      await page.getByLabel('Наименование').fill(name);
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('cell', { name, exact: true })).toBeVisible();
+    }
+    await period(page, 'дек 2026', 'декември 2026');
+    await post(page, '01.12', [
+      ['503', 'D', '2000'],
+      ['101', 'C', '2000'],
+    ]);
+    await post(page, '10.12', [
+      ['411', 'D', '5000'],
+      ['703', 'C', '5000'],
+    ]);
+    await post(page, '15.12', [
+      ['602', 'D', '1234,56'],
+      ['503', 'C', '1234,56'],
+    ]);
+    await page.goto('/year-end');
+    await page.getByLabel('Сметки, започващи с').fill('6, 7');
+    await page.getByLabel('Сметки, започващи с').press('Enter');
+    await expect(page.getByText('Променени сметки: 2.')).toBeVisible();
+
+    await page.getByRole('link', { name: /Баланс и отчет за приходите и разходите/ }).click();
+    await expect(page).toHaveURL('/year-end/statements');
+    await expect(page.getByRole('alert').filter({ hasText: 'Проверки' })).toContainText(
+      'Сметки със салдо без ред (5)',
+    );
+
+    // Map by the start of the number, with the keyboard.
+    await page.getByRole('link', { name: 'съпоставете ги' }).click();
+    await expect(page).toHaveURL('/year-end/statements/mapping?only=unmapped');
+    const map = async (statement: string, prefix: string, line: string, reverse?: string) => {
+      await page.getByLabel('Отчет', { exact: true }).selectOption({ label: statement });
+      await page.getByLabel('Сметки, които започват с').fill(prefix);
+      await page.getByLabel('Ред', { exact: true }).selectOption({ label: line });
+      if (reverse) {
+        await page.getByLabel(/Ред при обратно салдо/).selectOption({ label: reverse });
+      }
+      await page.getByLabel('Сметки, които започват с').press('Control+Enter');
+      // The mapped account leaves the list of accounts without a line.
+      await expect(page.getByLabel(new RegExp(`^${prefix}\\d* .*: ред$`))).toHaveCount(0);
+    };
+    await map('Баланс', '50', '03413 Разплащателни сметки');
+    await map(
+      'Баланс',
+      '41',
+      '03210 Вземания от клиенти и доставчици',
+      '07301 Получени аванси, до 1 година',
+    );
+    await map('Баланс', '10', '05120 Други видове записан капитал');
+    await map('Приходи и разходи', '60', '10220 Външни услуги');
+    await map('Приходи и разходи', '70', '15130 Услуги');
+    await expect(page.getByText('Няма сметки.')).toHaveCount(2);
+
+    await page.goto('/year-end/statements');
+    await expect(page.getByRole('status').filter({ hasText: 'Проверки' })).toContainText(
+      'Активът е равен на пасива',
+    );
+    const balance = page.getByRole('table', { name: 'Счетоводен баланс' });
+    await expect(balance.getByRole('row', { name: /^Разплащателни сметки 03413/ })).toContainText(
+      '765,44',
+    );
+    await expect(balance.getByRole('row', { name: /Сума на актива/ })).toContainText('5 765,44');
+    await expect(
+      balance.getByRole('row', { name: /^Текуща печалба \(загуба\) 05600/ }),
+    ).toContainText('3 765,44');
+    await expect(balance.getByRole('row', { name: /Сума на пасива/ })).toContainText('5 765,44');
+    const income = page.getByRole('table', { name: 'Отчет за приходите и разходите' });
+    await expect(income.getByRole('row', { name: /Г. Печалба/ })).toContainText('3 765,44');
+
+    for (const [statement, file] of [
+      ['balance', 'balans-2026-full'],
+      ['income', 'opr-2026-full'],
+    ]) {
+      for (const format of ['xlsx', 'pdf']) {
+        const r = await page.request.get(
+          `/export/financial-statements?format=${format}&statement=${statement}&form=full&unit=units`,
+        );
+        expect(r.status()).toBe(200);
+        expect(r.headers()['content-disposition']).toContain(`${file}.${format}`);
+      }
+    }
+
+    // The category of the company chooses the form: a micro enterprise, in thousands.
+    await page
+      .getByLabel('Категория на предприятието (ЗСч, чл. 19)')
+      .selectOption({ label: 'Микропредприятие' });
+    await expect(page.getByLabel('Форма')).toHaveValue('micro');
+    await page.getByLabel('Суми').selectOption({ value: 'thousands' });
+    await page.getByRole('button', { name: 'Покажи' }).press('Enter');
+    await expect(page).toHaveURL(/unit=thousands/);
+    await expect(balance.getByRole('row', { name: /^А. Собствен капитал 05000/ })).toContainText(
+      '6',
+    );
+    await expect(
+      income.getByRole('row', { name: /Финансов резултат \(печалба или загуба\)/ }),
+    ).toContainText('4');
+
+    await checkThemes(page, context, {
+      'financial-statements': '/year-end/statements?form=full&unit=units',
+      'fs-mapping': '/year-end/statements/mapping',
+    });
+
+    await page.goto('/year-end/statements');
+    await page
+      .getByLabel('Категория на предприятието (ЗСч, чл. 19)')
+      .selectOption({ label: '— не е избрана —' });
+    await expect(page.getByLabel('Форма')).toHaveValue('full');
+  });
 });

@@ -115,6 +115,16 @@ export function excelNumberToMoney(raw: string): string | null {
   return cents.minus(v).abs().lt('1e-9') ? cents.toFixed(2) : null;
 }
 
+/**
+ * An amount in thousands (ЗСч чл. 23: the annual financial statements are in thousands;
+ * the НСИ forms take whole numbers). Each article is rounded half up on its own; totals are
+ * then summed from the rounded articles (ADR-0040). The law does not say how a rounding
+ * difference between assets and liabilities is removed, so it is shown, never hidden.
+ */
+export function roundToThousands(value: DecimalInput): Decimal {
+  return toDecimal(value).dividedBy(1000).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
+}
+
 /** Formats a Decimal as a fixed 2-decimal string for storage/transport (numeric(19,2)). */
 export function toMoneyString(value: Decimal): string {
   return value.toFixed(2);

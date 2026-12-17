@@ -4,6 +4,7 @@ import {
   convertBgnToEur,
   convertBgnToEurWages,
   roundHalfUp,
+  roundToThousands,
   toMoneyString,
 } from './rounding';
 
@@ -88,5 +89,14 @@ describe('convertBgnToEurWages (ЗВЕРБ чл. 45, ал. 1)', () => {
       expect(convertBgnToEurWages(v).gte(convertBgnToEur(v))).toBe(true);
     }
     expect(convertBgnToEurWages('-1024.51').toFixed(2)).toBe('-523.83');
+  });
+});
+
+describe('roundToThousands (ADR-0040)', () => {
+  it('rounds each amount to whole thousands, half up, keeping the sign', () => {
+    expect(roundToThousands('1499.99').toFixed(0)).toBe('1');
+    expect(roundToThousands('1500.00').toFixed(0)).toBe('2');
+    expect(roundToThousands('-1500.00').toFixed(0)).toBe('-2');
+    expect(roundToThousands('499.99').toFixed(0)).toBe('0');
   });
 });

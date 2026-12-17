@@ -82,6 +82,14 @@ export default async function YearEndPage() {
         <span className="text-fg-muted">: запишете данъка преди приключването.</span>
       </p>
 
+      <h2 className="mb-2 text-lg font-semibold">Годишен финансов отчет</h2>
+      <p className="mb-6 text-sm">
+        <Link href="/year-end/statements" className="text-accent underline">
+          Баланс и отчет за приходите и разходите, данни за НСИ
+        </Link>
+        <span className="text-fg-muted">: еднакви са преди и след приключването.</span>
+      </p>
+
       <h2 className="mb-2 text-lg font-semibold">Приключване на приходите и разходите</h2>
       {st.close ? (
         <div

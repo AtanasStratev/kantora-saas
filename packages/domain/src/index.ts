@@ -31,3 +31,4 @@ export * from './xml-tree';
 export * from './asset-import';
 export * from './year-end';
 export * from './corporate-tax';
+export * from './financial-statements';

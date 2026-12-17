@@ -59,7 +59,7 @@ erDiagram
 | `session` | id, user_id, office_id, ip, user_agent, expires_at | |
 | `office_membership` | office_id, user_id, role (`owner`/`chief_accountant`/`accountant`/`payroll`/`read_only`) | |
 | `company_access` | office_id, user_id, company_id | Кои фирми вижда потребителят |
-| `company` | office_id, id, name, eik, vat_number, legal_form, reporting_framework (`nas`/`ifrs`), is_vat_registered, address, saft_enterprise_size, saft_obligation_from | |
+| `company` | office_id, id, name, eik, vat_number, legal_form, reporting_framework (`nas`/`ifrs`), is_vat_registered, address, saft_enterprise_size, saft_obligation_from, size_category (ЗСч, чл. 19: micro/small/medium/large; избира се на ръка, ADR-0040) | |
 | `legal_parameter` | key, value (numeric/jsonb), valid_from, valid_to, source_url, source_ref, verified_at | Глобална таблица (не е по кантора), само четене за `app_user` |
 | `audit_log` | office_id, company_id, user_id, ip, at, table_name, row_pk, action, old, new, prev_hash, hash | Append-only, партиции по месец |
 | `user_preference` | user_id, theme (`system`/`light`/`dark`/`black`), shortcuts | |
@@ -123,6 +123,9 @@ erDiagram
 | tax_adjustment | Ръчни корекции на счетоводния резултат за година (ADR-0039): direction, difference (permanent/temporary/other), amount, legal_basis (задължително), description. Не се променят, докато годината има запис. |
 | tax_loss_opening | Данъчни загуби отпреди системата (ADR-0039): loss_year, currency, amount, used_before, note. |
 | tax_return | Записан данъчен резултат на година (ADR-0039): числата, loss_deducted по години, rate_percent, tax_amount, сметки и entry_id (няма при нулев данък), revoked_at. Една жива година; отмяна по ред от последната. |
+| fs_template | Форми на ГФО (ADR-0040), общи за всички: code, framework, statement (balance/income), form_year, source, checks (равенства и формулата на резултата). Само за четене. |
+| fs_line | Редове на формата: code (код на НСИ), label (и за съкратените форми), level, kind (heading/item/total/calc), side, into_codes, calc, forms. Само за четене. |
+| fs_mapping | Сметка → ред по фирма и форма (ADR-0040): line_code и reverse_line_code (при обратно салдо по контрагент). Само статии. Променят собственикът и главният счетоводител. |
 | `asset_transaction` | asset_id, kind (придобиване/преоценка/отписване/…), date, amount — за SAF-T AssetTransactions |
 
 ## 7. Минимален склад (за SAF-T при поискване)

@@ -6,10 +6,11 @@ import { contentDisposition, type ReportTable } from '@/lib/export/table';
 import { toXlsx } from '@/lib/export/xlsx';
 import { periodLabel } from '@/lib/period';
 import { vatLedger, vatLedgerTable } from '@/lib/vat-ledger';
-import { assetRegister, assetTaxYear, corporateTaxState } from '@kantora/db';
+import { assetRegister, assetTaxYear, corporateTaxState, financialStatements } from '@kantora/db';
 import { appPool } from '@/lib/db';
 import { assetRegisterTable, assetTaxYearTable } from '@/lib/asset-reports';
 import { corporateTaxTable } from '@/lib/corporate-tax';
+import { fsTable } from '@/lib/financial-statements';
 import {
   accountCard,
   accountCardTable,
@@ -39,6 +40,9 @@ const Query = z.object({
   id: z.uuid().optional(),
   by: z.enum(['counterparty', 'document', 'cost_object']).optional(),
   book: z.enum(['sales', 'purchases']).optional(),
+  statement: z.enum(['balance', 'income']).optional(),
+  form: z.enum(['full', 'small', 'micro']).optional(),
+  unit: z.enum(['units', 'thousands']).optional(),
 });
 
 const MIME = {
@@ -118,6 +122,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ report: 
     const r = await corporateTaxState(appPool, tenant, period.id);
     if (!r) return fail(404, 'Периодът не е намерен.');
     table = corporateTaxTable(r, ctx.company.name);
+  } else if (report === 'financial-statements') {
+    const r = await financialStatements(appPool, tenant, period.id, {
+      form: q.data.form,
+      unit: q.data.unit,
+    });
+    if (!r?.templates) return fail(404, 'Няма форма на ГФО за тази година.');
+    table = fsTable(r, q.data.statement ?? 'balance', ctx.company.name);
   } else {
     return fail(404, 'Няма такава справка.');
   }
