@@ -37,7 +37,20 @@ export type FsTemplate = {
   source: string;
   equal: [string, string][];
   result: FsCalc | null;
+  /** Shown above the form while it waits for an expert's review (МСФО). */
+  reviewNote: string | null;
 };
+
+/**
+ * Which statements: the НСИ forms ('nas', ГОД; every enterprise files it) or the IFRS
+ * statements ('ifrs', only for a company that reports under IFRS).
+ */
+export type FsSet = 'nas' | 'ifrs';
+
+function chooseSet(framework: string, wanted: FsSet | undefined): FsSet {
+  if (framework !== 'ifrs') return 'nas';
+  return wanted ?? 'ifrs';
+}
 
 type Year = { id: string; year: number; endDate: string; currency: 'BGN' | 'EUR' };
 
@@ -87,9 +100,11 @@ async function templates(
       name: string;
       source: string;
       checks: { equal?: [string, string][]; result?: FsCalc };
+      review_note: string | null;
     }>(
-      `SELECT DISTINCT ON (statement) code, statement, form_year, name, source, checks
-       FROM app.fs_template WHERE framework = $1::app.reporting_framework
+      `SELECT DISTINCT ON (statement) code, statement, form_year, name, source, checks, review_note
+       FROM app.fs_template
+       WHERE framework = $1::app.reporting_framework AND (valid_to_year IS NULL OR valid_to_year >= $2)
        ORDER BY statement, (form_year <= $2) DESC, abs(form_year - $2)`,
       [framework, year],
     )
@@ -101,6 +116,7 @@ async function templates(
     source: r.source,
     equal: r.checks.equal ?? [],
     result: r.checks.result ?? null,
+    reviewNote: r.review_note,
   }));
   const balance = rows.find((r) => r.statement === 'balance');
   const income = rows.find((r) => r.statement === 'income');
@@ -163,6 +179,9 @@ export type FsUnmapped = {
 export type FsState = {
   year: Year;
   framework: 'nas' | 'ifrs';
+  /** The statements shown, and the ones the company can choose from. */
+  set: FsSet;
+  sets: FsSet[];
   sizeCategory: string | null;
   form: FsForm;
   unit: FsUnit;
@@ -252,7 +271,7 @@ async function readState(
   c: PoolClient,
   tenant: ReportTenant,
   periodId: string,
-  opts: { form?: FsForm | undefined; unit: FsUnit },
+  opts: { form?: FsForm | undefined; unit: FsUnit; set?: FsSet | undefined },
 ): Promise<FsState | null> {
   const fy = await yearOf(c, periodId);
   if (!fy) return null;
@@ -263,7 +282,9 @@ async function readState(
     )
   ).rows[0];
   if (!company) return null;
-  const form = opts.form ?? defaultForm(company.size_category);
+  const set = chooseSet(company.framework, opts.set);
+  // IFRS has no abbreviated forms.
+  const form = set === 'ifrs' ? 'full' : (opts.form ?? defaultForm(company.size_category));
   const drafts =
     (
       await c.query<{ n: number }>(
@@ -282,12 +303,14 @@ async function readState(
   const base = {
     year: fy,
     framework: company.framework,
+    set,
+    sets: company.framework === 'ifrs' ? (['ifrs', 'nas'] as FsSet[]) : (['nas'] as FsSet[]),
     sizeCategory: company.size_category,
     form,
     unit: opts.unit,
     currency: fy.currency,
   };
-  const tpl = await templates(c, company.framework, fy.year);
+  const tpl = await templates(c, set, fy.year);
   if (!tpl) {
     return {
       ...base,
@@ -395,10 +418,10 @@ export async function financialStatements(
   pool: Pool,
   tenant: ReportTenant,
   periodId: string,
-  opts: { form?: FsForm | undefined; unit?: FsUnit | undefined } = {},
+  opts: { form?: FsForm | undefined; unit?: FsUnit | undefined; set?: FsSet | undefined } = {},
 ): Promise<FsState | null> {
   return withTenant(pool, tenant, (c) =>
-    readState(c, tenant, periodId, { form: opts.form, unit: opts.unit ?? 'units' }),
+    readState(c, tenant, periodId, { form: opts.form, unit: opts.unit ?? 'units', set: opts.set }),
   );
 }
 
@@ -418,6 +441,8 @@ export type FsMappingAccount = {
 export type FsLineOption = { code: string; label: string; side: 'D' | 'C' };
 export type FsMappingState = {
   year: Year;
+  set: FsSet;
+  sets: FsSet[];
   templates: { balance: FsTemplate; income: FsTemplate } | null;
   accounts: FsMappingAccount[];
   options: { balance: FsLineOption[]; income: FsLineOption[] };
@@ -427,6 +452,7 @@ async function readMapping(
   c: PoolClient,
   tenant: ReportTenant,
   periodId: string,
+  wanted?: FsSet,
 ): Promise<FsMappingState | null> {
   const fy = await yearOf(c, periodId);
   if (!fy) return null;
@@ -437,9 +463,18 @@ async function readMapping(
     )
   ).rows[0]?.f;
   if (!framework) return null;
-  const tpl = await templates(c, framework, fy.year);
+  const set = chooseSet(framework, wanted);
+  const sets: FsSet[] = framework === 'ifrs' ? ['ifrs', 'nas'] : ['nas'];
+  const tpl = await templates(c, set, fy.year);
   if (!tpl)
-    return { year: fy, templates: null, accounts: [], options: { balance: [], income: [] } };
+    return {
+      year: fy,
+      set,
+      sets,
+      templates: null,
+      accounts: [],
+      options: { balance: [], income: [] },
+    };
   // "До 1 година" and "в т. ч." rows are named with their article, so the list reads alone.
   const opts = async (code: string) => {
     const all = await lines(c, code);
@@ -487,6 +522,8 @@ async function readMapping(
   ).rows;
   return {
     year: fy,
+    set,
+    sets,
     templates: tpl,
     accounts: accounts
       .map((a) => ({
@@ -507,8 +544,9 @@ export async function fsMappingState(
   pool: Pool,
   tenant: ReportTenant,
   periodId: string,
+  set?: FsSet,
 ): Promise<FsMappingState | null> {
-  return withTenant(pool, tenant, (c) => readMapping(c, tenant, periodId));
+  return withTenant(pool, tenant, (c) => readMapping(c, tenant, periodId, set));
 }
 
 type Fail = { ok: false; error: string };
@@ -542,11 +580,12 @@ export async function setFsMapping(
     prefixes?: string[];
     line: string | null;
     reverse?: string | null;
+    set?: FsSet;
   },
 ): Promise<{ ok: true; changed: number } | Fail> {
   try {
     return await withTenant(pool, tenant, async (c) => {
-      const st = await readMapping(c, tenant, periodId);
+      const st = await readMapping(c, tenant, periodId, input.set);
       if (!st?.templates) throw new Refused('Няма форма на ГФО за тази година и рамка.');
       const tpl = st.templates[input.statement];
       if (input.statement === 'income' && input.reverse) {
@@ -649,6 +688,26 @@ export async function setCompanySizeCategory(
         tenant.companyId,
         category,
       ]);
+      if (r.rowCount !== 1) throw new Refused('Нямате право да променяте данните на фирмата.');
+      return { ok: true as const };
+    });
+  } catch (err) {
+    return failure(err, 'Нямате право да променяте данните на фирмата.');
+  }
+}
+
+/** НСС or МСФО for the company (ЗСч, чл. 34; ADR-0010). Chooses the statements shown. */
+export async function setCompanyFramework(
+  pool: Pool,
+  tenant: ReportTenant,
+  framework: 'nas' | 'ifrs',
+): Promise<{ ok: true } | Fail> {
+  try {
+    return await withTenant(pool, tenant, async (c) => {
+      const r = await c.query(
+        'UPDATE app.company SET reporting_framework = $2::app.reporting_framework WHERE id = $1',
+        [tenant.companyId, framework],
+      );
       if (r.rowCount !== 1) throw new Refused('Нямате право да променяте данните на фирмата.');
       return { ok: true as const };
     });

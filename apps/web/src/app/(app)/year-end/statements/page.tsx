@@ -12,7 +12,7 @@ import {
   nsiCode,
   unitLabel,
 } from '@/lib/financial-statements';
-import { CategorySelect } from './StatementForms';
+import { CategorySelect, FrameworkSelect } from './StatementForms';
 
 /**
  * Годишен финансов отчет по НСС и данни за ГОД на НСИ (ЗСч, чл. 23, 29; СС 1; ADR-0040).
@@ -20,7 +20,7 @@ import { CategorySelect } from './StatementForms';
 export default async function StatementsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ form?: string; unit?: string }>;
+  searchParams: Promise<{ form?: string; unit?: string; set?: string }>;
 }) {
   const sp = await searchParams;
   const ctx = await getAppContext();
@@ -42,7 +42,8 @@ export default async function StatementsPage({
   const form =
     sp.form === 'full' || sp.form === 'small' || sp.form === 'micro' ? sp.form : undefined;
   const unit = sp.unit === 'thousands' ? 'thousands' : 'units';
-  const st = await financialStatements(appPool, tenant, ctx.period.id, { form, unit });
+  const set = sp.set === 'nas' || sp.set === 'ifrs' ? sp.set : undefined;
+  const st = await financialStatements(appPool, tenant, ctx.period.id, { form, unit, set });
   if (!st) {
     return (
       <EmptyState title="Периодът не е намерен" next="Изберете друг период:" shortcut="Alt+P" />
@@ -54,6 +55,10 @@ export default async function StatementsPage({
   const problems = c.unmapped.length + c.unequal.length;
   const resultDiffers = c.ledgerResult !== c.statementResult;
   const decimals = unit === 'units' ? 2 : 0;
+  const ifrs = st.set === 'ifrs';
+  const setQuery = st.sets.length > 1 ? `set=${st.set}` : '';
+  const mappingHref = (extra = '') =>
+    `/year-end/statements/mapping${[setQuery, extra].filter(Boolean).length ? '?' : ''}${[setQuery, extra].filter(Boolean).join('&')}`;
 
   return (
     <section className="max-w-5xl">
@@ -64,20 +69,44 @@ export default async function StatementsPage({
       </p>
       <h1 className="mb-1 text-xl font-semibold">Годишен финансов отчет за {y} г.</h1>
       <p className="mb-4 max-w-3xl text-sm text-fg-muted">
-        Баланс и отчет за приходите и разходите по НСС, с кодовете на редовете на годишния отчет за
-        дейността (ГОД) към НСИ. В {st.currency === 'EUR' ? 'евро' : 'лева'} (ЗСч, чл. 23). Друга
-        година: <kbd>Alt</kbd>+<kbd>P</kbd>.
+        {ifrs
+          ? 'Отчет за финансовото състояние и отчет за печалбата или загубата по МСФО (МСС 1).'
+          : 'Баланс и отчет за приходите и разходите по НСС, с кодовете на редовете на годишния отчет за дейността (ГОД) към НСИ.'}{' '}
+        В {st.currency === 'EUR' ? 'евро' : 'лева'} (ЗСч, чл. 23). Друга година: <kbd>Alt</kbd>+
+        <kbd>P</kbd>.
       </p>
+      {st.sets.length > 1 ? (
+        <nav className="mb-4 flex gap-4 text-sm" aria-label="Отчети">
+          {st.sets.map((s) => (
+            <Link
+              key={s}
+              href={`/year-end/statements?set=${s}`}
+              aria-current={s === st.set ? 'page' : undefined}
+              className={s === st.set ? 'font-semibold' : 'text-accent underline'}
+            >
+              {s === 'ifrs' ? 'ГФО по МСФО' : 'Данни за ГОД към НСИ'}
+            </Link>
+          ))}
+        </nav>
+      ) : null}
 
+      <div className="mb-4 max-w-xs">
+        <FrameworkSelect value={st.framework} disabled={!canEdit} />
+      </div>
       {!st.templates ? (
-        <p className="mb-4 text-sm" role="note">
-          {st.framework === 'ifrs'
-            ? 'Фирмата прилага МСФО. Формата по МСС 1 още не е в системата.'
+        <p className="mb-4 max-w-3xl text-sm" role="note">
+          {ifrs
+            ? `От ${y} г. МСС 1 се заменя с МСФО 18 (Регламент (ЕС) 2026/338, за годините от 01.01.2027 г.). Формата по МСФО 18 още не е в системата. Данните за ГОД към НСИ са в съседния раздел.`
             : 'Няма форма на отчета за тази година.'}
         </p>
       ) : (
         <>
-          {st.templates.balance.formYear !== y ? (
+          {st.templates.balance.reviewNote ? (
+            <p className="mb-3 max-w-3xl rounded border border-negative p-3 text-sm" role="note">
+              {st.templates.balance.reviewNote}
+            </p>
+          ) : null}
+          {!ifrs && st.templates.balance.formYear !== y ? (
             <p className="mb-3 max-w-3xl text-sm" role="note">
               Редовете са по формата на НСИ за {st.templates.balance.formYear} г. Формулярите за {y}{' '}
               г. още не са публикувани. Когато излязат, ще бъдат добавени като нова форма.
@@ -85,18 +114,21 @@ export default async function StatementsPage({
           ) : null}
 
           <div className="mb-4 flex flex-wrap items-end gap-4">
-            <CategorySelect
-              value={st.sizeCategory ?? ''}
-              options={Object.entries(CATEGORY_LABEL)}
-              disabled={!canEdit}
-            />
+            {ifrs ? null : (
+              <CategorySelect
+                value={st.sizeCategory ?? ''}
+                options={Object.entries(CATEGORY_LABEL)}
+                disabled={!canEdit}
+              />
+            )}
             <form
               key={`${st.form}-${unit}`}
               method="get"
               className="flex flex-wrap items-end gap-3"
               aria-label="Изглед"
             >
-              <div className="flex flex-col gap-1">
+              {setQuery ? <input type="hidden" name="set" value={st.set} /> : null}
+              <div className={`flex flex-col gap-1 ${ifrs ? 'hidden' : ''}`}>
                 <label htmlFor="fs-form" className="text-xs text-fg-muted">
                   Форма
                 </label>
@@ -121,7 +153,7 @@ export default async function StatementsPage({
                 Покажи
               </Button>
             </form>
-            <Link href="/year-end/statements/mapping" className="text-sm text-accent underline">
+            <Link href={mappingHref()} className="text-sm text-accent underline">
               Съпоставяне сметка → ред
             </Link>
           </div>
@@ -136,7 +168,7 @@ export default async function StatementsPage({
                 <p className="text-negative">
                   Сметки със салдо без ред ({c.unmapped.length}). Отчетът не е готов, докато не са
                   на ред:{' '}
-                  <Link href="/year-end/statements/mapping?only=unmapped" className="underline">
+                  <Link href={mappingHref('only=unmapped')} className="underline">
                     съпоставете ги
                   </Link>
                   .
@@ -166,7 +198,9 @@ export default async function StatementsPage({
               </p>
             ))}
             {c.unequal.length === 0 && c.unmapped.length === 0 ? (
-              <p>Активът е равен на пасива; печалбата в ОПР е същата като в баланса.</p>
+              <p>
+                Активът е равен на пасива; печалбата в отчета за резултата е същата като в баланса.
+              </p>
             ) : null}
             {resultDiffers ? (
               <p className="text-negative">
@@ -196,11 +230,13 @@ export default async function StatementsPage({
             <StatementTable
               key={s}
               statement={s}
+              title={st.templates?.[s].name ?? STATEMENT_LABEL[s]}
+              showCode={!ifrs}
               rows={st[s]}
               year={y}
               previous={st.previous?.year ?? null}
               decimals={decimals}
-              params={{ statement: s, form: st.form, unit }}
+              params={{ statement: s, form: st.form, unit, ...(setQuery ? { set: st.set } : {}) }}
             />
           ))}
           <p className="text-sm text-fg-muted">
@@ -216,6 +252,8 @@ const INDENT = ['pl-0', 'pl-5', 'pl-10', 'pl-14', 'pl-20', 'pl-24'];
 
 function StatementTable({
   statement,
+  title,
+  showCode,
   rows,
   year,
   previous,
@@ -223,6 +261,8 @@ function StatementTable({
   params,
 }: {
   statement: FsStatement;
+  title: string;
+  showCode: boolean;
   rows: FsRow[];
   year: number;
   previous: number | null;
@@ -234,28 +274,32 @@ function StatementTable({
     <section className="mb-8" aria-labelledby={id}>
       <div className="mb-2 flex flex-wrap items-center gap-3">
         <h2 id={id} className="text-lg font-semibold">
-          {STATEMENT_LABEL[statement]}
+          {title}
         </h2>
         <span className="ml-auto">
           <ExportLinks report="financial-statements" params={params} />
         </span>
       </div>
-      <table className="w-full text-sm" aria-label={STATEMENT_LABEL[statement]}>
+      <table className="w-full text-sm" aria-label={title}>
         <thead>
           <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
-            <th className="py-1 pr-3 font-normal">Раздели, групи, статии</th>
-            <th className="py-1 pr-3 font-normal">Код на реда</th>
+            <th className="py-1 pr-3 font-normal">
+              {showCode ? 'Раздели, групи, статии' : 'Статии'}
+            </th>
+            {showCode ? <th className="py-1 pr-3 font-normal">Код на реда</th> : null}
             <th className="py-1 pr-3 text-right font-normal">{year} г.</th>
             {previous ? <th className="py-1 text-right font-normal">{previous} г.</th> : null}
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => {
-            const strong = r.kind === 'total' || r.kind === 'calc' || r.level === 0;
+            const strong = r.kind !== 'item';
             return (
               <tr key={r.code} className={`border-b border-line ${strong ? 'font-semibold' : ''}`}>
                 <td className={`py-1 pr-3 ${INDENT[r.level] ?? 'pl-24'}`}>{r.label}</td>
-                <td className="py-1 pr-3 text-fg-muted tabular-nums">{nsiCode(r.code)}</td>
+                {showCode ? (
+                  <td className="py-1 pr-3 text-fg-muted tabular-nums">{nsiCode(r.code)}</td>
+                ) : null}
                 <td className="py-1 pr-3 text-right tabular-nums">
                   {r.kind === 'heading' ? '' : formatAmount(r.current, decimals)}
                 </td>

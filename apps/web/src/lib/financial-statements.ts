@@ -38,17 +38,16 @@ export function fsTable(st: FsState, statement: FsStatement, company: string): R
   const rows = st[statement];
   const prev = st.previous;
   const tpl = st.templates?.[statement];
-  const strong = rows.flatMap((r, i) =>
-    r.kind === 'total' || r.kind === 'calc' || r.level === 0 ? [i] : [],
-  );
+  const strong = rows.flatMap((r, i) => (r.kind !== 'item' ? [i] : []));
   return {
-    fileName: `${statement === 'balance' ? 'balans' : 'opr'}-${st.year.year}-${st.form}`,
+    fileName: `${st.set === 'ifrs' ? 'msfo-' : ''}${statement === 'balance' ? 'balans' : 'opr'}-${st.year.year}-${st.form}`,
     sheetName: `${statement === 'balance' ? 'Баланс' : 'ОПР'} ${st.year.year}`,
-    title: `${STATEMENT_LABEL[statement]} за ${st.year.year} г. — ${company}`,
+    title: `${tpl?.name ?? STATEMENT_LABEL[statement]} за ${st.year.year} г. — ${company}`,
     subtitle: [
-      `${FORM_LABEL[st.form]} · в ${unitLabel(st.unit, st.currency)}`,
+      `${st.set === 'ifrs' ? 'МСФО' : FORM_LABEL[st.form]} · в ${unitLabel(st.unit, st.currency)}`,
       prev?.converted ? `${prev.year} г. е превалутирана от лева в евро по ЗВЕРБ, ред по ред` : '',
-      tpl ? `Форма: ${tpl.name}, ГОД ${tpl.formYear} на НСИ` : '',
+      tpl && st.set === 'nas' ? `Форма: ${tpl.name}, ГОД ${tpl.formYear} на НСИ` : '',
+      tpl?.reviewNote ?? '',
     ]
       .filter(Boolean)
       .join(' · '),

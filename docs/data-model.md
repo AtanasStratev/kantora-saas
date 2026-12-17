@@ -123,7 +123,7 @@ erDiagram
 | tax_adjustment | Ръчни корекции на счетоводния резултат за година (ADR-0039): direction, difference (permanent/temporary/other), amount, legal_basis (задължително), description. Не се променят, докато годината има запис. |
 | tax_loss_opening | Данъчни загуби отпреди системата (ADR-0039): loss_year, currency, amount, used_before, note. |
 | tax_return | Записан данъчен резултат на година (ADR-0039): числата, loss_deducted по години, rate_percent, tax_amount, сметки и entry_id (няма при нулев данък), revoked_at. Една жива година; отмяна по ред от последната. |
-| fs_template | Форми на ГФО (ADR-0040), общи за всички: code, framework, statement (balance/income), form_year, source, checks (равенства и формулата на резултата). Само за четене. |
+| fs_template | Форми на ГФО (ADR-0040, 0041), общи за всички: code, framework, statement (balance/income), form_year, valid_to_year, source, checks (равенства и формулата на резултата), review_note („чака проверка от експерт“). Само за четене. |
 | fs_line | Редове на формата: code (код на НСИ), label (и за съкратените форми), level, kind (heading/item/total/calc), side, into_codes, calc, forms. Само за четене. |
 | fs_mapping | Сметка → ред по фирма и форма (ADR-0040): line_code и reverse_line_code (при обратно салдо по контрагент). Само статии. Променят собственикът и главният счетоводител. |
 | `asset_transaction` | asset_id, kind (придобиване/преоценка/отписване/…), date, amount — за SAF-T AssetTransactions |

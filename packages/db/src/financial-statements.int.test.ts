@@ -13,13 +13,14 @@ import {
   copyFsMapping,
   financialStatements,
   fsMappingState,
+  setCompanyFramework,
   setCompanySizeCategory,
   setFsMapping,
   type FsState,
 } from './financial-statements';
 import { trialBalance } from './reports';
 import { withTenant, withUser, type TenantContext } from './tenant';
-import { closeYear, undoYearClose } from './year-end';
+import { closeYear, openNextYear, undoYearClose } from './year-end';
 
 const admin = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const app = new pg.Pool({ connectionString: process.env.APP_DATABASE_URL });
@@ -109,8 +110,13 @@ async function period(ctx: Ctx, year: number, month: number): Promise<string> {
 }
 
 /** Posts an entry of lines [code, side, amount, counterparty?] on a date. */
-async function post(date: string, lines: [string, 'D' | 'C', string, (string | undefined)?][]) {
-  await withTenant(app, owner, async (c) => {
+async function post(
+  date: string,
+  lines: [string, 'D' | 'C', string, (string | undefined)?][],
+  ctx: Ctx = owner,
+  ids: Record<string, string> = acc,
+) {
+  await withTenant(app, ctx, async (c) => {
     const p = (
       await c.query<{ id: string }>(
         'SELECT id FROM app.period WHERE $1::date BETWEEN start_date AND end_date',
@@ -121,7 +127,7 @@ async function post(date: string, lines: [string, 'D' | 'C', string, (string | u
       await c.query<{ id: string }>(
         `INSERT INTO app.journal_entry (office_id, company_id, period_id, entry_date, description, created_by)
          VALUES ($1, $2, $3, $4, 'Тест', $5) RETURNING id`,
-        [owner.officeId, owner.companyId, p, date, owner.userId],
+        [ctx.officeId, ctx.companyId, p, date, ctx.userId],
       )
     ).rows[0]!.id;
     let n = 0;
@@ -129,7 +135,7 @@ async function post(date: string, lines: [string, 'D' | 'C', string, (string | u
       await c.query(
         `INSERT INTO app.journal_line (office_id, company_id, entry_id, line_no, account_id, side, amount, counterparty_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [owner.officeId, owner.companyId, e, ++n, acc[code], side, amount, cp ?? null],
+        [ctx.officeId, ctx.companyId, e, ++n, ids[code], side, amount, cp ?? null],
       );
     }
     await c.query(`UPDATE app.journal_entry SET status = 'posted' WHERE id = $1`, [e]);
@@ -407,6 +413,10 @@ describe('financial statements (ADR-0040)', () => {
         line: '03411',
       }),
     ).toEqual({ ok: false, error: 'Нямате право да променяте съпоставянето за ГФО.' });
+    expect(await setCompanyFramework(app, accountant, 'ifrs')).toEqual({
+      ok: false,
+      error: 'Нямате право да променяте данните на фирмата.',
+    });
     expect(await setCompanySizeCategory(app, accountant, 'small')).toEqual({
       ok: false,
       error: 'Нямате право да променяте данните на фирмата.',
@@ -448,5 +458,102 @@ describe('financial statements (ADR-0040)', () => {
         (await c.query<{ n: number }>('SELECT count(*)::int AS n FROM app.fs_line')).rows[0]!.n,
     );
     expect(lines).toBeGreaterThan(200);
+  });
+
+  it('IFRS: the МСС 1 statements until 2026, the НСИ forms beside them, none by МСС 1 for 2027', async () => {
+    const ifrs = await company(owner.userId, owner.officeId, 'МСФО АД');
+    const ids: Record<string, string> = {};
+    await withTenant(app, ifrs, async (c) => {
+      for (const code of CODES) {
+        ids[code] = (
+          await c.query<{ id: string }>(
+            `INSERT INTO app.account (office_id, company_id, code, name, closes_at_year_end)
+             VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+            [
+              ifrs.officeId,
+              ifrs.companyId,
+              code,
+              `Сметка ${code}`,
+              ['602', '691', '702'].includes(code),
+            ],
+          )
+        ).rows[0]!.id;
+      }
+    });
+    expect(await setCompanyFramework(app, ifrs, 'ifrs')).toEqual({ ok: true });
+    const p = (d: string, l: [string, 'D' | 'C', string][]) => post(d, l, ifrs, ids);
+    await p('2026-01-02', [
+      ['501', 'D', '2000.00'],
+      ['101', 'C', '2000.00'],
+    ]);
+    await p('2026-03-10', [
+      ['411', 'D', '1200.00'],
+      ['702', 'C', '1200.00'],
+    ]);
+    await p('2026-07-15', [
+      ['602', 'D', '500.00'],
+      ['401', 'C', '500.00'],
+    ]);
+    await p('2026-12-31', [
+      ['691', 'D', '70.00'],
+      ['453', 'C', '70.00'],
+    ]);
+    const dec26 = await period(ifrs, 2026, 12);
+    const map = async (
+      statement: 'balance' | 'income',
+      prefix: string,
+      line: string,
+      reverse: string | null = null,
+    ) =>
+      expect(
+        (
+          await setFsMapping(app, ifrs, dec26, {
+            statement,
+            prefixes: [prefix],
+            line,
+            reverse,
+            set: 'ifrs',
+          })
+        ).ok,
+      ).toBe(true);
+    await map('balance', '501', 'A16');
+    await map('balance', '101', 'E01');
+    await map('balance', '411', 'A13', 'L11');
+    await map('balance', '401', 'L11', 'A13');
+    await map('balance', '453', 'L13', 'A14');
+    await map('income', '602', 'X03');
+    await map('income', '691', 'P20');
+    await map('income', '702', 'R01');
+
+    const st = await financialStatements(app, ifrs, dec26);
+    expect(st?.set).toBe('ifrs');
+    expect(st?.sets).toEqual(['ifrs', 'nas']);
+    expect(st?.form).toBe('full');
+    expect(st?.templates?.balance.reviewNote).toMatch(/чака проверка от експерт/);
+    expect(st?.checks.unmapped).toEqual([]);
+    expect(st?.checks.unequal).toEqual([]);
+    expect(cur(st, 'balance', 'A30')).toBe('3200.00');
+    expect(cur(st, 'balance', 'E05')).toBe('630.00');
+    expect(cur(st, 'balance', 'L30')).toBe('3200.00');
+    expect(cur(st, 'income', 'P10')).toBe('700.00');
+    expect(cur(st, 'income', 'P30')).toBe('630.00');
+    expect(st?.checks.statementResult).toBe('630.00');
+    expect(st?.checks.ledgerResult).toBe('630.00');
+
+    // The НСИ forms for the same company: their own mapping, nothing mapped yet.
+    const nsi = await financialStatements(app, ifrs, dec26, { set: 'nas' });
+    expect(nsi?.templates?.balance.code).toBe('nsi-2025-balance');
+    expect(nsi?.checks.unmapped.length).toBe(8);
+    // A company under НСС cannot ask for the IFRS statements.
+    expect((await financialStatements(app, owner, dec, { set: 'ifrs' }))?.set).toBe('nas');
+
+    // 2027: МСФО 18 replaces МСС 1 (Регламент (ЕС) 2026/338); the НСИ form still applies.
+    const opened = await openNextYear(app, ifrs, dec26);
+    expect(opened.ok).toBe(true);
+    const dec27 = await period(ifrs, 2027, 12);
+    expect((await financialStatements(app, ifrs, dec27))?.templates).toBeNull();
+    expect(
+      (await financialStatements(app, ifrs, dec27, { set: 'nas' }))?.templates?.balance.code,
+    ).toBe('nsi-2025-balance');
   });
 });

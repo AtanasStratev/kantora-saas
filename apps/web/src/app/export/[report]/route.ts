@@ -43,6 +43,7 @@ const Query = z.object({
   statement: z.enum(['balance', 'income']).optional(),
   form: z.enum(['full', 'small', 'micro']).optional(),
   unit: z.enum(['units', 'thousands']).optional(),
+  set: z.enum(['nas', 'ifrs']).optional(),
 });
 
 const MIME = {
@@ -126,6 +127,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ report: 
     const r = await financialStatements(appPool, tenant, period.id, {
       form: q.data.form,
       unit: q.data.unit,
+      set: q.data.set,
     });
     if (!r?.templates) return fail(404, 'Няма форма на ГФО за тази година.');
     table = fsTable(r, q.data.statement ?? 'balance', ctx.company.name);

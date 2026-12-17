@@ -354,4 +354,104 @@ test.describe('year-end closing, keyboard first', () => {
       .selectOption({ label: '— не е избрана —' });
     await expect(page.getByLabel('Форма')).toHaveValue('full');
   });
+
+  test('IFRS: framework МСФО, statements by МСС 1 marked for expert review, НСИ data beside them; three themes', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(300_000);
+    const company = `МСФО ${randomBytes(3).toString('hex')} АД`;
+    await page.goto('/companies');
+    await page.getByLabel('Наименование').fill(company);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('cell', { name: company, exact: true })).toBeVisible();
+    await page.locator('body').press('Control+Shift+K');
+    await page.keyboard.type(company);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('header')).toContainText(company);
+    await page.goto('/accounts');
+    for (const [code, name] of [
+      ['101', 'Записан капитал'],
+      ['503', 'Разплащателна сметка'],
+      ['602', 'Разходи за външни услуги'],
+      ['703', 'Приходи от продажби на услуги'],
+    ]) {
+      await page.getByLabel('Код').fill(code);
+      await page.getByLabel('Наименование').fill(name);
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('cell', { name, exact: true })).toBeVisible();
+    }
+    await period(page, 'дек 2026', 'декември 2026');
+    await post(page, '01.12', [
+      ['503', 'D', '2000'],
+      ['101', 'C', '2000'],
+    ]);
+    await post(page, '10.12', [
+      ['503', 'D', '5000'],
+      ['703', 'C', '5000'],
+    ]);
+    await post(page, '15.12', [
+      ['602', 'D', '1234,56'],
+      ['503', 'C', '1234,56'],
+    ]);
+    await page.goto('/year-end');
+    await page.getByLabel('Сметки, започващи с').fill('6, 7');
+    await page.getByLabel('Сметки, започващи с').press('Enter');
+    await expect(page.getByText('Променени сметки: 2.')).toBeVisible();
+
+    await page.goto('/year-end/statements');
+    await page.getByLabel('Счетоводна рамка').selectOption({ label: 'МСФО' });
+    await expect(page.getByRole('link', { name: 'Данни за ГОД към НСИ' })).toBeVisible();
+    await expect(
+      page.getByRole('note').filter({ hasText: 'чака проверка от експерт' }),
+    ).toBeVisible();
+
+    await page.getByRole('link', { name: 'Съпоставяне сметка → ред' }).click();
+    await expect(page).toHaveURL('/year-end/statements/mapping?set=ifrs');
+    const map = async (statement: string, prefix: string, line: string) => {
+      await page.getByLabel('Отчет', { exact: true }).selectOption({ label: statement });
+      await page.getByLabel('Сметки, които започват с').fill(prefix);
+      await page.getByLabel('Ред', { exact: true }).selectOption({ label: line });
+      await page.getByLabel('Сметки, които започват с').press('Control+Enter');
+      await expect(page.getByLabel(new RegExp(`^${prefix}\\d* .*: ред$`))).not.toHaveValue('');
+    };
+    await map('Баланс', '50', 'A16 Парични средства и парични еквиваленти');
+    await map('Баланс', '10', 'E01 Емитиран капитал');
+    await map('Приходи и разходи', '60', 'X03 Разходи за външни услуги');
+    await map('Приходи и разходи', '70', 'R01 Приходи');
+
+    await page.goto('/year-end/statements?set=ifrs');
+    await expect(page.getByRole('status').filter({ hasText: 'Проверки' })).toContainText(
+      'Активът е равен на пасива',
+    );
+    const sfp = page.getByRole('table', { name: 'Отчет за финансовото състояние' });
+    await expect(sfp.getByRole('row', { name: /^Общо активи/ })).toContainText('5 765,44');
+    await expect(sfp.getByRole('row', { name: /^за годината/ })).toContainText('3 765,44');
+    await expect(sfp.getByRole('row', { name: /^Общо собствен капитал и пасиви/ })).toContainText(
+      '5 765,44',
+    );
+    const pl = page.getByRole('table', { name: 'Отчет за печалбата или загубата' });
+    await expect(pl.getByRole('row', { name: /^Печалба \(загуба\) за периода/ })).toContainText(
+      '3 765,44',
+    );
+    const r = await page.request.get(
+      '/export/financial-statements?format=xlsx&statement=balance&form=full&unit=units&set=ifrs',
+    );
+    expect(r.status()).toBe(200);
+    expect(r.headers()['content-disposition']).toContain('msfo-balans-2026-full.xlsx');
+
+    // The НСИ data are for every enterprise: their own mapping.
+    await page.getByRole('link', { name: 'Данни за ГОД към НСИ' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Проверки' })).toContainText(
+      'Сметки със салдо без ред (4)',
+    );
+
+    await checkThemes(page, context, {
+      'financial-statements-ifrs': '/year-end/statements?set=ifrs',
+    });
+
+    await page.goto('/year-end/statements');
+    await page.getByLabel('Счетоводна рамка').selectOption({ label: 'НСС' });
+    await expect(page.getByRole('link', { name: 'Данни за ГОД към НСИ' })).toHaveCount(0);
+  });
 });

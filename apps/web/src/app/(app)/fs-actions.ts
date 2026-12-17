@@ -1,5 +1,10 @@
 'use server';
-import { copyFsMapping, setCompanySizeCategory, setFsMapping } from '@kantora/db';
+import {
+  copyFsMapping,
+  setCompanyFramework,
+  setCompanySizeCategory,
+  setFsMapping,
+} from '@kantora/db';
 import { z } from 'zod';
 import { companyScope } from '@/lib/company-scope';
 import { appPool } from '@/lib/db';
@@ -11,7 +16,8 @@ import { appPool } from '@/lib/db';
 type Result<T = object> = ({ error?: undefined } & T) | { error: string };
 
 const Statement = z.enum(['balance', 'income']);
-const LineCode = z.string().regex(/^\d{5}$/, 'Изберете ред от формата.');
+const LineCode = z.string().regex(/^[0-9A-Z]{2,8}$/, 'Изберете ред от формата.');
+const FsSetSchema = z.enum(['nas', 'ifrs']);
 const Prefixes = z
   .string()
   .trim()
@@ -26,6 +32,7 @@ const Prefixes = z
   );
 
 const ByPrefix = z.object({
+  set: FsSetSchema,
   statement: Statement,
   prefixes: Prefixes,
   line: LineCode,
@@ -34,6 +41,7 @@ const ByPrefix = z.object({
 
 /** Puts every account whose number starts with one of the prefixes on a line. */
 export async function mapByPrefix(input: {
+  set: string;
   statement: string;
   prefixes: string;
   line: string;
@@ -45,6 +53,7 @@ export async function mapByPrefix(input: {
   const p = ByPrefix.safeParse(input);
   if (!p.success) return { error: p.error.issues[0]?.message ?? 'Невалидни данни.' };
   const r = await setFsMapping(appPool, scope.tenant, scope.period.id, {
+    set: p.data.set,
     statement: p.data.statement,
     prefixes: p.data.prefixes,
     line: p.data.line,
@@ -54,6 +63,7 @@ export async function mapByPrefix(input: {
 }
 
 const OneAccount = z.object({
+  set: FsSetSchema,
   statement: Statement,
   accountId: z.uuid(),
   line: LineCode.or(z.literal('')),
@@ -62,6 +72,7 @@ const OneAccount = z.object({
 
 /** Sets (or, with an empty line, removes) the line of one account. */
 export async function mapAccount(input: {
+  set: string;
   statement: string;
   accountId: string;
   line: string;
@@ -73,6 +84,7 @@ export async function mapAccount(input: {
   const p = OneAccount.safeParse(input);
   if (!p.success) return { error: p.error.issues[0]?.message ?? 'Невалидни данни.' };
   const r = await setFsMapping(appPool, scope.tenant, scope.period.id, {
+    set: p.data.set,
     statement: p.data.statement,
     accountIds: [p.data.accountId],
     line: p.data.line || null,
@@ -101,5 +113,14 @@ export async function setSizeCategory(category: string): Promise<Result> {
   const c = Category.safeParse(category);
   if (!c.success) return { error: 'Невалидна категория.' };
   const r = await setCompanySizeCategory(appPool, scope.tenant, c.data || null);
+  return r.ok ? {} : { error: r.error };
+}
+
+export async function setFramework(framework: string): Promise<Result> {
+  const scope = await companyScope('company.edit');
+  if ('error' in scope) return { error: scope.error };
+  const f = FsSetSchema.safeParse(framework);
+  if (!f.success) return { error: 'Невалидна рамка.' };
+  const r = await setCompanyFramework(appPool, scope.tenant, f.data);
   return r.ok ? {} : { error: r.error };
 }

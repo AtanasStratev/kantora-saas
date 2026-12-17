@@ -2,12 +2,50 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button, ErrorText, Kbd, inputClass } from '@/components/ui';
-import { copyMappingFrom, mapAccount, mapByPrefix, setSizeCategory } from '../../fs-actions';
+import {
+  copyMappingFrom,
+  mapAccount,
+  mapByPrefix,
+  setFramework,
+  setSizeCategory,
+} from '../../fs-actions';
 
 export type LineOption = { code: string; label: string; side: 'D' | 'C' };
 type Statement = 'balance' | 'income';
 
 const optionLabel = (o: LineOption) => `${o.code} ${o.label}`;
+
+export function FrameworkSelect({ value, disabled }: { value: string; disabled: boolean }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor="fs-framework" className="text-xs text-fg-muted">
+        Счетоводна рамка
+      </label>
+      <select
+        id="fs-framework"
+        className={inputClass}
+        value={value}
+        disabled={disabled || busy}
+        onChange={async (e) => {
+          setBusy(true);
+          const r = await setFramework(e.target.value);
+          setBusy(false);
+          setError(r.error ?? '');
+          // The statements shown follow the framework: drop a ?set= of the old one.
+          router.replace('/year-end/statements');
+          router.refresh();
+        }}
+      >
+        <option value="nas">НСС</option>
+        <option value="ifrs">МСФО</option>
+      </select>
+      <ErrorText>{error}</ErrorText>
+    </div>
+  );
+}
 
 export function CategorySelect({
   value,
@@ -97,7 +135,13 @@ const otherSide = (options: LineOption[], line: string) => {
   return side ? options.filter((o) => o.side !== side) : [];
 };
 
-export function PrefixMapForm({ options }: { options: Record<Statement, LineOption[]> }) {
+export function PrefixMapForm({
+  options,
+  set,
+}: {
+  options: Record<Statement, LineOption[]>;
+  set: 'nas' | 'ifrs';
+}) {
   const router = useRouter();
   const [statement, setStatement] = useState<Statement>('balance');
   const [prefixes, setPrefixes] = useState('');
@@ -108,7 +152,7 @@ export function PrefixMapForm({ options }: { options: Record<Statement, LineOpti
   const [note, setNote] = useState('');
   async function submit() {
     setBusy(true);
-    const r = await mapByPrefix({ statement, prefixes, line, reverse });
+    const r = await mapByPrefix({ set, statement, prefixes, line, reverse });
     setBusy(false);
     if (r.error !== undefined) {
       setError(r.error);
@@ -270,6 +314,7 @@ export function AccountLines({
   reverse,
   options,
   disabled,
+  set,
 }: {
   statement: Statement;
   accountId: string;
@@ -278,13 +323,14 @@ export function AccountLines({
   reverse: string;
   options: LineOption[];
   disabled: boolean;
+  set: 'nas' | 'ifrs';
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function save(l: string, r: string) {
     setBusy(true);
-    const res = await mapAccount({ statement, accountId, line: l, reverse: r });
+    const res = await mapAccount({ set, statement, accountId, line: l, reverse: r });
     setBusy(false);
     setError(res.error ?? '');
     router.refresh();
