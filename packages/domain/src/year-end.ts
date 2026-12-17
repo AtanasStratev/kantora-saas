@@ -42,3 +42,65 @@ export function closingEntry<K>(positions: ClosingPosition<K>[]): ClosingEntry<K
     expense: expense.toFixed(2),
   };
 }
+
+/**
+ * Пренос на салдата в новата година (ADR-0042): every position of the old year (account,
+ * counterparty, document, cost object, currency) with a balance becomes an opening line of
+ * the new year with the same balance. Both years keep their books in the same currency, so
+ * nothing is converted or rounded. A currency position keeps its currency balance.
+ */
+export type CarryPosition<K> = {
+  key: K;
+  /** Signed debit minus credit, in the ledger currency. */
+  balance: string;
+  /** The currency of a foreign-currency position (not the ledger currency), else null. */
+  currency: string | null;
+  /** Signed balance in that currency. */
+  currencyBalance: string;
+};
+
+export type CarryLine<K> = {
+  key: K;
+  side: 'D' | 'C';
+  amount: string;
+  currency: string | null;
+  currencyAmount: string | null;
+};
+
+export type CarryForward<K> = {
+  lines: CarryLine<K>[];
+  debit: string;
+  credit: string;
+  /** Positions with a currency balance but no balance in the ledger currency: a line needs an
+   * amount, so they cannot be carried as they are (a revaluation is missing). */
+  currencyOnly: K[];
+  /** Positions whose currency balance is on the other side of their ledger balance. */
+  oppositeSides: K[];
+};
+
+export function carryForward<K>(positions: CarryPosition<K>[]): CarryForward<K> {
+  let debit = new Decimal(0);
+  let credit = new Decimal(0);
+  const lines: CarryLine<K>[] = [];
+  const currencyOnly: K[] = [];
+  const oppositeSides: K[] = [];
+  for (const p of positions) {
+    const b = new Decimal(p.balance);
+    const cur = p.currency ? new Decimal(p.currencyBalance) : new Decimal(0);
+    if (b.isZero()) {
+      if (!cur.isZero()) currencyOnly.push(p.key);
+      continue;
+    }
+    if (!cur.isZero() && cur.isNegative() !== b.isNegative()) oppositeSides.push(p.key);
+    if (b.isNegative()) credit = credit.minus(b);
+    else debit = debit.plus(b);
+    lines.push({
+      key: p.key,
+      side: b.isNegative() ? 'C' : 'D',
+      amount: b.abs().toFixed(2),
+      currency: p.currency,
+      currencyAmount: p.currency ? cur.abs().toFixed(2) : null,
+    });
+  }
+  return { lines, debit: debit.toFixed(2), credit: credit.toFixed(2), currencyOnly, oppositeSides };
+}

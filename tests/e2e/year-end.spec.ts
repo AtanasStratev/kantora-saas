@@ -454,4 +454,95 @@ test.describe('year-end closing, keyboard first', () => {
     await page.getByLabel('Счетоводна рамка').selectOption({ label: 'НСС' });
     await expect(page.getByRole('link', { name: 'Данни за ГОД към НСИ' })).toHaveCount(0);
   });
+
+  test('carry-forward into 2027: preview, post, a correction of 2026 makes it stale, redo; three themes', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(300_000);
+    const company = `Пренос ${randomBytes(3).toString('hex')} ООД`;
+    await page.goto('/companies');
+    await page.getByLabel('Наименование').fill(company);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('cell', { name: company, exact: true })).toBeVisible();
+    await page.locator('body').press('Control+Shift+K');
+    await page.keyboard.type(company);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('header')).toContainText(company);
+    await page.goto('/accounts');
+    for (const [code, name] of [
+      ['123', 'Печалби и загуби от текущата година'],
+      ['401', 'Доставчици'],
+      ['503', 'Разплащателна сметка'],
+      ['602', 'Разходи за външни услуги'],
+      ['703', 'Приходи от продажби на услуги'],
+    ]) {
+      await page.getByLabel('Код').fill(code);
+      await page.getByLabel('Наименование').fill(name);
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('cell', { name, exact: true })).toBeVisible();
+    }
+    await period(page, 'дек 2026', 'декември 2026');
+    await post(page, '10.12', [
+      ['503', 'D', '5000'],
+      ['703', 'C', '5000'],
+    ]);
+    await post(page, '15.12', [
+      ['602', 'D', '1234,56'],
+      ['401', 'C', '1234,56'],
+    ]);
+
+    await page.goto('/year-end');
+    const blockers = page.getByRole('note', { name: 'Пречки за преноса' });
+    await expect(blockers).toContainText('2027 г. не е открита.');
+    await page.getByRole('button', { name: 'Открий 2027 г.…' }).press('Enter');
+    await page.getByRole('button', { name: 'Открий', exact: true }).press('Enter');
+    await expect(page.getByText('2027 г. е открита с 12 месеца.')).toBeVisible();
+    await page.getByLabel('Сметки, започващи с').fill('6, 7');
+    await page.getByLabel('Сметки, започващи с').press('Enter');
+    await expect(page.getByText('Променени сметки: 2.')).toBeVisible();
+    await expect(blockers).toContainText('първо приключете 2026 г.');
+    await page
+      .getByLabel('Сметка за финансовия резултат')
+      .selectOption({ label: '123 Печалби и загуби от текущата година' });
+    await page.getByLabel('Сметка за финансовия резултат').press('Control+Enter');
+    await expect(page.getByText(/Годината е приключена със/)).toBeVisible();
+
+    // The preview: the balances at 31.12.2026, Dt = Кт.
+    await expect(blockers).toHaveCount(0);
+    const preview = page.getByRole('table', { name: 'Начални салда за пренос' });
+    await expect(preview.getByRole('row', { name: /^503 / })).toContainText('5 000,00');
+    await expect(preview.getByRole('row', { name: /^401 / })).toContainText('1 234,56');
+    await expect(preview.getByRole('row', { name: /^123 / })).toContainText('3 765,44');
+    await expect(preview.getByRole('row', { name: /^Общо/ })).toContainText('5 000,00');
+    await page.getByRole('button', { name: 'Пренеси салдата в 2027 г.' }).press('Enter');
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Салдата са пренесени' }),
+    ).toContainText('статия № 1');
+
+    await checkThemes(page, context, { 'carry-forward': '/year-end#carry-forward' });
+
+    // A correction of 2026 after the carry-forward: stale; redo = storno + new entry.
+    await post(page, '20.12', [
+      ['503', 'D', '100'],
+      ['401', 'C', '100'],
+    ]);
+    await page.goto('/year-end');
+    await expect(page.getByRole('alert').filter({ hasText: 'Салдата са пренесени' })).toContainText(
+      '2026 г. е променена след преноса',
+    );
+    await page.getByRole('button', { name: 'Направи преноса наново…' }).press('Enter');
+    await page.getByRole('button', { name: 'Направи преноса наново', exact: true }).press('Enter');
+    // 2027: № 1 the first carry-forward, № 2 its reversal, № 3 the new one.
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Салдата са пренесени' }),
+    ).toContainText('статия № 3');
+    await expect(page.getByText('2026 г. е променена след преноса')).toHaveCount(0);
+
+    // The trial balance of January 2027 opens with the closing balances of 2026.
+    await period(page, 'яну 2027', 'януари 2027');
+    await page.goto('/reports/trial-balance');
+    await expect(page.getByRole('row', { name: /^503 / })).toContainText('5 100,00');
+    await expect(page.getByRole('row', { name: /^401 / })).toContainText('1 334,56');
+  });
 });

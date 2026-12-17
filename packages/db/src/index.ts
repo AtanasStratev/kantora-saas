@@ -22,5 +22,6 @@ export * from './disposals';
 export * from './asset-import';
 export * from './asset-reports';
 export * from './year-end';
+export * from './carry-forward';
 export * from './corporate-tax';
 export * from './financial-statements';

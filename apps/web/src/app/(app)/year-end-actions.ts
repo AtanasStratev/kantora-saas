@@ -1,5 +1,12 @@
 'use server';
-import { closeYear, openNextYear, setClosingAccounts, undoYearClose } from '@kantora/db';
+import {
+  closeYear,
+  openNextYear,
+  runCarryForward,
+  setClosingAccounts,
+  undoCarryForward,
+  undoYearClose,
+} from '@kantora/db';
 import { z } from 'zod';
 import { companyScope } from '@/lib/company-scope';
 import { appPool } from '@/lib/db';
@@ -62,5 +69,24 @@ export async function undoTheYearClose(): Promise<Result<{ number: number }>> {
   if ('error' in scope) return { error: scope.error };
   if (!scope.period) return { error: 'Изберете период (Alt+P).' };
   const r = await undoYearClose(appPool, scope.tenant, scope.period.id);
+  return r.ok ? { number: r.number } : { error: r.error };
+}
+
+/** Пренос на салдата в следващата година (ADR-0042); `redo` after a correction of the year. */
+export async function carryBalancesForward(
+  redo: boolean,
+): Promise<Result<{ number: number; reversed: number | null }>> {
+  const scope = await companyScope('period.lock');
+  if ('error' in scope) return { error: scope.error };
+  if (!scope.period) return { error: 'Изберете период (Alt+P).' };
+  const r = await runCarryForward(appPool, scope.tenant, scope.period.id, { redo: redo === true });
+  return r.ok ? { number: r.number, reversed: r.reversed } : { error: r.error };
+}
+
+export async function undoTheCarryForward(): Promise<Result<{ number: number }>> {
+  const scope = await companyScope('period.lock');
+  if ('error' in scope) return { error: scope.error };
+  if (!scope.period) return { error: 'Изберете период (Alt+P).' };
+  const r = await undoCarryForward(appPool, scope.tenant, scope.period.id);
   return r.ok ? { number: r.number } : { error: r.error };
 }

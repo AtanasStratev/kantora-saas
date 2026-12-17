@@ -1,6 +1,6 @@
 import Decimal from 'decimal.js';
 import { describe, expect, it } from 'vitest';
-import { closingEntry } from './year-end';
+import { carryForward, closingEntry } from './year-end';
 
 describe('closing of revenue and expense accounts', () => {
   it('a profit: every position to zero, the net credited to the result', () => {
@@ -47,5 +47,41 @@ describe('closing of revenue and expense accounts', () => {
         .reduce((s, l) => s.plus(l.amount), new Decimal(0))
         .toFixed(2);
     expect(sum('D')).toBe(sum('C'));
+  });
+});
+
+describe('carryForward', () => {
+  it('carries every position with its balance; Dt = Кт when the old year balances', () => {
+    const r = carryForward([
+      { key: '501', balance: '5765.44', currency: null, currencyBalance: '0' },
+      { key: '101', balance: '-2000.00', currency: null, currencyBalance: '0' },
+      { key: '123', balance: '-3765.44', currency: null, currencyBalance: '0' },
+      { key: '702', balance: '0.00', currency: null, currencyBalance: '0' },
+    ]);
+    expect(r.lines).toEqual([
+      { key: '501', side: 'D', amount: '5765.44', currency: null, currencyAmount: null },
+      { key: '101', side: 'C', amount: '2000.00', currency: null, currencyAmount: null },
+      { key: '123', side: 'C', amount: '3765.44', currency: null, currencyAmount: null },
+    ]);
+    expect(r.debit).toBe('5765.44');
+    expect(r.credit).toBe('5765.44');
+    expect(r.currencyOnly).toEqual([]);
+  });
+
+  it('keeps the currency balance; flags currency positions it cannot carry', () => {
+    const r = carryForward([
+      { key: 'usd', balance: '920.10', currency: 'USD', currencyBalance: '1000.00' },
+      { key: 'gbp', balance: '0.00', currency: 'GBP', currencyBalance: '15.00' },
+      { key: 'chf', balance: '10.00', currency: 'CHF', currencyBalance: '-2.00' },
+    ]);
+    expect(r.lines[0]).toEqual({
+      key: 'usd',
+      side: 'D',
+      amount: '920.10',
+      currency: 'USD',
+      currencyAmount: '1000.00',
+    });
+    expect(r.currencyOnly).toEqual(['gbp']);
+    expect(r.oppositeSides).toEqual(['chf']);
   });
 });

@@ -4,10 +4,12 @@ import { useState } from 'react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Button, ErrorText, Field, Kbd, inputClass } from '@/components/ui';
 import {
+  carryBalancesForward,
   closeTheYear,
   markClosingAccount,
   markClosingByPrefix,
   openYearAfter,
+  undoTheCarryForward,
   undoTheYearClose,
 } from '../year-end-actions';
 
@@ -202,6 +204,78 @@ export function UndoYearClose({ locked }: { locked: boolean }) {
         confirmLabel="Отмени приключването"
         onConfirm={() =>
           void undoTheYearClose().then((r) => {
+            setError(r.error ?? '');
+            router.refresh();
+          })
+        }
+      />
+      <ErrorText>{error}</ErrorText>
+    </div>
+  );
+}
+
+/** Posts (or, after a correction of the old year, redoes) the carry-forward of the balances. */
+export function CarryForwardButton({
+  year,
+  date,
+  redo,
+  disabled,
+}: {
+  year: number;
+  date: string;
+  redo: boolean;
+  disabled: boolean;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const run = async () => {
+    setBusy(true);
+    const r = await carryBalancesForward(redo);
+    setBusy(false);
+    setError('error' in r && r.error ? r.error : '');
+    router.refresh();
+  };
+  return (
+    <div className="mt-3">
+      {redo ? (
+        <ConfirmDialog
+          trigger={
+            <Button inline disabled={disabled || busy}>
+              Направи преноса наново…
+            </Button>
+          }
+          title="Нов пренос на салдата"
+          description={`Старата статия с началните салда се сторнира към ${date} и се записва нова по сегашните салда. Проверете отчетите за ${year} г. след това.`}
+          confirmLabel="Направи преноса наново"
+          onConfirm={() => void run()}
+        />
+      ) : (
+        <Button inline disabled={disabled || busy} onClick={() => void run()}>
+          Пренеси салдата в {year} г.
+        </Button>
+      )}
+      <ErrorText>{error}</ErrorText>
+    </div>
+  );
+}
+
+export function UndoCarryForward({ date, locked }: { date: string; locked: boolean }) {
+  const router = useRouter();
+  const [error, setError] = useState('');
+  return (
+    <div className="mt-3">
+      <ConfirmDialog
+        trigger={
+          <Button inline variant="secondary" disabled={locked}>
+            Отмени преноса…
+          </Button>
+        }
+        title="Отмяна на преноса на салдата"
+        description={`Статията с началните салда се сторнира към ${date}. Новата година остава без начални салда.`}
+        confirmLabel="Отмени преноса"
+        onConfirm={() =>
+          void undoTheCarryForward().then((r) => {
             setError(r.error ?? '');
             router.refresh();
           })
