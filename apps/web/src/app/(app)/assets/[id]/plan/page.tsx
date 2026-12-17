@@ -95,6 +95,10 @@ export default async function AssetPlanPage({ params }: { params: Promise<{ id: 
             <Link className="text-accent underline" href={`/assets/${a.id}`}>
               Поправка на актива
             </Link>
+            {' · '}
+            <Link className="text-accent underline" href={`/assets/${a.id}/disposal`}>
+              Отписване
+            </Link>
           </>
         ) : null}
       </p>
@@ -105,6 +109,14 @@ export default async function AssetPlanPage({ params }: { params: Promise<{ id: 
         {a.groupName} · отчетна стойност {formatAmount(a.cost)} {a.currency}
         {a.putInUseDate ? ` · в употреба от ${formatDate(a.putInUseDate)}` : ' · не е в употреба'}
       </p>
+      {a.disposedOn ? (
+        <p className="mb-4 rounded border border-line p-3 text-sm" role="note">
+          Отписан на {formatDate(a.disposedOn)}: плановете свършват с отписването.{' '}
+          <Link className="text-accent underline" href={`/assets/${a.id}/disposal`}>
+            Отписване
+          </Link>
+        </p>
+      ) : null}
       {acc.conversion ? (
         <p className="mb-4 rounded border border-line p-3 text-sm" role="note">
           Превалутиране към 01.01.2026 (ЗВЕРБ, чл. 48, ал. 2, всяка стойност поотделно): отчетна
@@ -291,7 +303,9 @@ export default async function AssetPlanPage({ params }: { params: Promise<{ id: 
                   <td className="px-2 py-1">{c.document ?? ''}</td>
                   {canPost ? (
                     <td className="px-2 py-1">
-                      {c.removable ? (
+                      {a.disposedOn ? (
+                        <span className="text-xs text-fg-muted">активът е отписан</span>
+                      ) : c.removable ? (
                         <RemoveChange
                           id={c.id}
                           label={`промяната от ${c.kind === 'tax_rate' ? c.date.slice(0, 4) : formatDate(c.date)}`}
@@ -306,7 +320,7 @@ export default async function AssetPlanPage({ params }: { params: Promise<{ id: 
             </tbody>
           </table>
         )}
-        {canPost && a.putInUseDate ? (
+        {canPost && a.putInUseDate && !a.disposedOn ? (
           <ChangeForm assetId={a.id} hasTax={a.taxCategory !== null} />
         ) : null}
       </section>

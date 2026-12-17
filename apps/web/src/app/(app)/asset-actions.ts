@@ -2,6 +2,10 @@
 import {
   addAssetChange,
   createAssetGroup,
+  disposalPreview,
+  disposeAsset,
+  undoDisposal,
+  type DisposalPreview,
   createFixedAsset,
   postDepreciation,
   removeAssetChange,
@@ -269,4 +273,53 @@ export async function removeChange(id: string): Promise<Result> {
   if (!z.uuid().safeParse(id).success) return { error: 'Промяната не е намерена.' };
   const r = await removeAssetChange(appPool, scope.tenant, id);
   return r.ok ? {} : { error: r.error };
+}
+
+const DisposalForm = z.object({
+  kind: z.enum(['sale', 'scrap', 'shortage']),
+  date: z.iso.date('Въведете дата на отписване.'),
+  accountId: z.union([z.uuid(), z.literal('')]).transform((v) => v || null),
+  document: z.string().trim().max(200),
+});
+export type AssetDisposalForm = z.input<typeof DisposalForm>;
+
+/** What a disposal on the date would post (shown before it is confirmed). */
+export async function previewDisposal(
+  assetId: string,
+  kind: string,
+  date: string,
+): Promise<DisposalPreview> {
+  const scope = await companyScope('accounting.post');
+  if ('error' in scope) return { ok: false, error: scope.error };
+  const p = DisposalForm.pick({ kind: true, date: true }).safeParse({ kind, date });
+  if (!z.uuid().safeParse(assetId).success || !p.success) {
+    return { ok: false, error: 'Въведете дата на отписване.' };
+  }
+  return disposalPreview(appPool, scope.tenant, assetId, p.data.kind, p.data.date);
+}
+
+/** Writes an asset off with one posted entry (those who post: ADR-0035). */
+export async function disposeOfAsset(
+  assetId: string,
+  input: AssetDisposalForm,
+): Promise<Result & { number?: number }> {
+  const scope = await companyScope('accounting.post');
+  if ('error' in scope) return { error: scope.error };
+  if (!z.uuid().safeParse(assetId).success) return { error: 'Активът не е намерен.' };
+  const p = DisposalForm.safeParse(input);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? 'Невалидни данни.' };
+  const r = await disposeAsset(appPool, scope.tenant, assetId, {
+    ...p.data,
+    document: p.data.document === '' ? null : p.data.document,
+  });
+  return r.ok ? { number: r.number } : { error: r.error };
+}
+
+/** Undoes a disposal by reversing its entry. */
+export async function undoAssetDisposal(id: string): Promise<Result & { number?: number }> {
+  const scope = await companyScope('accounting.post');
+  if ('error' in scope) return { error: scope.error };
+  if (!z.uuid().safeParse(id).success) return { error: 'Отписването не е намерено.' };
+  const r = await undoDisposal(appPool, scope.tenant, id);
+  return r.ok ? { number: r.number } : { error: r.error };
 }

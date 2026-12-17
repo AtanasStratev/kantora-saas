@@ -43,7 +43,8 @@ export default async function AssetRegisterPage({
   const canPost = can(role, 'accounting.post');
   // Totals per currency: leva (acquired up to 2025) and euro are never added together.
   const totals = new Map<string, Decimal>();
-  for (const a of assets) {
+  // Written-off assets are no longer in the books (ADR-0035).
+  for (const a of assets.filter((x) => x.disposedOn === null)) {
     totals.set(a.currency, (totals.get(a.currency) ?? new Decimal(0)).plus(a.cost));
   }
 
@@ -122,6 +123,11 @@ export default async function AssetRegisterPage({
                   <Link href={`/assets/${a.id}/plan`} className="text-accent underline">
                     {a.name}
                   </Link>
+                  {a.disposedOn ? (
+                    <span className="ml-2 text-xs text-fg-muted">
+                      отписан {formatDate(a.disposedOn)}
+                    </span>
+                  ) : null}
                 </td>
                 <td className="px-2 py-1">{a.groupName}</td>
                 <td className="px-2 py-1 tabular-nums">{formatDate(a.acquisitionDate)}</td>
@@ -142,7 +148,7 @@ export default async function AssetRegisterPage({
             {[...totals].map(([currency, sum]) => (
               <tr key={currency} className="font-semibold">
                 <td className="px-2 py-1" colSpan={5}>
-                  Общо в {currency}
+                  Общо в {currency} (без отписаните)
                 </td>
                 <td className="px-2 py-1 text-right tabular-nums">
                   {formatAmount(sum.toFixed(2))} {currency}

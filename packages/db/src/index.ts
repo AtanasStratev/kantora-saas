@@ -18,3 +18,4 @@ export * from './bank-reconciliation';
 export * from './assets';
 export * from './fixed-assets';
 export * from './depreciation';
+export * from './disposals';

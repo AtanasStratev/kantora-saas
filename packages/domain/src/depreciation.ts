@@ -42,7 +42,20 @@ export type PlanEuroConversion = {
   accumulated: string;
 };
 
-export type AccountingPlan = { months: PlanMonth[]; conversion: PlanEuroConversion | null };
+/** The asset's values after the plan's last month (at a disposal: after its month). */
+export type PlanEnd = {
+  currency: Money;
+  cost: string;
+  residualValue: string;
+  accumulated: string;
+  bookValue: string;
+};
+
+export type AccountingPlan = {
+  months: PlanMonth[];
+  conversion: PlanEuroConversion | null;
+  end: PlanEnd;
+};
 
 const zero = new Decimal(0);
 const s2 = (d: Decimal) => d.toFixed(2);
@@ -87,10 +100,15 @@ export function accountingPlan(input: {
   putInUseDate: string | null;
   currency: Money;
   changes?: AssetChange[];
+  /** Written off on this date: the plan ends with its month (СС 4, т. 6.2). */
+  disposalDate?: string | null;
 }): AccountingPlan {
-  if (input.putInUseDate === null) return { months: [], conversion: null };
-  const start = idx(input.putInUseDate) + 1; // СС 4, т. 6.1
-  const changes = (input.changes ?? []).filter((c) => c.kind !== 'taxRate').sort(byDate);
+  const disposal = input.disposalDate ?? null;
+  const cut = disposal === null ? Infinity : idx(disposal);
+  const start = input.putInUseDate === null ? Infinity : idx(input.putInUseDate) + 1; // т. 6.1
+  const changes = (input.changes ?? [])
+    .filter((c) => c.kind !== 'taxRate' && (disposal === null || c.date <= disposal))
+    .sort(byDate);
   let cur: Money = input.currency;
   let cost = new Decimal(input.cost);
   let residual = new Decimal(input.residualValue);
@@ -116,7 +134,7 @@ export function accountingPlan(input: {
   };
   const lastChange = changes.at(-1);
   const lastEffect = lastChange ? idx(lastChange.date) + 1 : start;
-  for (let i = start; i < start + 2400; i++) {
+  for (let i = start; i < start + 2400 && i <= cut; i++) {
     if (cur === 'BGN' && i >= EURO_START) convert();
     for (let c = changes[next]; c && idx(c.date) + 1 <= i; c = changes[++next]) {
       if (c.kind === 'improvement') {
@@ -150,10 +168,27 @@ export function accountingPlan(input: {
       bookValue: s2(cost.minus(acc)),
     });
   }
-  // Fully depreciated in leva: the values still exist on 01.01.2026 and are converted.
-  if (input.currency === 'BGN' && cur === 'BGN') convert();
-  return { months, conversion };
+  // A cost completed in the month of the disposal is written off with the asset.
+  for (let c = changes[next]; c; c = changes[++next]) {
+    if (c.kind === 'improvement') cost = cost.plus(inCurrency(c.amount, c.date, cur));
+  }
+  // Fully depreciated in leva: the values still exist on 01.01.2026 and are converted
+  // (unless the asset was written off before).
+  const inUse = input.putInUseDate !== null || disposal !== null;
+  if (input.currency === 'BGN' && cur === 'BGN' && cut >= EURO_START && inUse) convert();
+  const end: PlanEnd = {
+    currency: cur,
+    cost: s2(cost),
+    residualValue: s2(residual),
+    accumulated: s2(acc),
+    bookValue: s2(cost.minus(acc)),
+  };
+  return { months, conversion, end };
 }
+
+/** Fully depreciated for accounting purposes at the plan's end (ЗКПО чл. 60, ал. 3, т. 1). */
+export const fullyDepreciated = (end: PlanEnd) =>
+  new Decimal(end.accumulated).gte(new Decimal(end.cost).minus(end.residualValue));
 
 export type TaxYear = {
   year: number;
@@ -170,7 +205,20 @@ export type TaxYear = {
   taxValue: string;
 };
 
-export type TaxPlan = { years: TaxYear[]; conversion: { das: string; accumulated: string } | null };
+/** When the asset leaves the tax plan, and its tax value then (ЗКПО чл. 60, чл. 66, ал. 2). */
+export type TaxWriteOff = {
+  year: number;
+  /** The month it leaves at its start (чл. 60, ал. 2), or null: fully depreciated (ал. 1). */
+  month: number | null;
+  currency: Money;
+  taxValue: string;
+};
+
+export type TaxPlan = {
+  years: TaxYear[];
+  conversion: { das: string; accumulated: string } | null;
+  writeOff: TaxWriteOff | null;
+};
 
 /**
  * Tax plan by years (ЗКПО чл. 58, ал. 3): ГДА = ДАС × ГДАН × M/12, a month at a time and
@@ -190,10 +238,30 @@ export function taxPlan(input: {
   taxStart: 'same_month' | 'next_month';
   ratePercent: string;
   changes?: AssetChange[];
+  /**
+   * Written off for accounting on `date`. The asset leaves the tax plan at the start of
+   * that month (чл. 60, ал. 2), unless it was fully depreciated for accounting: then it
+   * stays until fully depreciated for tax (ал. 3, т. 1 and ал. 4).
+   */
+  disposal?: { date: string; fullyDepreciated: boolean } | null;
 }): TaxPlan {
-  if (input.putInUseDate === null) return { years: [], conversion: null };
+  const disposal = input.disposal ?? null;
+  const cut = disposal && !disposal.fullyDepreciated ? idx(disposal.date) : Infinity;
+  if (input.putInUseDate === null) {
+    if (!disposal) return { years: [], conversion: null, writeOff: null };
+    const era = currencyOf(disposal.date);
+    const das = input.currency === era ? new Decimal(input.cost) : convertBgnToEur(input.cost);
+    const at = ym(idx(disposal.date));
+    return {
+      years: [],
+      conversion: null,
+      writeOff: { year: at.year, month: at.month, currency: era, taxValue: s2(das) },
+    };
+  }
   const start = idx(input.putInUseDate) + (input.taxStart === 'next_month' ? 1 : 0);
-  const changes = [...(input.changes ?? [])].sort(byDate);
+  const changes = [...(input.changes ?? [])]
+    .filter((c) => !disposal || c.kind === 'taxRate' || c.date <= disposal.date)
+    .sort(byDate);
   const rateOf = (year: number) => {
     let r = input.ratePercent;
     for (const c of changes) {
@@ -220,7 +288,7 @@ export function taxPlan(input: {
     if (c.kind === 'suspend' && from === null) from = idx(c.date) + 1;
     if (c.kind === 'resume') close(idx(c.date));
   }
-  close(Infinity);
+  close(cut);
   const isOff = (m: number) => off.some(([a, b]) => m >= a && m < b);
 
   let cur: Money = input.currency;
@@ -231,6 +299,7 @@ export function taxPlan(input: {
   const years: TaxYear[] = [];
   let next = 0;
   for (let year = Math.floor(start / 12); year < Math.floor(start / 12) + 200; year++) {
+    if (year * 12 > cut) break;
     if (cur === 'BGN' && year >= 2026) {
       conversion = { das: s2(convertBgnToEur(das)), accumulated: s2(convertBgnToEur(acc)) };
       das = new Decimal(conversion.das);
@@ -244,7 +313,7 @@ export function taxPlan(input: {
       for (let c = changes[next]; c && idx(c.date) <= m; c = changes[++next]) {
         if (c.kind === 'improvement') das = das.plus(inCurrency(c.amount, c.date, cur));
       }
-      if (isOff(m)) continue;
+      if (isOff(m) || m >= cut) continue;
       const amt = das.times(rate).dividedBy(1200);
       sum = sum.plus(amt);
       charged.set(m, { amount: amt, currency: cur });
@@ -279,10 +348,51 @@ export function taxPlan(input: {
     });
     if (acc.gte(das) && !pending) break;
   }
-  if (input.currency === 'BGN' && cur === 'BGN') {
+  if (input.currency === 'BGN' && cur === 'BGN' && cut >= EURO_START) {
     conversion = { das: s2(convertBgnToEur(das)), accumulated: s2(convertBgnToEur(acc)) };
   }
-  return { years, conversion };
+  let writeOff: TaxWriteOff | null = null;
+  if (cut !== Infinity) {
+    // A completed cost of the month of the disposal still enters the ДАС (чл. 63).
+    for (let c = changes[next]; c; c = changes[++next]) {
+      if (c.kind === 'improvement') das = das.plus(inCurrency(c.amount, c.date, cur));
+    }
+    const at = ym(cut);
+    const era: Money = cut >= EURO_START ? 'EUR' : 'BGN';
+    const value = cur === era ? das.minus(acc) : convertBgnToEur(das).minus(convertBgnToEur(acc));
+    writeOff = { year: at.year, month: at.month, currency: era, taxValue: s2(value) };
+  } else if (disposal) {
+    const last = years.at(-1);
+    writeOff = {
+      year: last?.year ?? ym(idx(disposal.date)).year,
+      month: null,
+      currency: last?.currency ?? currencyOf(disposal.date),
+      taxValue: '0.00',
+    };
+  }
+  return { years, conversion, writeOff };
+}
+
+export type DisposalKind = 'sale' | 'scrap' | 'shortage';
+
+/**
+ * ЗКПО чл. 66 for the ГДД: the accounting result is increased by the book value in the
+ * year of the accounting write-off (ал. 1) and decreased by the tax value in the year the
+ * asset leaves the tax plan (ал. 2). Neither for a shortage whose tax value exceeds the
+ * book value (ал. 3, т. 1: when the expense of the shortage is not recognised).
+ */
+export function disposalTaxEffect(input: {
+  kind: DisposalKind;
+  bookValue: string;
+  taxValue: string;
+}): { increase: string; decrease: string; shortageException: boolean } {
+  const shortageException =
+    input.kind === 'shortage' && new Decimal(input.taxValue).gt(input.bookValue);
+  return {
+    increase: shortageException ? '0.00' : input.bookValue,
+    decrease: shortageException ? '0.00' : input.taxValue,
+    shortageException,
+  };
 }
 
 export type YearMonth = { year: number; month: number };

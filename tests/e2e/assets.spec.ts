@@ -192,7 +192,39 @@ test.describe('fixed asset settings, keyboard first', () => {
     await page.getByRole('button', { name: 'Премахни промяната от 01.12.2026' }).press('Enter');
     await expect(changes).not.toContainText('Протокол 5');
 
+    // Disposal: scrapped on 15.10.2026. Accounting April–October (7 × 33,33), tax April–
+    // September (6 × 50,00): the asset leaves the tax plan at the start of October.
+    await page.goto(planUrl);
+    await page.getByRole('link', { name: 'Отписване' }).click();
+    await expect(page.getByRole('heading', { name: /Отписване: № 1 „Лаптоп“/ })).toBeVisible();
+    await page.getByLabel('Вид на отписването').selectOption('scrap');
+    await page.getByLabel('Дата на отписване').fill('2026-10-15');
+    const entry = page.getByRole('table', { name: 'Статия за отписването' });
+    await expect(entry.getByRole('row', { name: /2414 Амортизация/ })).toContainText('233,31');
+    await expect(entry.getByRole('row', { name: /699 Други разходи/ })).toContainText('966,69');
+    await expect(entry.getByRole('row', { name: /204 Компютърна/ })).toContainText(/1\s200,00/);
+    await expect(page.getByText(/данъчна стойност 900,00 EUR/)).toBeVisible();
+    await page.getByLabel('Документ').fill('Протокол за брак 1');
+    await page.getByLabel('Документ').press('Control+Enter');
+    await expect(
+      page.getByRole('heading', { name: 'Отписан на 15.10.2026: бракуване' }),
+    ).toBeVisible();
+    // Undo by storno, then the disposal again.
+    await page.getByRole('button', { name: 'Отмени отписването' }).click();
+    await expect(page.getByText(/статия № \d+, сторно № \d+/)).toBeVisible();
+    await page.getByLabel('Вид на отписването').selectOption('scrap');
+    await page.getByLabel('Дата на отписване').fill('2026-10-15');
+    await expect(entry).toContainText('966,69');
+    await page.getByLabel('Дата на отписване').press('Control+Enter');
+    await expect(page.getByRole('heading', { name: /Отписан на 15.10.2026/ })).toBeVisible();
+    const disposalUrl = new URL(page.url()).pathname;
+    await page.goto('/assets');
+    await expect(page.getByRole('row', { name: /Лаптоп/ })).toContainText('отписан 15.10.2026');
+    await page.goto(assetUrl);
+    await expect(page.getByText(/Активът е отписан на 15.10.2026/)).toBeVisible();
+
     await checkThemes(page, context, {
+      'asset-disposal': disposalUrl,
       assets: '/assets',
       'asset-depreciation': '/assets/depreciation',
       'asset-new': '/assets/new',

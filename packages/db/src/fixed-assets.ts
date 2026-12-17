@@ -7,6 +7,7 @@ import {
   accountingPlan,
   bookCurrencyOn,
   convertBgnToEur,
+  fullyDepreciated,
   type AssetChange,
   reachesTaxThreshold,
   taxPlan,
@@ -50,6 +51,8 @@ export type FixedAsset = FixedAssetInput & {
   counterpartyName: string | null;
   /** Has a live depreciation accrual: group, dates, values and life are locked (ADR-0033). */
   accrued: boolean;
+  /** The date of its live disposal: the asset is locked (ADR-0035). */
+  disposedOn: string | null;
 };
 
 type Outcome = { ok: true; id: string } | { ok: false; error: string };
@@ -77,6 +80,7 @@ type Row = {
   depreciation_label: string;
   expense_label: string;
   accrued: boolean;
+  disposed_on: string | null;
 };
 
 const SELECT = `
@@ -92,7 +96,8 @@ const SELECT = `
                  JOIN app.depreciation_run dr ON dr.id = dl.run_id
                  WHERE dl.asset_id = f.id
                    AND NOT EXISTS (SELECT 1 FROM app.journal_entry x
-                                   WHERE x.reverses_entry_id = dr.entry_id)) AS accrued
+                                   WHERE x.reverses_entry_id = dr.entry_id)) AS accrued,
+         app.fixed_asset_disposed_on(f.id)::text AS disposed_on
   FROM app.fixed_asset f
   JOIN app.asset_group g ON g.id = f.group_id
   JOIN app.account a ON a.id = f.asset_account_id
@@ -124,6 +129,7 @@ function toAsset(r: Row): FixedAsset {
     depreciationAccountLabel: r.depreciation_label,
     expenseAccountLabel: r.expense_label,
     accrued: r.accrued,
+    disposedOn: r.disposed_on,
   };
 }
 
@@ -282,7 +288,9 @@ function mapError(e: unknown): { ok: false; error: string } {
     if (e.code === '23505') return { ok: false, error: 'Този инвентарен номер вече е зает.' };
     if (
       e.code === '23514' &&
-      (e.message.includes('неактивна') || e.message.includes('начислена амортизация'))
+      (e.message.includes('неактивна') ||
+        e.message.includes('начислена амортизация') ||
+        e.message.includes('отписан'))
     ) {
       return { ok: false, error: e.message };
     }
@@ -407,7 +415,63 @@ export type AssetPlans = {
     | { ok: false; reason: string };
 };
 
-/** Both plans of an asset; the tax plan only with a category and the policy's start month. */
+/**
+ * Both plans of an asset, up to its disposal on `disposalDate` if any; the tax plan only
+ * with a category and the policy's start month.
+ */
+export async function plansOf(
+  c: PoolClient,
+  asset: FixedAsset,
+  changes: FixedAssetChange[],
+  disposalDate: string | null,
+): Promise<Omit<AssetPlans, 'asset' | 'changes'>> {
+  const accounting = accountingPlan({ ...asset, changes: planChanges(changes), disposalDate });
+  if (asset.taxCategory === null) {
+    return {
+      accounting,
+      tax: { ok: false, reason: 'Активът не е данъчен амортизируем (без категория).' },
+    };
+  }
+  const policy = await c.query<{ tax_start: 'same_month' | 'next_month' | null }>(
+    'SELECT tax_start FROM app.asset_setting',
+  );
+  const start = policy.rows[0]?.tax_start ?? null;
+  if (start === null) {
+    return {
+      accounting,
+      tax: {
+        ok: false,
+        reason: 'Изберете началото на данъчната амортизация в „ДМА: настройки“.',
+      },
+    };
+  }
+  const max = await maxTaxRate(c, asset);
+  if ('error' in max) return { accounting, tax: { ok: false, reason: max.error } };
+  // The maximum of category VI is a fraction: it is never used unrounded as a rate.
+  const ratePercent = asset.taxRate ?? max.percent.toString();
+  const disposal =
+    disposalDate === null
+      ? null
+      : { date: disposalDate, fullyDepreciated: fullyDepreciated(accounting.end) };
+  return {
+    accounting,
+    tax: {
+      ok: true,
+      plan: taxPlan({
+        ...asset,
+        taxStart: start,
+        ratePercent,
+        changes: planChanges(changes),
+        disposal,
+      }),
+      ratePercent,
+      isMax: asset.taxRate === null,
+      start,
+    },
+  };
+}
+
+/** Both plans of an asset (up to its disposal, if it is written off). */
 export async function assetPlans(
   pool: Pool,
   tenant: ReportTenant,
@@ -418,49 +482,14 @@ export async function assetPlans(
     if (!r.rows[0]) return null;
     const asset = toAsset(r.rows[0]);
     const changes = (await loadChanges(c, [id])).get(id) ?? [];
-    const accounting = accountingPlan({ ...asset, changes: planChanges(changes) });
-    if (asset.taxCategory === null) {
-      return {
-        asset,
-        changes,
-        accounting,
-        tax: { ok: false, reason: 'Активът не е данъчен амортизируем (без категория).' },
-      };
-    }
-    const policy = await c.query<{ tax_start: 'same_month' | 'next_month' | null }>(
-      'SELECT tax_start FROM app.asset_setting',
-    );
-    const start = policy.rows[0]?.tax_start ?? null;
-    if (start === null) {
-      return {
-        asset,
-        changes,
-        accounting,
-        tax: {
-          ok: false,
-          reason: 'Изберете началото на данъчната амортизация в „ДМА: настройки“.',
-        },
-      };
-    }
-    const max = await maxTaxRate(c, asset);
-    if ('error' in max) {
-      return { asset, changes, accounting, tax: { ok: false, reason: max.error } };
-    }
-    // The maximum of category VI is a fraction: it is never used unrounded as a rate.
-    const ratePercent = asset.taxRate ?? max.percent.toString();
-    return {
-      asset,
-      changes,
-      accounting,
-      tax: {
-        ok: true,
-        plan: taxPlan({ ...asset, taxStart: start, ratePercent, changes: planChanges(changes) }),
-        ratePercent,
-        isMax: asset.taxRate === null,
-        start,
-      },
-    };
+    return { asset, changes, ...(await plansOf(c, asset, changes, asset.disposedOn)) };
   });
+}
+
+/** One asset as the register shows it (for the other modules of the register). */
+export async function loadAsset(c: PoolClient, id: string): Promise<FixedAsset | null> {
+  const r = await c.query<Row>(`${SELECT} WHERE f.id = $1`, [id]);
+  return r.rows[0] ? toAsset(r.rows[0]) : null;
 }
 
 export type ChangeKind = 'improvement' | 'revision' | 'suspend' | 'resume' | 'tax_rate';

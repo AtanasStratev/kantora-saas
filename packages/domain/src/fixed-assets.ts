@@ -105,3 +105,10 @@ export const ASSET_CHANGE_LABEL = {
   resume: 'Възобновяване (върнат в употреба)',
   tax_rate: 'Данъчна норма за година',
 } as const;
+
+/** How an asset leaves the books (СС 16, т. 11; Phase 5 step 7, ADR-0035). */
+export const DISPOSAL_KIND_LABEL = {
+  sale: 'Продажба',
+  scrap: 'Бракуване',
+  shortage: 'Липса',
+} as const;

@@ -1,4 +1,4 @@
-import { can, isRole } from '@kantora/domain';
+import { can, formatDate, isRole } from '@kantora/domain';
 import { fixedAsset } from '@kantora/db';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -46,11 +46,21 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
         <Link className="text-accent underline" href={`/assets/${a.id}/plan`}>
           Амортизационни планове
         </Link>
+        {' · '}
+        <Link className="text-accent underline" href={`/assets/${a.id}/disposal`}>
+          Отписване
+        </Link>
       </p>
-      {a.accrued ? (
+      {a.disposedOn ? (
+        <p role="note" className="mb-4 text-sm text-warning">
+          Активът е отписан на {formatDate(a.disposedOn)} и вече не се поправя. За поправка първо
+          отменете отписването.
+        </p>
+      ) : null}
+      {a.accrued && !a.disposedOn ? (
         <p role="note" className="mb-4 text-sm text-warning">
           Активът има начислена амортизация: групата, датите, стойностите и полезният живот вече не
-          се променят. Поправка: отменете начисленията или (скоро) въведете промяна.
+          се променят. Поправка: отменете начисленията или въведете промяна от плановете.
         </p>
       ) : null}
       <AssetForm

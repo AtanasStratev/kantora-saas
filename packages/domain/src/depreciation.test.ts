@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { accountingPlan, monthlyAccrual, taxPlan } from './depreciation';
+import {
+  accountingPlan,
+  disposalTaxEffect,
+  fullyDepreciated,
+  monthlyAccrual,
+  taxPlan,
+} from './depreciation';
 
 describe('accounting plan (СС 4, straight line)', () => {
   it('starts the month after the asset is put in use; the last month takes the rest', () => {
@@ -409,5 +415,129 @@ describe('changes of the asset (step 6)', () => {
       [2028, '30', '360.00'],
       [2029, '30', '30.00'],
     ]);
+  });
+});
+
+describe('disposal (step 7)', () => {
+  const eur = {
+    cost: '1200.00',
+    residualValue: '0',
+    usefulLifeMonths: 36,
+    putInUseDate: '2026-03-15',
+    currency: 'EUR' as const,
+  };
+
+  it('depreciates up to the month of the disposal (СС 4, т. 6.2)', () => {
+    const p = accountingPlan({ ...eur, disposalDate: '2026-09-10' });
+    expect(p.months.map((m) => [m.month, m.amount])).toEqual([
+      [4, '33.33'],
+      [5, '33.33'],
+      [6, '33.33'],
+      [7, '33.33'],
+      [8, '33.33'],
+      [9, '33.33'],
+    ]);
+    expect(p.end).toEqual({
+      currency: 'EUR',
+      cost: '1200.00',
+      residualValue: '0.00',
+      accumulated: '199.98',
+      bookValue: '1000.02',
+    });
+    expect(fullyDepreciated(p.end)).toBe(false);
+    const same = accountingPlan({ ...eur, disposalDate: '2026-03-20' });
+    expect(same.months).toEqual([]);
+    expect(same.end.bookValue).toBe('1200.00');
+  });
+
+  it('writes off a cost completed in the month of the disposal with the asset', () => {
+    const p = accountingPlan({
+      ...eur,
+      changes: [{ kind: 'improvement', date: '2026-09-05', amount: '300.00' }],
+      disposalDate: '2026-09-10',
+    });
+    expect(p.months).toHaveLength(6);
+    expect(p.end).toMatchObject({ cost: '1500.00', accumulated: '199.98', bookValue: '1300.02' });
+  });
+
+  it('a lev asset: in leva when written off in 2025, converted when in 2026', () => {
+    const lev = { ...eur, cost: '1000.00', putInUseDate: '2025-01-15', currency: 'BGN' as const };
+    const in2025 = accountingPlan({ ...lev, usefulLifeMonths: 10, disposalDate: '2025-04-30' });
+    expect(in2025.conversion).toBeNull();
+    expect(in2025.end).toMatchObject({
+      currency: 'BGN',
+      accumulated: '300.00',
+      bookValue: '700.00',
+    });
+    // 11 months × 50,00 лв.; on 01.01.2026: 511,29 and 281,21 €; then (511,29 − 281,21) / 9.
+    const in2026 = accountingPlan({ ...lev, usefulLifeMonths: 20, disposalDate: '2026-02-15' });
+    expect(in2026.months.slice(-2).map((m) => [m.year, m.month, m.amount])).toEqual([
+      [2026, 1, '25.56'],
+      [2026, 2, '25.56'],
+    ]);
+    expect(in2026.end).toEqual({
+      currency: 'EUR',
+      cost: '511.29',
+      residualValue: '0.00',
+      accumulated: '332.33',
+      bookValue: '178.96',
+    });
+  });
+
+  const tax = {
+    cost: '1200.00',
+    currency: 'EUR' as const,
+    putInUseDate: '2026-03-15',
+    taxStart: 'same_month' as const,
+    ratePercent: '50',
+  };
+
+  it('leaves the tax plan at the start of the month of the disposal (ЗКПО чл. 60, ал. 2)', () => {
+    const p = taxPlan({ ...tax, disposal: { date: '2027-05-10', fullyDepreciated: false } });
+    expect(p.years.map((y) => [y.year, y.months, y.amount])).toEqual([
+      [2026, 10, '500.00'],
+      [2027, 4, '200.00'],
+    ]);
+    expect(p.writeOff).toEqual({ year: 2027, month: 5, currency: 'EUR', taxValue: '500.00' });
+  });
+
+  it('stays in the tax plan when fully depreciated for accounting (чл. 60, ал. 3, т. 1)', () => {
+    const p = taxPlan({ ...tax, disposal: { date: '2027-05-10', fullyDepreciated: true } });
+    expect(p.years.map((y) => y.amount)).toEqual(['500.00', '600.00', '100.00']);
+    expect(p.writeOff).toEqual({ year: 2028, month: null, currency: 'EUR', taxValue: '0.00' });
+    const short = accountingPlan({ ...eur, usefulLifeMonths: 12, disposalDate: '2027-06-01' });
+    expect(fullyDepreciated(short.end)).toBe(true);
+  });
+
+  it('a suspension ended by the disposal is not a suspension of more than 12 months', () => {
+    const p = taxPlan({
+      ...tax,
+      changes: [{ kind: 'suspend', date: '2026-06-10' }],
+      disposal: { date: '2026-12-05', fullyDepreciated: false },
+    });
+    expect(p.years.map((y) => [y.year, y.months, y.amount, y.reversal])).toEqual([
+      [2026, 9, '450.00', null],
+    ]);
+    expect(p.writeOff?.taxValue).toBe('750.00');
+    const never = taxPlan({
+      ...tax,
+      putInUseDate: null,
+      disposal: { date: '2026-05-10', fullyDepreciated: false },
+    });
+    expect(never.writeOff).toEqual({ year: 2026, month: 5, currency: 'EUR', taxValue: '1200.00' });
+  });
+
+  it('ЗКПО чл. 66: book value up, tax value down; not for a shortage above the book value', () => {
+    expect(disposalTaxEffect({ kind: 'sale', bookValue: '100.00', taxValue: '300.00' })).toEqual({
+      increase: '100.00',
+      decrease: '300.00',
+      shortageException: false,
+    });
+    expect(
+      disposalTaxEffect({ kind: 'shortage', bookValue: '100.00', taxValue: '300.00' }),
+    ).toEqual({ increase: '0.00', decrease: '0.00', shortageException: true });
+    expect(
+      disposalTaxEffect({ kind: 'shortage', bookValue: '300.00', taxValue: '100.00' }),
+    ).toMatchObject({ increase: '300.00', decrease: '100.00' });
   });
 });
