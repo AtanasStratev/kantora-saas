@@ -513,6 +513,13 @@ export async function assetPlans(
   });
 }
 
+/** All assets of the company, by inventory number (for the reports, ADR-0037). */
+export async function loadAssets(c: PoolClient): Promise<FixedAsset[]> {
+  return (await c.query<Row>(`${SELECT} ORDER BY length(f.inventory_no), f.inventory_no`)).rows.map(
+    toAsset,
+  );
+}
+
 /** One asset as the register shows it (for the other modules of the register). */
 export async function loadAsset(c: PoolClient, id: string): Promise<FixedAsset | null> {
   const r = await c.query<Row>(`${SELECT} WHERE f.id = $1`, [id]);

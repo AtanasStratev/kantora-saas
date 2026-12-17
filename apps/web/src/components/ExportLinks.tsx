@@ -14,7 +14,9 @@ export function ExportLinks({
     | 'register'
     | 'analytic'
     | 'statement'
-    | 'vat-ledger';
+    | 'vat-ledger'
+    | 'asset-register'
+    | 'asset-tax-year';
   params: Record<string, string | number>;
 }) {
   const href = (format: 'xlsx' | 'pdf') =>

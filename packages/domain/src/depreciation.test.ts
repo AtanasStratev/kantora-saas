@@ -4,6 +4,8 @@ import {
   disposalTaxEffect,
   fullyDepreciated,
   monthlyAccrual,
+  planInYear,
+  postedAccumulated,
   taxPlan,
 } from './depreciation';
 
@@ -616,6 +618,40 @@ describe('opening values of an asset taken over (step 8)', () => {
       [2026, 6, '300.00', '450.00'],
       [2027, 12, '600.00', '1050.00'],
       [2028, 3, '150.00', '1200.00'],
+    ]);
+  });
+});
+
+describe('register values (step 9)', () => {
+  it('posted accumulated: opening plus accruals; lev totals converted once', () => {
+    expect(
+      postedAccumulated({
+        currency: 'BGN',
+        opening: { accumulated: '6000.00', currency: 'BGN' },
+        postedBgn: '400.00',
+        postedEur: '0',
+      }),
+    ).toBe('6400.00');
+    // 6000 лв. + 0 → 3067,75 €; + 122,71 € accrued in 2026.
+    expect(
+      postedAccumulated({
+        currency: 'EUR',
+        opening: { accumulated: '6000.00', currency: 'BGN' },
+        postedBgn: '0',
+        postedEur: '122.71',
+      }),
+    ).toBe('3190.46');
+    const p = accountingPlan({
+      cost: '1200.00',
+      residualValue: '0',
+      usefulLifeMonths: 36,
+      putInUseDate: '2026-03-15',
+      currency: 'EUR',
+    });
+    expect([planInYear(p, 2026), planInYear(p, 2029), planInYear(p, 2030)]).toEqual([
+      '299.97',
+      '100.11',
+      '0.00',
     ]);
   });
 });

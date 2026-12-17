@@ -56,6 +56,12 @@ export default async function AssetRegisterPage({
           <Link href="/assets/depreciation" className="text-accent underline">
             Начисляване
           </Link>
+          <Link href="/assets/register-report" className="text-accent underline">
+            Към дата и равняване
+          </Link>
+          <Link href="/assets/tax-year" className="text-accent underline">
+            Данъчни амортизации
+          </Link>
           <Link href="/assets/settings" className="text-accent underline">
             Настройки
           </Link>

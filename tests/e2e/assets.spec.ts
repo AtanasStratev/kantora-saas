@@ -281,8 +281,32 @@ test.describe('fixed asset settings, keyboard first', () => {
     // On 01.01.2026: 766,94 and 383,47 €; (766,94 − 383,47) / 18 = 21,30 a month.
     await expect(acc.getByRole('row', { name: /^2026 12/ })).toContainText('255,60 EUR');
 
+    // Reports: the register at the month end against the ledger, and the year for the ГДД.
+    await page.goto('/assets');
+    await page.getByRole('link', { name: 'Към дата и равняване' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Регистър на ДМА към 31.12.2026' }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('table', { name: 'Активи' }).getByRole('row', { name: /Принтер/ }),
+    ).toContainText('766,94383,47383,47255,60');
+    await expect(page.getByRole('row', { name: /^204 / })).toBeVisible();
+    const download = page.waitForEvent('download');
+    await page.getByRole('link', { name: 'Excel', exact: true }).click();
+    expect((await download).suggestedFilename()).toBe('registar-dma-2026-12-31.xlsx');
+    await page.goto('/assets');
+    await page.getByRole('link', { name: 'Данъчни амортизации' }).click();
+    // The laptop written off on 15.10.2026: + book value 966,69, − tax value 900,00 (чл. 66).
+    const laptopRow = page
+      .getByRole('table', { name: 'Амортизации за годината' })
+      .getByRole('row', { name: /Лаптоп/ });
+    await expect(laptopRow).toContainText('966,69');
+    await expect(laptopRow).toContainText('900,00');
+
     await checkThemes(page, context, {
       'asset-import': '/assets/import',
+      'asset-register-report': '/assets/register-report',
+      'asset-tax-year': '/assets/tax-year',
       'asset-disposal': disposalUrl,
       assets: '/assets',
       'asset-depreciation': '/assets/depreciation',

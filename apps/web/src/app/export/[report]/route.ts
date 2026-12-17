@@ -6,6 +6,9 @@ import { contentDisposition, type ReportTable } from '@/lib/export/table';
 import { toXlsx } from '@/lib/export/xlsx';
 import { periodLabel } from '@/lib/period';
 import { vatLedger, vatLedgerTable } from '@/lib/vat-ledger';
+import { assetRegister, assetTaxYear } from '@kantora/db';
+import { appPool } from '@/lib/db';
+import { assetRegisterTable, assetTaxYearTable } from '@/lib/asset-reports';
 import {
   accountCard,
   accountCardTable,
@@ -102,6 +105,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ report: 
       month: period.month,
       label: periodLabel(period),
     });
+  } else if (report === 'asset-register') {
+    const r = await assetRegister(appPool, tenant, period.id);
+    if (!r) return fail(404, 'Периодът не е намерен.');
+    table = assetRegisterTable(r, ctx.company.name);
+  } else if (report === 'asset-tax-year') {
+    const r = await assetTaxYear(appPool, tenant, period.id);
+    if (!r) return fail(404, 'Периодът не е намерен.');
+    table = assetTaxYearTable(r, ctx.company.name);
   } else {
     return fail(404, 'Няма такава справка.');
   }

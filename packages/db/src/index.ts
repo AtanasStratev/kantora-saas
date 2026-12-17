@@ -20,3 +20,4 @@ export * from './fixed-assets';
 export * from './depreciation';
 export * from './disposals';
 export * from './asset-import';
+export * from './asset-reports';

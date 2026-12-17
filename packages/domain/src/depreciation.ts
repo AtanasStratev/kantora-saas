@@ -481,3 +481,29 @@ export function monthlyAccrual(input: {
   const months = inRange.filter((m) => at(m) > after).length;
   return { amount: s2(amount), months: Math.max(months, 1) };
 }
+
+/**
+ * What the books hold as accumulated depreciation of an asset at a date in `currency`
+ * (Phase 5 step 9, ADR-0037): the opening value taken over (ADR-0036) and the accruals
+ * posted up to then. Lev amounts are converted as totals (rounding.ts), as the accrual
+ * does (ADR-0033).
+ */
+export function postedAccumulated(input: {
+  currency: Money;
+  opening: { accumulated: string; currency: Money } | null;
+  postedBgn: string;
+  postedEur: string;
+}): string {
+  let bgn = new Decimal(input.postedBgn);
+  let eur = new Decimal(input.postedEur);
+  if (input.opening) {
+    if (input.opening.currency === 'BGN') bgn = bgn.plus(input.opening.accumulated);
+    else eur = eur.plus(input.opening.accumulated);
+  }
+  return s2(input.currency === 'BGN' ? bgn : convertBgnToEur(bgn).plus(eur));
+}
+
+/** The accounting depreciation of a plan in a year (the plan's months of that year). */
+export function planInYear(plan: AccountingPlan, year: number): string {
+  return s2(plan.months.filter((m) => m.year === year).reduce((s, m) => s.plus(m.amount), zero));
+}
