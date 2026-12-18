@@ -100,7 +100,8 @@ async function readState(c: PoolClient, periodId: string): Promise<CarryForwardS
     }>(
       `SELECT a.id AS account_id, a.code, a.name, a.is_currency, a.closes_at_year_end AS closes,
               l.counterparty_id, cp.name AS counterparty_name, l.document_number,
-              min(l.document_date)::text AS document_date, l.cost_object_id, l.doc_currency AS currency,
+              min(l.document_date)::text AS document_date, l.cost_object_id,
+              CASE WHEN a.is_currency THEN l.doc_currency END AS currency,
               sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::text AS balance,
               coalesce(sum(CASE l.side WHEN 'D' THEN l.doc_amount ELSE -l.doc_amount END), 0)::text AS cur
        FROM app.journal_line l
@@ -109,7 +110,8 @@ async function readState(c: PoolClient, periodId: string): Promise<CarryForwardS
        JOIN app.account a ON a.id = l.account_id
        LEFT JOIN app.counterparty cp ON cp.id = l.counterparty_id
        GROUP BY a.id, a.code, a.name, a.is_currency, a.closes_at_year_end, l.counterparty_id,
-                cp.name, l.document_number, l.cost_object_id, l.doc_currency`,
+                cp.name, l.document_number, l.cost_object_id,
+                CASE WHEN a.is_currency THEN l.doc_currency END`,
       [from.id],
     )
   ).rows.sort(

@@ -239,6 +239,11 @@ beforeAll(async () => {
     ['502', 'D', '920.10', { usd: '1000.00' }],
     ['501', 'C', '920.10'],
   ]);
+  // A sale in dollars on accounts that are not currency accounts: one position each.
+  await post('2026-04-01', [
+    ['411', 'D', '92.01', { cp: cps[0], usd: '100.00' }],
+    ['702', 'C', '92.01', { usd: '100.00' }],
+  ]);
   await post('2026-07-15', [
     ['602', 'D', '500.00'],
     ['401', 'C', '500.00', { cp: cps[1] }],
@@ -276,9 +281,9 @@ describe('carry-forward of balances into the new year', () => {
     const o = await openings(owner);
     expect(o).toEqual({
       '101||': ['-2000.00', null],
-      '123||': ['-1000.00', null],
+      '123||': ['-1092.01', null],
       [`401|${cps[1]}|`]: ['-500.00', null],
-      [`411|${cps[0]}|`]: ['1200.00', null],
+      [`411|${cps[0]}|`]: ['1292.01', null],
       [`411|${cps[1]}|`]: ['300.00', null],
       '501||': ['1079.90', null],
       '502||USD': ['920.10', '1000.00'],
@@ -303,7 +308,7 @@ describe('carry-forward of balances into the new year', () => {
     if (!r.ok) return;
     expect(r.reversed).not.toBeNull();
     await expectOpeningEqualsClosing();
-    expect((await openings(owner))[`411|${cps[0]}|`]).toEqual(['1100.00', null]);
+    expect((await openings(owner))[`411|${cps[0]}|`]).toEqual(['1192.01', null]);
     expect((await carryForwardState(app, owner, dec))?.run?.stale).toBe(false);
   });
 
