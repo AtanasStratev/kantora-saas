@@ -145,8 +145,9 @@ erDiagram
 
 | Таблица | Ключови полета |
 |---------|----------------|
-| `employee` | company_id, id, enc_egn, egn_hash (сляп индекс), name, enc_address, enc_iban |
-| `employment_contract` | employee_id, kind (`labor`/`civil`), start_date, end_date, position_code, enc_base_salary, working_hours, insurance_type |
+| `employee` | company_id, id, full_name, id_kind (`egn`/`lnch`), egn_enc, egn_index (сляп индекс), birth_date, address_enc, iban_enc, iban_last4, is_active (ADR-0044) |
+| `employment_contract` | employee_id, kind (`labor`/`civil`), number, signed_on, start_date, end_date, terminated_on, termination_basis; за граждански: subject, amount_enc (ADR-0044) |
+| `contract_term` | contract_id, valid_from, position_name, position_code (НКПД), salary_enc, hours_per_day, agreement_no: условията на трудовия договор по дата (ADR-0044) |
 | `leave` / `sick_leave` | employee_id, kind, from, to, days, document_no |
 | `payroll_run` | company_id, period_id, status, entry_id |
 | `payslip` | run_id, employee_id, enc_lines (jsonb: начисления, удръжки, осигуровки) |

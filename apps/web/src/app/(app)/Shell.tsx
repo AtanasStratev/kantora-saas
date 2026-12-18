@@ -23,6 +23,12 @@ const NAV = [
   { href: '/cash', label: 'Каса', key: 'goCash' as const },
   { href: '/assets', label: 'ДМА', key: 'goAssets' as const },
   { href: '/year-end', label: 'Годишно приключване', key: 'goYearEnd' as const },
+  {
+    href: '/payroll/employees',
+    label: 'Служители',
+    key: 'goEmployees' as const,
+    payrollOnly: true,
+  },
   { href: '/reports/trial-balance', label: 'Оборотна ведомост', key: 'goTrialBalance' as const },
   { href: '/reports/general-ledger', label: 'Главна книга', key: 'goGeneralLedger' as const },
   { href: '/reports/register', label: 'Хронологичен регистър', key: 'goRegister' as const },
@@ -58,7 +64,11 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
 
   const go = useCallback((href: string) => router.push(href), [router]);
   const role = ctx.office?.role;
-  const nav = NAV.filter((n) => !('ownerOnly' in n) || (isRole(role) && can(role, 'team.manage')));
+  const nav = NAV.filter(
+    (n) =>
+      (!('ownerOnly' in n) || (isRole(role) && can(role, 'team.manage'))) &&
+      (!('payrollOnly' in n) || (isRole(role) && can(role, 'payroll.view'))),
+  );
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -118,6 +128,7 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
           KeyM: '/assets',
           KeyY: '/year-end',
           KeyK: '/rates',
+          KeyZ: '/payroll/employees',
         }[e.code];
         if (target) {
           e.preventDefault();

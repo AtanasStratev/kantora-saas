@@ -1,0 +1,128 @@
+'use server';
+import {
+  addContractTerm,
+  createContract,
+  createEmployee,
+  terminateContract,
+  updateEmployee,
+} from '@kantora/db';
+import { z } from 'zod';
+import { companyScope } from '@/lib/company-scope';
+import { appPool } from '@/lib/db';
+import { fieldKeys } from '@/lib/field-keys';
+import { todaySofia } from '@/lib/fx/rates';
+
+/**
+ * Employees and contracts (docs/phase7-plan.md step 2, ADR-0044): owner and payroll only.
+ * Personal data are encrypted in @kantora/db before the database and never logged; the
+ * errors returned here carry no personal data.
+ */
+type Result = { error?: undefined; id?: string } | { error: string };
+
+const text = (max: number) => z.string().max(max);
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Въведете дата.');
+
+const EmployeeInput = z.object({
+  fullName: text(200),
+  idKind: z.enum(['egn', 'lnch']),
+  personId: text(20),
+  birthDate: text(10),
+  address: text(400),
+  iban: text(60),
+});
+
+export async function addEmployee(input: z.input<typeof EmployeeInput>): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = EmployeeInput.safeParse(input);
+  if (!p.success) return { error: 'Невалидни данни.' };
+  const r = await createEmployee(appPool, scope.tenant, fieldKeys(), p.data, todaySofia());
+  return r.ok ? { id: r.id } : { error: r.error };
+}
+
+const EmployeeUpdate = EmployeeInput.omit({ idKind: true, personId: true }).extend({
+  id: z.uuid(),
+  isActive: z.boolean(),
+});
+
+export async function saveEmployee(input: z.input<typeof EmployeeUpdate>): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = EmployeeUpdate.safeParse(input);
+  if (!p.success) return { error: 'Невалидни данни.' };
+  const { id, ...rest } = p.data;
+  const r = await updateEmployee(appPool, scope.tenant, fieldKeys(), id, rest, todaySofia());
+  return r.ok ? {} : { error: r.error };
+}
+
+const Term = z.object({
+  positionName: text(200),
+  positionCode: text(20),
+  salary: text(30),
+  hoursPerDay: text(5),
+});
+
+const ContractInput = z.object({
+  employeeId: z.uuid(),
+  kind: z.enum(['labor', 'civil']),
+  number: text(40),
+  signedOn: text(10),
+  startDate: text(10),
+  endDate: text(10),
+  term: Term,
+  subject: text(600),
+  amount: text(30),
+});
+
+export async function addContract(input: z.input<typeof ContractInput>): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = ContractInput.safeParse(input);
+  if (!p.success) return { error: 'Невалидни данни.' };
+  const d = p.data;
+  const base = {
+    number: d.number,
+    signedOn: d.signedOn,
+    startDate: d.startDate,
+    endDate: d.endDate === '' ? null : d.endDate,
+  };
+  const r = await createContract(
+    appPool,
+    scope.tenant,
+    fieldKeys(),
+    d.employeeId,
+    d.kind === 'labor'
+      ? { ...base, kind: 'labor', term: d.term }
+      : { ...base, kind: 'civil', subject: d.subject, amount: d.amount },
+  );
+  return r.ok ? { id: r.id } : { error: r.error };
+}
+
+const TermInput = Term.extend({ contractId: z.uuid(), validFrom: text(10), agreementNo: text(40) });
+
+export async function addTerm(input: z.input<typeof TermInput>): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = TermInput.safeParse(input);
+  if (!p.success) return { error: 'Невалидни данни.' };
+  const { contractId, ...term } = p.data;
+  const r = await addContractTerm(appPool, scope.tenant, fieldKeys(), contractId, term);
+  return r.ok ? {} : { error: r.error };
+}
+
+const Termination = z.object({ contractId: z.uuid(), date, basis: text(250) });
+
+export async function endContract(input: z.input<typeof Termination>): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = Termination.safeParse(input);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? 'Невалидни данни.' };
+  const r = await terminateContract(
+    appPool,
+    scope.tenant,
+    p.data.contractId,
+    p.data.date,
+    p.data.basis,
+  );
+  return r.ok ? {} : { error: r.error };
+}

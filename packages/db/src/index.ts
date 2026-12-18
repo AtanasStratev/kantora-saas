@@ -11,6 +11,7 @@ export * from './vat-reconciliation';
 export * from './vies-check';
 export * from './field-crypto';
 export * from './bank-accounts';
+export * from './employees';
 export * from './cash';
 export * from './bank-import';
 export * from './bank-matching';
