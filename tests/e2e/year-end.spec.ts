@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 import { checkThemes } from './a11y';
 import { OWNER_STATE } from './owner';
+import { xlsx } from './xlsx';
 
 test.use({ storageState: OWNER_STATE });
 
@@ -333,7 +334,7 @@ test.describe('year-end closing, keyboard first', () => {
       .getByLabel('Категория на предприятието (ЗСч, чл. 19)')
       .selectOption({ label: 'Микропредприятие' });
     await expect(page.getByLabel('Форма')).toHaveValue('micro');
-    await page.getByLabel('Суми').selectOption({ value: 'thousands' });
+    await page.getByLabel('Суми', { exact: true }).selectOption({ value: 'thousands' });
     await page.getByRole('button', { name: 'Покажи' }).press('Enter');
     await expect(page).toHaveURL(/unit=thousands/);
     await expect(balance.getByRole('row', { name: /^А. Собствен капитал 05000/ })).toContainText(
@@ -544,5 +545,69 @@ test.describe('year-end closing, keyboard first', () => {
     await page.goto('/reports/trial-balance');
     await expect(page.getByRole('row', { name: /^503 / })).toContainText('5 100,00');
     await expect(page.getByRole('row', { name: /^401 / })).toContainText('1 334,56');
+  });
+
+  test('the filed statements of 2025 as the comparative year: template, import in thousands of leva, remove; three themes', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(300_000);
+    const company = `Нова ${randomBytes(3).toString('hex')} ЕООД`;
+    await page.goto('/companies');
+    await page.getByLabel('Наименование').fill(company);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('cell', { name: company, exact: true })).toBeVisible();
+    await page.locator('body').press('Control+Shift+K');
+    await page.keyboard.type(company);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('header')).toContainText(company);
+    await period(page, 'дек 2026', 'декември 2026');
+
+    await page.goto('/year-end/statements');
+    const template = await page.request.get(
+      '/export/financial-statements?format=xlsx&template=prior&unit=units',
+    );
+    expect(template.status()).toBe(200);
+    expect(template.headers()['content-disposition']).toContain('gfo-2025-obrazec.xlsx');
+
+    const file = (rows: string[][]) => ({
+      name: 'gfo-2025.xlsx',
+      mimeType: 'application/octet-stream',
+      buffer: xlsx({ 'ГФО 2025': [['Статия', 'Код на реда', '2025 г.'], ...rows] }),
+    });
+    const upload = page.getByLabel('Попълненият образец (.xlsx)');
+    await upload.setInputFiles(file([['Парични средства', '03413', '4']]));
+    await upload.press('Control+Enter');
+    await expect(page.getByRole('alert').filter({ hasText: 'Файлът не е внесен.' })).toContainText(
+      'Във файла няма статии от отчета за приходите и разходите',
+    );
+    await upload.setInputFiles(
+      file([
+        ['Парични средства', '03413', '4'],
+        ['Записан капитал', '05120', '3'],
+        ['Приходи от услуги', '15130', '2'],
+        ['Външни услуги', '10220', '1'],
+        ['Сума на пасива', '08500', '5'],
+      ]),
+    );
+    await page.getByLabel('Сумите във файла са в').selectOption({ label: 'хиляди лева' });
+    await upload.press('Control+Enter');
+    const done = page.getByRole('status').filter({ hasText: 'Внесени са 4 статии за 2025 г.' });
+    await expect(done).toContainText('08500');
+    await expect(done).toContainText('във файла 5.00, по статиите 4.00');
+
+    // Converted article by article: 4 хил. лв. = 2 045,17 €.
+    const balance = page.getByRole('table', { name: 'Счетоводен баланс' });
+    await expect(balance.getByRole('row').filter({ hasText: '03413' })).toContainText('2 045,17');
+    await expect(balance.getByRole('row').filter({ hasText: '08500' })).toContainText('2 045,17');
+    await expect(page.getByText(/2025 г\. е от подадения ГФО/)).toBeVisible();
+
+    await checkThemes(page, context, { 'fs-prior': '/year-end/statements' });
+
+    await page.getByRole('button', { name: 'Махни внесените данни за 2025 г.' }).press('Enter');
+    await expect(page.getByText(/2025 г\. е от подадения ГФО/)).toHaveCount(0);
+    await expect(balance.getByRole('row').filter({ hasText: '03413' })).not.toContainText(
+      '2 045,17',
+    );
   });
 });

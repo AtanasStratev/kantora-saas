@@ -1,6 +1,8 @@
 'use server';
 import {
   copyFsMapping,
+  importPriorStatements,
+  removePriorStatements,
   setCompanyFramework,
   setCompanySizeCategory,
   setFsMapping,
@@ -8,6 +10,7 @@ import {
 import { z } from 'zod';
 import { companyScope } from '@/lib/company-scope';
 import { appPool } from '@/lib/db';
+import { MAX_UPLOAD_BYTES, readXlsx, XlsxError } from '@/lib/import/xlsx-read';
 
 /**
  * ГФО (ADR-0040): the account → line mapping and the company category. Both are settings
@@ -122,5 +125,55 @@ export async function setFramework(framework: string): Promise<Result> {
   const f = FsSetSchema.safeParse(framework);
   if (!f.success) return { error: 'Невалидна рамка.' };
   const r = await setCompanyFramework(appPool, scope.tenant, f.data);
+  return r.ok ? {} : { error: r.error };
+}
+
+export type PriorImportView =
+  | {
+      ok: true;
+      year: number;
+      items: number;
+      differences: { code: string; label: string; file: string; computed: string }[];
+    }
+  | { ok: false; error: string; issues?: string[] };
+
+/** Imports the filed statements of the previous year from an .xlsx file (ADR-0043). */
+export async function importPrior(form: FormData): Promise<PriorImportView> {
+  const scope = await companyScope('company.edit');
+  if ('error' in scope) return { ok: false, error: scope.error };
+  if (!scope.period) return { ok: false, error: 'Изберете период (Alt+P).' };
+  const file = form.get('file');
+  if (!(file instanceof File) || file.size === 0) {
+    return { ok: false, error: 'Изберете файл .xlsx.' };
+  }
+  if (file.size > MAX_UPLOAD_BYTES) return { ok: false, error: 'Файлът е над 10 MB.' };
+  if (!/\.xlsx$/i.test(file.name)) return { ok: false, error: 'Файлът трябва да е Excel (.xlsx).' };
+  const opts = z
+    .object({ unit: z.enum(['units', 'thousands']), set: FsSetSchema })
+    .safeParse({ unit: form.get('unit'), set: form.get('set') });
+  if (!opts.success) return { ok: false, error: 'Изберете в какви суми е отчетът.' };
+  let sheets;
+  try {
+    sheets = readXlsx(new Uint8Array(await file.arrayBuffer())).sheets;
+  } catch (err) {
+    if (err instanceof XlsxError) return { ok: false, error: err.message };
+    throw err;
+  }
+  return importPriorStatements(appPool, scope.tenant, scope.period.id, {
+    set: opts.data.set,
+    sheets,
+    unit: opts.data.unit,
+    fileName: file.name,
+  });
+}
+
+/** Removes the imported filed statements: the comparative column comes from the ledger again. */
+export async function removePrior(set: string): Promise<Result> {
+  const scope = await companyScope('company.edit');
+  if ('error' in scope) return { error: scope.error };
+  if (!scope.period) return { error: 'Изберете период (Alt+P).' };
+  const s = FsSetSchema.safeParse(set);
+  if (!s.success) return { error: 'Невалидни данни.' };
+  const r = await removePriorStatements(appPool, scope.tenant, scope.period.id, s.data);
   return r.ok ? {} : { error: r.error };
 }

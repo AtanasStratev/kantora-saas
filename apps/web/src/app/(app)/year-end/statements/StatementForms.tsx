@@ -1,8 +1,11 @@
 'use client';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button, ErrorText, Kbd, inputClass } from '@/components/ui';
 import {
+  importPrior,
+  removePrior,
+  type PriorImportView,
   copyMappingFrom,
   mapAccount,
   mapByPrefix,
@@ -357,6 +360,130 @@ export function AccountLines({
           onChange={(v) => void save(line, v)}
         />
       ) : null}
+      <ErrorText>{error}</ErrorText>
+    </div>
+  );
+}
+
+/** The filed statements of the previous year (ADR-0043): file + unit, Ctrl+Enter imports. */
+export function PriorImportForm({ set, year }: { set: 'nas' | 'ifrs'; year: number }) {
+  const router = useRouter();
+  const input = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [unit, setUnit] = useState('thousands');
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState<PriorImportView | null>(null);
+  async function send() {
+    if (!file) {
+      setRes({ ok: false, error: 'Изберете файл .xlsx.' });
+      input.current?.focus();
+      return;
+    }
+    setBusy(true);
+    const f = new FormData();
+    f.set('file', file);
+    f.set('unit', unit);
+    f.set('set', set);
+    const r = await importPrior(f);
+    setBusy(false);
+    setRes(r);
+    if (r.ok) router.refresh();
+  }
+  return (
+    <div
+      onKeyDown={(e) => {
+        if (e.ctrlKey && e.key === 'Enter') {
+          e.preventDefault();
+          void send();
+        }
+      }}
+    >
+      <div className="flex flex-wrap items-end gap-4">
+        <label className="flex flex-col gap-1 text-xs text-fg-muted">
+          Попълненият образец (.xlsx)
+          <input
+            ref={input}
+            type="file"
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            className={`${inputClass} w-80`}
+            onChange={(e) => {
+              setFile(e.target.files?.[0] ?? null);
+              setRes(null);
+            }}
+          />
+        </label>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="prior-unit" className="text-xs text-fg-muted">
+            Сумите във файла са в
+          </label>
+          <select
+            id="prior-unit"
+            className={inputClass}
+            value={unit}
+            onChange={(e) => setUnit(e.target.value)}
+          >
+            <option value="thousands">хиляди {year <= 2025 ? 'лева' : 'евро'}</option>
+            <option value="units">{year <= 2025 ? 'лева' : 'евро'}</option>
+          </select>
+        </div>
+        <Button inline disabled={busy} onClick={() => void send()}>
+          {busy ? 'Внасяне…' : 'Внеси'} <Kbd>Ctrl</Kbd>+<Kbd>Enter</Kbd>
+        </Button>
+      </div>
+      {res && !res.ok ? (
+        <div role="alert" className="mt-2 text-sm text-negative">
+          <p>{res.error}</p>
+          {res.issues?.length ? (
+            <ul className="list-disc pl-5">
+              {res.issues.map((i) => (
+                <li key={i}>{i}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+      {res?.ok ? (
+        <div role="status" className="mt-2 text-sm">
+          <p>
+            Внесени са {res.items} статии за {res.year} г.
+          </p>
+          {res.differences.length ? (
+            <>
+              <p className="mt-1 text-negative">
+                Сборове във файла, различни от сбора на статиите (отчетът ползва сбора на статиите):
+              </p>
+              <ul className="list-disc pl-5 text-negative">
+                {res.differences.map((d) => (
+                  <li key={d.code}>
+                    {d.code} {d.label}: във файла {d.file}, по статиите {d.computed}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function RemovePrior({ set, year }: { set: 'nas' | 'ifrs'; year: number }) {
+  const router = useRouter();
+  const [error, setError] = useState('');
+  return (
+    <div className="mt-2">
+      <Button
+        inline
+        variant="secondary"
+        onClick={() =>
+          void removePrior(set).then((r) => {
+            setError(r.error ?? '');
+            router.refresh();
+          })
+        }
+      >
+        Махни внесените данни за {year} г.
+      </Button>
       <ErrorText>{error}</ErrorText>
     </div>
   );

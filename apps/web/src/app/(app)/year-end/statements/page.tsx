@@ -1,4 +1,4 @@
-import { can, formatAmount, isRole, type FsRow } from '@kantora/domain';
+import { can, formatAmount, formatDate, isRole, type FsRow } from '@kantora/domain';
 import { financialStatements, type FsStatement } from '@kantora/db';
 import Link from 'next/link';
 import { ExportLinks } from '@/components/ExportLinks';
@@ -12,7 +12,7 @@ import {
   nsiCode,
   unitLabel,
 } from '@/lib/financial-statements';
-import { CategorySelect, FrameworkSelect } from './StatementForms';
+import { CategorySelect, FrameworkSelect, PriorImportForm, RemovePrior } from './StatementForms';
 
 /**
  * Годишен финансов отчет по НСС и данни за ГОД на НСИ (ЗСч, чл. 23, 29; СС 1; ADR-0040).
@@ -211,6 +211,21 @@ export default async function StatementsPage({
             {c.drafts > 0 ? (
               <p>Черновите ({c.drafts}) не са в отчета: само осчетоводените статии.</p>
             ) : null}
+            {st.previous?.filed ? (
+              <p>
+                {st.previous.year} г. е от подадения ГФО (файл „{st.previous.filed.fileName}“,
+                внесен на {formatDate(st.previous.filed.createdAt)}, в{' '}
+                {unitLabel(st.previous.filed.unit, st.previous.year <= 2025 ? 'BGN' : 'EUR')}), не
+                от статиите в системата.
+                {st.previous.filed.ledgerToo ? (
+                  <span className="text-negative">
+                    {' '}
+                    В системата има и осчетоводени статии за {st.previous.year} г.: ако те са пълни,
+                    махнете внесените данни.
+                  </span>
+                ) : null}
+              </p>
+            ) : null}
             {st.previous?.converted ? (
               <p className="text-fg-muted">
                 {st.previous.year} г. е превалутирана от лева в евро ред по ред, по курса 1,95583 и
@@ -239,6 +254,35 @@ export default async function StatementsPage({
               params={{ statement: s, form: st.form, unit, ...(setQuery ? { set: st.set } : {}) }}
             />
           ))}
+          <section
+            className="mb-6 rounded border border-line p-4 text-sm"
+            aria-labelledby="fs-prior"
+          >
+            <h2 id="fs-prior" className="mb-1 font-semibold">
+              Сравнителни данни: подаденият ГФО за {y - 1} г.
+            </h2>
+            <p className="mb-3 max-w-3xl text-fg-muted">
+              За фирма, нова в системата: сумите от подадения отчет за {y - 1} г. стават колоната „
+              {y - 1} г.“.{' '}
+              {y - 1 <= 2025 && st.currency === 'EUR'
+                ? 'Внасят се в лева и се превалутират ред по ред (ЗВЕРБ, чл. 12–13). '
+                : ''}
+              Свалете образеца, попълнете сумите на статиите и го качете.
+            </p>
+            <p className="mb-3">
+              <a
+                href={`/export/financial-statements?format=xlsx&template=prior&unit=units${setQuery ? `&set=${st.set}` : ''}`}
+                className="text-accent underline"
+              >
+                Образец за {y - 1} г. (Excel)
+              </a>
+            </p>
+            {canEdit ? <PriorImportForm set={st.set} year={y - 1} /> : null}
+            {canEdit && st.previous?.source === 'filed' ? (
+              <RemovePrior set={st.set} year={y - 1} />
+            ) : null}
+          </section>
+
           <p className="text-sm text-fg-muted">
             Източник на формите: {st.templates.balance.source}; {st.templates.income.source}.
           </p>

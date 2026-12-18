@@ -70,3 +70,37 @@ export function fsTable(st: FsState, statement: FsStatement, company: string): R
         : 'Всички сметки със салдо са на ред; активът е равен на пасива.',
   };
 }
+
+/**
+ * The import template for the filed statements of the previous year (ADR-0043): both
+ * statements of the full form on one sheet, with the line codes. The accountant types the
+ * article amounts as filed; totals may be left empty (they are only compared).
+ */
+export function fsPriorTemplate(st: FsState, company: string): ReportTable {
+  const year = st.year.year - 1;
+  const rows = [...st.balance, ...st.income];
+  return {
+    fileName: `${st.set === 'ifrs' ? 'msfo-' : ''}gfo-${year}-obrazec`,
+    sheetName: `ГФО ${year}`,
+    title: `Подаден ГФО за ${year} г. — ${company}`,
+    subtitle: [
+      `Попълнете колоната „${year} г.“ със сумите на статиите от подадения отчет, в лева или в хиляди лева, както са подадени.`,
+      'Редовете „сбор“ може да останат празни: те само се сравняват със сбора на статиите.',
+    ].join(' '),
+    columns: [
+      { header: 'Статия', kind: 'text', width: 60 },
+      { header: 'Код на реда', kind: 'text', width: 12 },
+      { header: `${year} г.`, kind: 'amount', width: 16 },
+    ],
+    rows: rows
+      .filter((r) => r.kind !== 'heading')
+      .map((r) => [
+        `${'  '.repeat(r.level)}${r.label}${r.kind === 'item' ? '' : ' (сбор)'}`,
+        r.code,
+        '',
+      ]),
+    strong: rows
+      .filter((r) => r.kind !== 'heading')
+      .flatMap((r, i) => (r.kind !== 'item' ? [i] : [])),
+  };
+}

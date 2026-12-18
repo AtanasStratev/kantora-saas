@@ -7,6 +7,8 @@ import {
   formulaValue,
   placePositions,
   prepareColumn,
+  priorTotalDifferences,
+  readPriorStatements,
   unequalPairs,
   type FsLine,
 } from './financial-statements';
@@ -143,5 +145,85 @@ describe('prepareColumn and formRows', () => {
     expect(defaultForm('small')).toBe('small');
     expect(defaultForm('medium')).toBe('full');
     expect(defaultForm(null)).toBe('full');
+  });
+});
+
+describe('the filed statements of the previous year', () => {
+  const bal: FsLine[] = [
+    line('01000', 'D', { into: ['04500'] }),
+    line('02000', 'D', { into: ['04500'] }),
+    line('04500', 'D', { kind: 'total' }),
+    line('05000', 'C', { into: ['08500'] }),
+    line('05500', 'C', {
+      kind: 'calc',
+      calc: { plus: ['10000'], minus: ['15000'] },
+      into: ['08500'],
+    }),
+    line('08500', 'C', { kind: 'total' }),
+  ];
+  const inc: FsLine[] = [
+    line('10000', 'C', { into: ['14500'] }),
+    line('14500', 'C', { kind: 'total' }),
+    line('15000', 'D', { into: ['19500'] }),
+    line('19500', 'D', { kind: 'total' }),
+  ];
+  const t = (value: string) => ({ type: 'text' as const, value });
+  const n = (value: string) => ({ type: 'number' as const, value });
+
+  it('reads code and the first amount after it; totals are only compared', () => {
+    const r = readPriorStatements(
+      [
+        {
+          name: 'ГФО',
+          rows: [
+            [t('Статия'), t('Код на реда'), t('Сума')],
+            [t('Нетекущи активи'), n('1000'), n('100')],
+            [t('Текущи активи'), t('02000'), t('1 234,50'), n('999')],
+            [t('Общо актив'), t('04500'), n('1334.5')],
+            [t('Капитал'), t('05000'), n('1000')],
+            [t('Печалба'), t('05500'), t('(5)')],
+            [t('Приходи'), t('10000'), n('30')],
+            [t('Разходи'), t('15000'), n('35')],
+            [t('Празен'), t('08500'), undefined],
+            [t('Друго'), t('99999'), n('7')],
+          ],
+        },
+      ],
+      [...bal, ...inc],
+    );
+    expect(r.issues).toEqual([]);
+    expect(Object.fromEntries([...r.items].map(([k, v]) => [k, v.toFixed(2)]))).toEqual({
+      '01000': '100.00',
+      '02000': '1234.50',
+      '05000': '1000.00',
+      '10000': '30.00',
+      '15000': '35.00',
+    });
+    expect(r.totals.get('05500')?.toFixed(2)).toBe('-5.00');
+    expect(priorTotalDifferences(bal, inc, r)).toEqual([]);
+    r.totals.set('08500', new Decimal('1000'));
+    expect(priorTotalDifferences(bal, inc, r)).toEqual([
+      { code: '08500', label: '08500', file: '1000.00', computed: '995.00' },
+    ]);
+  });
+
+  it('reports bad amounts and a code given twice with different amounts', () => {
+    const r = readPriorStatements(
+      [
+        {
+          name: 'Лист1',
+          rows: [
+            [t('01000'), t('сто')],
+            [t('02000'), n('1')],
+            [t('02000'), n('2')],
+          ],
+        },
+      ],
+      bal,
+    );
+    expect(r.issues).toEqual([
+      'Лист „Лист1“, ред 1: неразпозната сума на ред 01000.',
+      'Ред 02000 е два пъти с различни суми.',
+    ]);
   });
 });

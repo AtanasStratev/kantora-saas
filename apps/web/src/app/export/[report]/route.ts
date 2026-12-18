@@ -10,7 +10,7 @@ import { assetRegister, assetTaxYear, corporateTaxState, financialStatements } f
 import { appPool } from '@/lib/db';
 import { assetRegisterTable, assetTaxYearTable } from '@/lib/asset-reports';
 import { corporateTaxTable } from '@/lib/corporate-tax';
-import { fsTable } from '@/lib/financial-statements';
+import { fsPriorTemplate, fsTable } from '@/lib/financial-statements';
 import {
   accountCard,
   accountCardTable,
@@ -44,6 +44,7 @@ const Query = z.object({
   form: z.enum(['full', 'small', 'micro']).optional(),
   unit: z.enum(['units', 'thousands']).optional(),
   set: z.enum(['nas', 'ifrs']).optional(),
+  template: z.literal('prior').optional(),
 });
 
 const MIME = {
@@ -125,12 +126,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ report: 
     table = corporateTaxTable(r, ctx.company.name);
   } else if (report === 'financial-statements') {
     const r = await financialStatements(appPool, tenant, period.id, {
-      form: q.data.form,
+      form: q.data.template ? 'full' : q.data.form,
       unit: q.data.unit,
       set: q.data.set,
     });
     if (!r?.templates) return fail(404, 'Няма форма на ГФО за тази година.');
-    table = fsTable(r, q.data.statement ?? 'balance', ctx.company.name);
+    table = q.data.template
+      ? fsPriorTemplate(r, ctx.company.name)
+      : fsTable(r, q.data.statement ?? 'balance', ctx.company.name);
   } else {
     return fail(404, 'Няма такава справка.');
   }

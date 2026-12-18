@@ -13,6 +13,8 @@ import {
   copyFsMapping,
   financialStatements,
   fsMappingState,
+  importPriorStatements,
+  removePriorStatements,
   setCompanyFramework,
   setCompanySizeCategory,
   setFsMapping,
@@ -242,7 +244,7 @@ describe('financial statements (ADR-0040)', () => {
     const st = await financialStatements(app, owner, dec);
     expect(st?.templates?.balance.code).toBe('nsi-2025-balance');
     expect(st?.form).toBe('full');
-    expect(st?.previous).toEqual({ year: 2025, converted: true });
+    expect(st?.previous).toEqual({ year: 2025, converted: true, source: 'ledger', filed: null });
     expect(new Set(st?.checks.unmapped.map((u) => u.code))).toEqual(
       new Set(['101', '401', '411', '453', '501', '602', '691', '702']),
     );
@@ -555,5 +557,122 @@ describe('financial statements (ADR-0040)', () => {
     expect(
       (await financialStatements(app, ifrs, dec27, { set: 'nas' }))?.templates?.balance.code,
     ).toBe('nsi-2025-balance');
+  });
+
+  it('the filed statements of 2025 as the comparative year of a company new in the system', async () => {
+    const fresh = await company(owner.userId, owner.officeId, 'Нова ЕООД');
+    const dec26 = await period(fresh, 2026, 12);
+    const t = (value: string) => ({ type: 'text' as const, value });
+    const n = (value: string) => ({ type: 'number' as const, value });
+    const sheet = (rows: [string, string][]) => [
+      {
+        name: 'ГФО 2025',
+        rows: [
+          [t('Статия'), t('Код на реда'), t('2025 г.')],
+          ...rows.map(([code, amount]) => [t('ред'), t(code), n(amount)]),
+        ],
+      },
+    ];
+    // Only the balance: refused, nothing stored.
+    const half = await importPriorStatements(app, fresh, dec26, {
+      sheets: sheet([['03413', '4']]),
+      unit: 'thousands',
+      fileName: 'gfo-2025.xlsx',
+    });
+    expect(half).toEqual({
+      ok: false,
+      error: 'Файлът не е внесен.',
+      issues: ['Във файла няма статии от отчета за приходите и разходите (код на реда и сума).'],
+    });
+    // In thousands of leva, as filed; one total of the file differs from its articles.
+    const r = await importPriorStatements(app, fresh, dec26, {
+      sheets: sheet([
+        ['03413', '4'],
+        ['05120', '3'],
+        ['15130', '2'],
+        ['10220', '1'],
+        ['04500', '4'],
+        ['08500', '5'],
+      ]),
+      unit: 'thousands',
+      fileName: 'gfo-2025.xlsx',
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.year).toBe(2025);
+    expect(r.items).toBe(4);
+    expect(r.differences.map((d) => [d.code, d.file, d.computed])).toEqual([
+      ['08500', '5.00', '4.00'],
+    ]);
+
+    // Converted to euro article by article (ЗВЕРБ, чл. 12–13); totals from the articles.
+    const st = await financialStatements(app, fresh, dec26);
+    expect(st?.previous).toEqual({
+      year: 2025,
+      converted: true,
+      source: 'filed',
+      filed: {
+        fileName: 'gfo-2025.xlsx',
+        unit: 'thousands',
+        createdAt: expect.any(String),
+        ledgerToo: false,
+      },
+    });
+    expect(prev(st, 'balance', '03413')).toBe('2045.17');
+    expect(prev(st, 'balance', '05120')).toBe('1533.88');
+    expect(prev(st, 'income', '15130')).toBe('1022.58');
+    expect(prev(st, 'income', '10220')).toBe('511.29');
+    expect(prev(st, 'balance', '05600')).toBe('511.29');
+    expect(prev(st, 'balance', '04500')).toBe('2045.17');
+    expect(prev(st, 'balance', '08500')).toBe('2045.17');
+    expect(st?.checks.unequal).toEqual([]);
+    const k = await financialStatements(app, fresh, dec26, { unit: 'thousands' });
+    expect(prev(k, 'balance', '04500')).toBe('2');
+
+    // Another import replaces it; removing it gives the ledger back (empty 2025).
+    expect(
+      (
+        await importPriorStatements(app, fresh, dec26, {
+          sheets: sheet([
+            ['03413', '5000'],
+            ['05120', '5000'],
+            ['15130', '0'],
+            ['10220', '0'],
+          ]),
+          unit: 'units',
+          fileName: 'gfo-2025-v2.xlsx',
+        })
+      ).ok,
+    ).toBe(true);
+    expect(prev(await financialStatements(app, fresh, dec26), 'balance', '03413')).toBe('2556.46');
+    expect(await removePriorStatements(app, fresh, dec26)).toEqual({ ok: true, removed: 1 });
+    const back = await financialStatements(app, fresh, dec26);
+    expect(back?.previous?.source).toBe('ledger');
+    expect(prev(back, 'balance', '03413')).toBe('0.00');
+
+    // Rights and isolation.
+    const readOnly = await member('read_only');
+    expect(
+      await importPriorStatements(app, readOnly, dec, {
+        sheets: sheet([
+          ['03413', '1'],
+          ['15130', '1'],
+        ]),
+        unit: 'units',
+        fileName: 'x.xlsx',
+      }),
+    ).toEqual({ ok: false, error: 'Нямате право да внасяте данни за отчетите.' });
+    await importPriorStatements(app, fresh, dec26, {
+      sheets: sheet([
+        ['03413', '1'],
+        ['15130', '1'],
+      ]),
+      unit: 'units',
+      fileName: 'x.xlsx',
+    });
+    const seen = async (ctx: Ctx) =>
+      withTenant(app, ctx, async (c) => (await c.query('SELECT 1 FROM app.fs_prior')).rowCount);
+    expect(await seen(fresh)).toBe(1);
+    expect(await seen(owner)).toBe(0);
   });
 });

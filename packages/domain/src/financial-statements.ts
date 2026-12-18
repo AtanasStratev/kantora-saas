@@ -1,4 +1,6 @@
 import Decimal from 'decimal.js';
+import type { ImportSheet } from './import';
+import { parseAmount } from './input-format';
 import { convertBgnToEur, roundToThousands } from './rounding';
 
 /**
@@ -187,4 +189,113 @@ export function unequalPairs(
  */
 export function defaultForm(category: string | null): FsForm {
   return category === 'micro' ? 'micro' : category === 'small' ? 'small' : 'full';
+}
+
+/**
+ * The filed statements of the previous year (ADR-0043), read from a workbook: on each row
+ * the first cell that is a line code of the form, then the first amount after it. Article
+ * lines are the data; totals given in the file are only compared with the sum of the
+ * articles. "(123)" is a negative amount. A code that Excel turned into a number (1000 for
+ * "01000") is matched with its leading zeros.
+ */
+export type PriorRead = {
+  /** Amounts on the article lines, as in the file (units or thousands). */
+  items: Map<string, Decimal>;
+  /** Totals and calculated lines given in the file. */
+  totals: Map<string, Decimal>;
+  issues: string[];
+};
+
+function cellCode(cell: { type: string; value: string } | undefined, codes: Set<string>) {
+  if (!cell) return null;
+  const v = cell.value.trim();
+  if (codes.has(v)) return v;
+  if (cell.type === 'number' && /^\d{1,5}$/.test(v)) {
+    const padded = v.padStart(5, '0');
+    if (codes.has(padded)) return padded;
+  }
+  return null;
+}
+
+function cellAmount(cell: { type: string; value: string } | undefined): Decimal | 'bad' | null {
+  if (!cell || cell.type === 'bool' || cell.type === 'error') return null;
+  let v = cell.value.trim();
+  if (v === '' || v === '-' || v === '—') return null;
+  let negative = false;
+  const paren = /^\((.*)\)$/.exec(v);
+  if (paren) {
+    negative = true;
+    v = paren[1] ?? '';
+  }
+  if (cell.type === 'number') {
+    if (!/^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(v)) return 'bad';
+    const d = new Decimal(v).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    return negative ? d.negated() : d;
+  }
+  const r = parseAmount(v);
+  if (!r.ok) return 'bad';
+  const d = new Decimal(r.value);
+  return negative ? d.negated() : d;
+}
+
+export function readPriorStatements(sheets: ImportSheet[], lines: FsLine[]): PriorRead {
+  const byCode = new Map(lines.filter((l) => l.kind !== 'heading').map((l) => [l.code, l]));
+  const codes = new Set(byCode.keys());
+  const items = new Map<string, Decimal>();
+  const totals = new Map<string, Decimal>();
+  const issues: string[] = [];
+  for (const sheet of sheets) {
+    sheet.rows.forEach((row, r) => {
+      const at = row.findIndex((c) => cellCode(c, codes) !== null);
+      if (at < 0) return;
+      const code = cellCode(row[at], codes);
+      const line = code ? byCode.get(code) : undefined;
+      if (!code || !line) return;
+      let amount: Decimal | null = null;
+      for (const c of row.slice(at + 1)) {
+        const a = cellAmount(c);
+        if (a === null) continue;
+        if (a === 'bad') {
+          issues.push(`Лист „${sheet.name}“, ред ${r + 1}: неразпозната сума на ред ${code}.`);
+          return;
+        }
+        amount = a;
+        break;
+      }
+      if (amount === null) return;
+      const target = line.kind === 'item' ? items : totals;
+      const before = target.get(code);
+      if (before && !before.equals(amount)) {
+        issues.push(`Ред ${code} е два пъти с различни суми.`);
+        return;
+      }
+      target.set(code, amount);
+    });
+  }
+  return { items, totals, issues };
+}
+
+/** Totals of the file that differ from the sum of its articles. */
+export function priorTotalDifferences(
+  balanceLines: FsLine[],
+  incomeLines: FsLine[],
+  read: PriorRead,
+): { code: string; label: string; file: string; computed: string }[] {
+  const income = evaluateLines(incomeLines, read.items);
+  const balance = evaluateLines(balanceLines, read.items, income);
+  const out: { code: string; label: string; file: string; computed: string }[] = [];
+  for (const l of [...balanceLines, ...incomeLines]) {
+    const given = read.totals.get(l.code);
+    if (!given) continue;
+    const computed = balance.get(l.code) ?? income.get(l.code) ?? new Decimal(0);
+    if (!computed.equals(given)) {
+      out.push({
+        code: l.code,
+        label: l.label,
+        file: given.toFixed(2),
+        computed: computed.toFixed(2),
+      });
+    }
+  }
+  return out;
 }

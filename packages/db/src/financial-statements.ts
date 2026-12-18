@@ -12,7 +12,10 @@ import {
   formulaValue,
   placePositions,
   prepareColumn,
+  priorTotalDifferences,
+  readPriorStatements,
   unequalPairs,
+  type ImportSheet,
   type FsCalc,
   type FsForm,
   type FsLine,
@@ -188,7 +191,14 @@ export type FsState = {
   /** Presentation currency: the ledger currency of the year (ЗСч чл. 23). */
   currency: 'BGN' | 'EUR';
   templates: { balance: FsTemplate; income: FsTemplate } | null;
-  previous: { year: number; converted: boolean } | null;
+  previous: {
+    year: number;
+    converted: boolean;
+    /** 'filed': the imported filed statements (fs_prior), not the ledger of that year. */
+    source: 'ledger' | 'filed';
+    /** For 'filed': how it was imported. */
+    filed: { fileName: string; unit: FsUnit; createdAt: string; ledgerToo: boolean } | null;
+  } | null;
   balance: FsRow[];
   income: FsRow[];
   checks: {
@@ -345,10 +355,64 @@ async function readState(
       [fy.year - 1],
     )
   ).rows[0];
+  const filed = (
+    await c.query<{
+      currency: 'BGN' | 'EUR';
+      unit: FsUnit;
+      amounts: Record<string, string>;
+      file_name: string;
+      created_at: string;
+    }>(
+      `SELECT currency, unit, amounts, file_name, to_char(created_at, 'YYYY-MM-DD') AS created_at
+       FROM app.fs_prior WHERE year = $1 AND balance_template = $2 AND income_template = $3`,
+      [fy.year - 1, tpl.balance.code, tpl.income.code],
+    )
+  ).rows[0];
   let prev: Column | null = null;
   let prevVals: ReturnType<typeof evaluate> | null = null;
-  let converted = false;
-  if (prevFy) {
+  let converted: boolean;
+  let previous: FsState['previous'] = null;
+  if (filed) {
+    // The filed statements are the comparative information, whatever the ledger holds.
+    const scale = filed.unit === 'thousands' ? 1000 : 1;
+    const own = new Map(
+      Object.entries(filed.amounts).map(([k, v]) => [k, new Decimal(v).times(scale)]),
+    );
+    const byStatement = (ls: FsLine[]) =>
+      new Map([...own].filter(([k]) => ls.some((l) => l.code === k)));
+    converted = filed.currency === 'BGN' && fy.currency === 'EUR';
+    prevVals = evaluate(
+      bl,
+      il,
+      {
+        balanceOwn: byStatement(bl),
+        incomeOwn: byStatement(il),
+        unmapped: [],
+        ledgerResult: new Decimal(0),
+      },
+      { toEur: converted, unit: opts.unit },
+    );
+    const ledgerToo = prevFy
+      ? ((
+          await c.query(
+            `SELECT 1 FROM app.journal_entry e JOIN app.period p ON p.id = e.period_id
+             WHERE p.fiscal_year_id = $1 AND e.status = 'posted' LIMIT 1`,
+            [prevFy.id],
+          )
+        ).rowCount ?? 0) > 0
+      : false;
+    previous = {
+      year: fy.year - 1,
+      converted,
+      source: 'filed',
+      filed: {
+        fileName: filed.file_name,
+        unit: filed.unit,
+        createdAt: filed.created_at,
+        ledgerToo,
+      },
+    };
+  } else if (prevFy) {
     const py: Year = {
       id: prevFy.id,
       year: prevFy.year,
@@ -358,6 +422,7 @@ async function readState(
     prev = await column(c, py, bl, il, bm, im);
     converted = py.currency === 'BGN' && fy.currency === 'EUR';
     prevVals = evaluate(bl, il, prev, { toEur: converted, unit: opts.unit });
+    previous = { year: prevFy.year, converted, source: 'ledger', filed: null };
   }
 
   const names = new Map(
@@ -397,7 +462,7 @@ async function readState(
   return {
     ...base,
     templates: tpl,
-    previous: prevFy ? { year: prevFy.year, converted } : null,
+    previous,
     balance: formRows(bl, form, curVals.balance, prevVals?.balance ?? null, opts.unit),
     income: formRows(il, form, curVals.income, prevVals?.income ?? null, opts.unit),
     checks: {
@@ -713,5 +778,115 @@ export async function setCompanyFramework(
     });
   } catch (err) {
     return failure(err, 'Нямате право да променяте данните на фирмата.');
+  }
+}
+
+export type PriorImportResult =
+  | {
+      ok: true;
+      year: number;
+      items: number;
+      /** Totals in the file that differ from the sum of its articles (as in the file). */
+      differences: { code: string; label: string; file: string; computed: string }[];
+    }
+  | { ok: false; error: string; issues?: string[] };
+
+/**
+ * Imports the filed statements of the year before the year of `periodId` (ADR-0043): the
+ * article amounts of both statements, as in the file. Replaces an earlier import.
+ */
+export async function importPriorStatements(
+  pool: Pool,
+  tenant: ReportTenant,
+  periodId: string,
+  input: { set?: FsSet; sheets: ImportSheet[]; unit: FsUnit; fileName: string },
+): Promise<PriorImportResult> {
+  try {
+    return await withTenant(pool, tenant, async (c) => {
+      const fy = await yearOf(c, periodId);
+      if (!fy) throw new Refused('Периодът не е намерен.');
+      const framework = (
+        await c.query<{ f: string }>(
+          'SELECT reporting_framework::text AS f FROM app.company WHERE id = $1',
+          [tenant.companyId],
+        )
+      ).rows[0]?.f;
+      const tpl = await templates(c, chooseSet(framework ?? 'nas', input.set), fy.year);
+      if (!tpl) throw new Refused('Няма форма на ГФО за тази година и рамка.');
+      const bl = await lines(c, tpl.balance.code);
+      const il = await lines(c, tpl.income.code);
+      const read = readPriorStatements(input.sheets, [...bl, ...il]);
+      const has = (ls: FsLine[]) => ls.some((l) => read.items.has(l.code));
+      if (!has(bl)) read.issues.push('Във файла няма статии от баланса (код на реда и сума).');
+      if (!has(il)) {
+        read.issues.push(
+          'Във файла няма статии от отчета за приходите и разходите (код на реда и сума).',
+        );
+      }
+      if (read.issues.length) {
+        return { ok: false as const, error: 'Файлът не е внесен.', issues: read.issues };
+      }
+      const year = fy.year - 1;
+      await c.query('DELETE FROM app.fs_prior WHERE year = $1 AND balance_template = $2', [
+        year,
+        tpl.balance.code,
+      ]);
+      await c.query(
+        `INSERT INTO app.fs_prior (office_id, company_id, year, balance_template, income_template,
+                                   currency, unit, amounts, file_name)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          tenant.officeId,
+          tenant.companyId,
+          year,
+          tpl.balance.code,
+          tpl.income.code,
+          // The currency of the books of that year: leva up to 2025, euro from 2026.
+          year <= 2025 ? 'BGN' : 'EUR',
+          input.unit,
+          JSON.stringify(Object.fromEntries([...read.items].map(([k, v]) => [k, v.toFixed(2)]))),
+          input.fileName.slice(0, 255) || 'файл',
+        ],
+      );
+      return {
+        ok: true as const,
+        year,
+        items: read.items.size,
+        differences: priorTotalDifferences(bl, il, read),
+      };
+    });
+  } catch (err) {
+    const f = failure(err, 'Нямате право да внасяте данни за отчетите.');
+    return f;
+  }
+}
+
+/** Removes the imported filed statements of the year before: the ledger is used again. */
+export async function removePriorStatements(
+  pool: Pool,
+  tenant: ReportTenant,
+  periodId: string,
+  set?: FsSet,
+): Promise<{ ok: true; removed: number } | Fail> {
+  try {
+    return await withTenant(pool, tenant, async (c) => {
+      const fy = await yearOf(c, periodId);
+      if (!fy) throw new Refused('Периодът не е намерен.');
+      const framework = (
+        await c.query<{ f: string }>(
+          'SELECT reporting_framework::text AS f FROM app.company WHERE id = $1',
+          [tenant.companyId],
+        )
+      ).rows[0]?.f;
+      const tpl = await templates(c, chooseSet(framework ?? 'nas', set), fy.year);
+      if (!tpl) throw new Refused('Няма форма на ГФО за тази година и рамка.');
+      const r = await c.query(
+        'DELETE FROM app.fs_prior WHERE year = $1 AND balance_template = $2',
+        [fy.year - 1, tpl.balance.code],
+      );
+      return { ok: true as const, removed: r.rowCount ?? 0 };
+    });
+  } catch (err) {
+    return failure(err, 'Нямате право да внасяте данни за отчетите.');
   }
 }
