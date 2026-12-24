@@ -21,6 +21,7 @@ const NAV = [
   { href: '/vat', label: 'Документи по ДДС', key: 'goVat' as const },
   { href: '/bank', label: 'Банка', key: 'goBank' as const },
   { href: '/cash', label: 'Каса', key: 'goCash' as const },
+  { href: '/stock', label: 'Склад', key: 'goStock' as const },
   { href: '/assets', label: 'ДМА', key: 'goAssets' as const },
   { href: '/year-end', label: 'Годишно приключване', key: 'goYearEnd' as const },
   {
@@ -144,6 +145,7 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
           KeyV: '/vat',
           KeyB: '/bank',
           KeyN: '/cash',
+          KeyQ: '/stock',
           KeyM: '/assets',
           KeyY: '/year-end',
           KeyK: '/rates',

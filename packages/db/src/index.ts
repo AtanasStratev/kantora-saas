@@ -37,3 +37,4 @@ export * from './corporate-tax';
 export * from './financial-statements';
 export * from './saft-nomenclature';
 export * from './saft-mapping';
+export * from './stock';

@@ -1,4 +1,9 @@
-import { ASSET_IMPORT_COLUMNS, ASSET_IMPORT_SHEET, IMPORT_TEMPLATE } from '@kantora/domain';
+import {
+  ASSET_IMPORT_COLUMNS,
+  ASSET_IMPORT_SHEET,
+  IMPORT_TEMPLATE,
+  STOCK_IMPORT,
+} from '@kantora/domain';
 import { strToU8, zipSync } from 'fflate';
 import { colName, xmlText } from '../export/xlsx';
 
@@ -104,6 +109,34 @@ export function assetTemplateXlsx(): Uint8Array {
   return templateXlsx([
     { name: 'Указания', rows: ASSET_INSTRUCTIONS, widths: [24, 110], header: false },
     headerSheet(ASSET_IMPORT_SHEET, ASSET_IMPORT_COLUMNS),
+  ]);
+}
+
+const STOCK_INSTRUCTIONS: string[][] = [
+  ['Шаблон за внос на склад в Кантора'],
+  [''],
+  [
+    'Попълнете само листовете, които ви трябват. Колоните се търсят по заглавие. Преди запис програмата показва всички грешки с лист и ред; записва се всичко или нищо.',
+  ],
+  ['Складове', 'Код (до 35 знака) и наименование. Съществуващ код се пропуска.'],
+  [
+    'Артикули',
+    'Код (до 70 знака), наименование, вид запас (код или наименование от номенклатурата на НАП: 10 Материали, 20 Продукция, 30 Стоки и т.н.), мярка (код на НАП, напр. H87, KGM), код по КН (8 цифри; 0 или празно, ако не съществува), група (по желание), сметка от сметкоплана. Съществуващ код се пропуска.',
+  ],
+  [
+    'Начални наличности',
+    'Склад (код), артикул (код), количество (до 6 знака след запетаята) и стойност във валутата на книгите. Датата се избира в програмата; за всеки склад се създава едно движение „Начална наличност“.',
+  ],
+  [''],
+  [
+    'Вносът не осчетоводява: стойността на запасите идва с началните салда на сметките. Методът за оценка се избира в „Склад → Артикули и складове“ преди вноса на наличности.',
+  ],
+];
+
+export function stockTemplateXlsx(): Uint8Array {
+  return templateXlsx([
+    { name: 'Указания', rows: STOCK_INSTRUCTIONS, widths: [24, 110], header: false },
+    ...Object.values(STOCK_IMPORT).map((t) => headerSheet(t.sheet, t.columns)),
   ]);
 }
 

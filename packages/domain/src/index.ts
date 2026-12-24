@@ -43,3 +43,5 @@ export * from './payroll-equalisation';
 export * from './pilot-compare';
 export * from './saft-nomenclature';
 export * from './saft-mapping';
+export * from './stock';
+export * from './stock-import';

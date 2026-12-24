@@ -25,6 +25,7 @@ export type ShortcutId =
   | 'goVat'
   | 'goBank'
   | 'goCash'
+  | 'goStock'
   | 'goAssets'
   | 'goYearEnd'
   | 'goEmployees'
@@ -147,6 +148,13 @@ export const SHORTCUTS: Shortcut[] = [
     keys: ['g', 'n'],
     sequence: true,
     label: 'Към касата',
+    group: 'Навигация',
+  },
+  {
+    id: 'goStock',
+    keys: ['g', 'q'],
+    sequence: true,
+    label: 'Към склада',
     group: 'Навигация',
   },
   {
