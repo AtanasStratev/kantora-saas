@@ -177,6 +177,11 @@ export type CivilPayPreview =
 /**
  * The month's calculation for one person: all payments under the company's civil contracts
  * with them in the month of payment (КСО, чл. 7, ал. 6). Nothing is stored.
+ *
+ * `laborInsurable`: the insurable income of the person's labour contracts with the same company
+ * in the month (from the payroll register, ADR-0049). The person is then insured on another
+ * ground (КСО, чл. 4, ал. 3, т. 6) and the labour income comes first under the maximum (чл. 6,
+ * ал. 11, т. 1), added to what was entered for other employers.
  */
 export async function civilPayPreview(
   pool: Pool,
@@ -185,6 +190,7 @@ export async function civilPayPreview(
   employeeId: string,
   year: number,
   month: number,
+  laborInsurable?: string,
 ): Promise<CivilPayPreview> {
   if (!Number.isInteger(month) || month < 1 || month > 12 || year < 2026) {
     return { ok: false, error: 'Плащанията се изчисляват от януари 2026 г.' };
@@ -215,13 +221,15 @@ export async function civilPayPreview(
     contractNumber: civil.find((k) => k.id === x.contractId)?.number ?? '',
     withholdsTax: withholdsCivilTax(x.paidOn, x.selfInsuredDeclared, x.withholdQ4),
   }));
+  const labor = new Decimal(laborInsurable ?? '0');
   const other = payments
     .map((x) => new Decimal(x.otherInsurableIncome ?? '0'))
-    .reduce((a, b) => Decimal.max(a, b), new Decimal(0));
+    .reduce((a, b) => Decimal.max(a, b), new Decimal(0))
+    .plus(labor);
   try {
     const result = calculateCivilPay({
       payments: payments.map((x) => ({ amount: x.amount, withholdTax: x.withholdsTax })),
-      insuredElsewhere: payments.some((x) => x.insuredElsewhere),
+      insuredElsewhere: labor.gt(0) || payments.some((x) => x.insuredElsewhere),
       otherInsurableIncome: other.toString(),
       bornBefore1960: bornBefore1960(emp.birthDate),
       params: {

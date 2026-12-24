@@ -29,6 +29,12 @@ const NAV = [
     key: 'goEmployees' as const,
     payrollOnly: true,
   },
+  {
+    href: '/payroll/runs',
+    label: 'Ведомости',
+    key: 'goPayrollRuns' as const,
+    payrollOnly: true,
+  },
   { href: '/reports/trial-balance', label: 'Оборотна ведомост', key: 'goTrialBalance' as const },
   { href: '/reports/general-ledger', label: 'Главна книга', key: 'goGeneralLedger' as const },
   { href: '/reports/register', label: 'Хронологичен регистър', key: 'goRegister' as const },
@@ -129,6 +135,7 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
           KeyY: '/year-end',
           KeyK: '/rates',
           KeyZ: '/payroll/employees',
+          KeyW: '/payroll/runs',
         }[e.code];
         if (target) {
           e.preventDefault();

@@ -1,5 +1,9 @@
 'use server';
 import {
+  approvePayrollRun,
+  calculatePayrollRun,
+  deletePayrollDraft,
+  type RunProblem,
   addAbsence,
   addCivilPayment,
   deleteCivilPayment,
@@ -237,5 +241,47 @@ export async function removeCivilPayment(id: string): Promise<Result> {
   if ('error' in scope) return { error: scope.error };
   if (!z.uuid().safeParse(id).success) return { error: 'Невалидни данни.' };
   const r = await deleteCivilPayment(appPool, scope.tenant, id);
+  return r.ok ? {} : { error: r.error };
+}
+
+const RunInput = z.object({
+  year: z.number().int().min(2026).max(2100),
+  month: z.number().int().min(1).max(12),
+  reason: text(300),
+});
+
+/** The payroll register (ADR-0049): calculate, approve, delete a draft. */
+export async function calculateRun(
+  input: z.input<typeof RunInput>,
+): Promise<Result | { error: string; problems: RunProblem[] }> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = RunInput.safeParse(input);
+  if (!p.success) return { error: 'Невалидни данни.' };
+  const r = await calculatePayrollRun(
+    appPool,
+    scope.tenant,
+    fieldKeys(),
+    p.data.year,
+    p.data.month,
+    p.data.reason,
+  );
+  if (r.ok) return { id: r.id };
+  return r.problems ? { error: r.error, problems: r.problems } : { error: r.error };
+}
+
+export async function approveRun(id: string): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  if (!z.uuid().safeParse(id).success) return { error: 'Невалидни данни.' };
+  const r = await approvePayrollRun(appPool, scope.tenant, id);
+  return r.ok ? {} : { error: r.error };
+}
+
+export async function deleteRunDraft(id: string): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  if (!z.uuid().safeParse(id).success) return { error: 'Невалидни данни.' };
+  const r = await deletePayrollDraft(appPool, scope.tenant, id);
   return r.ok ? {} : { error: r.error };
 }

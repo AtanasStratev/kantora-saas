@@ -28,6 +28,7 @@ export type ShortcutId =
   | 'goAssets'
   | 'goYearEnd'
   | 'goEmployees'
+  | 'goPayrollRuns'
   | 'goRates'
   | 'newEntry'
   | 'entryTemplate'
@@ -165,6 +166,13 @@ export const SHORTCUTS: Shortcut[] = [
     keys: ['g', 'z'],
     sequence: true,
     label: 'Към служителите (ТРЗ)',
+    group: 'Навигация',
+  },
+  {
+    id: 'goPayrollRuns',
+    keys: ['g', 'w'],
+    sequence: true,
+    label: 'Към ведомостите за заплати (ТРЗ)',
     group: 'Навигация',
   },
   {
