@@ -16,6 +16,7 @@ import { fieldKeys } from '@/lib/field-keys';
 import { EditEmployeeForm, EndContractForm, NewContractForm, NewTermForm } from '../forms';
 import { PayPreviewSection } from './pay-preview';
 import { AbsencesSection } from './absences-section';
+import { CivilPaymentsSection, CivilPreviewSection } from './civil-section';
 import { todaySofia } from '@/lib/fx/rates';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -46,7 +47,7 @@ export default async function EmployeePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ contract?: string; month?: string }>;
+  searchParams: Promise<{ contract?: string; month?: string; civil?: string }>;
 }) {
   const { id } = await params;
   const q = await searchParams;
@@ -145,7 +146,9 @@ export default async function EmployeePage({
               )}
               {k.kind === 'labor' ? (
                 <AbsencesSection tenant={tenant} contract={k} canEdit={canEdit} />
-              ) : null}
+              ) : (
+                <CivilPaymentsSection tenant={tenant} contract={k} canEdit={canEdit} />
+              )}
               {k.kind === 'labor' ? (
                 <PayPreviewSection
                   tenant={tenant}
@@ -178,6 +181,14 @@ export default async function EmployeePage({
             </section>
           ))
         )}
+        {e.contracts.some((k) => k.kind === 'civil') ? (
+          <CivilPreviewSection
+            tenant={tenant}
+            employeeId={e.id}
+            month={month}
+            open={q.civil === '1'}
+          />
+        ) : null}
       </section>
       {canEdit ? (
         <aside className="flex flex-col gap-6">

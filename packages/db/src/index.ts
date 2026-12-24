@@ -15,6 +15,7 @@ export * from './employees';
 export * from './payroll-parameters';
 export * from './payroll-preview';
 export * from './absences';
+export * from './civil-payments';
 export * from './cash';
 export * from './bank-import';
 export * from './bank-matching';

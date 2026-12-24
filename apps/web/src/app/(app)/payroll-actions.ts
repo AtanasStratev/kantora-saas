@@ -1,6 +1,8 @@
 'use server';
 import {
   addAbsence,
+  addCivilPayment,
+  deleteCivilPayment,
   addContractTerm,
   deleteAbsence,
   setAnnualLeaveDays,
@@ -203,5 +205,37 @@ export async function saveEntitlement(input: z.input<typeof Entitlement>): Promi
   if (!p.success) return { error: 'Невалидни данни.' };
   const { contractId, ...rest } = p.data;
   const r = await setLeaveEntitlement(appPool, scope.tenant, contractId, rest);
+  return r.ok ? {} : { error: r.error };
+}
+
+const CivilPaymentInput = z.object({
+  contractId: z.uuid(),
+  paidOn: text(10),
+  amount: text(30),
+  insuredElsewhere: z.boolean(),
+  otherInsurableIncome: text(30),
+  selfInsuredDeclared: z.boolean(),
+  withholdQ4: z.boolean(),
+  documentNo: text(60),
+});
+
+/** Payments under civil contracts (ADR-0048); the amounts are encrypted in @kantora/db. */
+export async function addCivilPaymentEntry(
+  input: z.input<typeof CivilPaymentInput>,
+): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = CivilPaymentInput.safeParse(input);
+  if (!p.success) return { error: 'Невалидни данни.' };
+  const { contractId, ...rest } = p.data;
+  const r = await addCivilPayment(appPool, scope.tenant, fieldKeys(), contractId, rest);
+  return r.ok ? { id: r.id } : { error: r.error };
+}
+
+export async function removeCivilPayment(id: string): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  if (!z.uuid().safeParse(id).success) return { error: 'Невалидни данни.' };
+  const r = await deleteCivilPayment(appPool, scope.tenant, id);
   return r.ok ? {} : { error: r.error };
 }

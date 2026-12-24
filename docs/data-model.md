@@ -148,6 +148,7 @@ erDiagram
 | `employee` | company_id, id, full_name, id_kind (`egn`/`lnch`), egn_enc, egn_index (сляп индекс), birth_date, address_enc, iban_enc, iban_last4, is_active (ADR-0044) |
 | `employment_contract` | employee_id, kind (`labor`/`civil`), number, signed_on, start_date, end_date, terminated_on, termination_basis; за граждански: subject, amount_enc (ADR-0044) |
 | `contract_term` | contract_id, valid_from, position_name, position_code (НКПД), salary_enc, hours_per_day, seniority_percent (клас, ADR-0046), agreement_no: условията на трудовия договор по дата (ADR-0044) |
+| `civil_payment` | contract_id, paid_on, amount_enc, insured_elsewhere, other_insurable_enc, self_insured_declared, withhold_q4, document_no: плащания по граждански договори; сумите са криптирани (ADR-0048) |
 | `absence` | contract_id, kind (paid_leave, sick, unpaid_own, unpaid_employer), from_date, to_date, continues_previous, document_no: отпуски и болнични без застъпване (ADR-0047) |
 | `leave_entitlement` | contract_id, year, days, basis: полагаем отпуск за година, когато е различен от годишния по договора (ADR-0047) |
 | `payroll_setting` | company_id, activity_row (ред в приложение № 1 на ЗБДОО), kid_division (КИД-2025 за ТЗПБ): настройки на фирмата за ТРЗ (ADR-0046) |
