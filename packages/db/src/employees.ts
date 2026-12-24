@@ -4,6 +4,7 @@ import {
   parseBirthDate,
   parseHoursPerDay,
   parseIban,
+  parseSeniorityPercent,
   parsePersonId,
   parsePositionCode,
   parseWage,
@@ -88,6 +89,7 @@ export type ContractTerm = {
   positionCode: string;
   salary: string;
   hoursPerDay: number;
+  seniorityPercent: string;
   agreementNo: string;
 };
 
@@ -167,10 +169,11 @@ export async function employee(
       position_code: string;
       salary_enc: string;
       hours_per_day: number;
+      seniority_percent: string;
       agreement_no: string;
     }>(
       `SELECT t.id, t.contract_id, t.valid_from::text, t.position_name, t.position_code,
-              t.salary_enc, t.hours_per_day, t.agreement_no
+              t.salary_enc, t.hours_per_day, t.seniority_percent::text, t.agreement_no
        FROM app.contract_term t JOIN app.employment_contract k ON k.id = t.contract_id
        WHERE k.employee_id = $1 ORDER BY t.valid_from`,
       [id],
@@ -204,6 +207,7 @@ export async function employee(
             positionCode: t.position_code,
             salary: decryptField(keys, t.salary_enc, ctx.salary(co)),
             hoursPerDay: t.hours_per_day,
+            seniorityPercent: t.seniority_percent,
             agreementNo: t.agreement_no,
           })),
       })),
@@ -322,6 +326,8 @@ export type TermInput = {
   positionCode: string;
   salary: string;
   hoursPerDay: string;
+  /** НСОРЗ, чл. 12; empty or missing means 0. */
+  seniorityPercent?: string;
   agreementNo: string;
 };
 
@@ -336,6 +342,8 @@ function termValues(keys: FieldKeys, co: string, t: TermInput) {
   if (!salary.ok) return { error: salary.error } as const;
   const hours = parseHoursPerDay(t.hoursPerDay);
   if (!hours.ok) return { error: hours.error } as const;
+  const seniority = parseSeniorityPercent(t.seniorityPercent ?? '');
+  if (!seniority.ok) return { error: seniority.error } as const;
   if (t.agreementNo.trim().length > 30) return { error: 'Номерът е твърде дълъг.' } as const;
   return {
     validFrom: t.validFrom,
@@ -343,6 +351,7 @@ function termValues(keys: FieldKeys, co: string, t: TermInput) {
     code: code.value,
     salaryEnc: encryptField(keys, salary.value, ctx.salary(co)),
     hours: hours.value,
+    seniority: seniority.value,
     agreementNo: t.agreementNo.trim(),
   } as const;
 }
@@ -355,8 +364,9 @@ async function insertTerm(
 ) {
   await c.query(
     `INSERT INTO app.contract_term (office_id, company_id, contract_id, valid_from, position_name,
-                                    position_code, salary_enc, hours_per_day, agreement_no)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+                                    position_code, salary_enc, hours_per_day, agreement_no,
+                                    seniority_percent)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
     [
       tenant.officeId,
       tenant.companyId,
@@ -367,6 +377,7 @@ async function insertTerm(
       v.salaryEnc,
       v.hours,
       v.agreementNo,
+      v.seniority,
     ],
   );
 }

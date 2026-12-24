@@ -8,6 +8,7 @@ import {
   addTerm,
   endContract,
   saveEmployee,
+  savePayrollSettings,
 } from '../../payroll-actions';
 
 const s = (d: FormData, k: string) => String(d.get(k) ?? '');
@@ -219,7 +220,65 @@ function TermFields({ prefix }: { prefix: string }) {
         inputMode="numeric"
         maxLength={1}
       />
+      <Field
+        label="Клас прослужено време (%)"
+        id={`${prefix}-seniority`}
+        autoComplete="off"
+        inputMode="decimal"
+        hint="Процент от основната заплата по договора (НСОРЗ, чл. 12). Празно = 0."
+      />
     </>
+  );
+}
+
+export function PayrollSettingsForm({
+  value,
+}: {
+  value: { activityRow: number; kidDivision: string } | null;
+}) {
+  const router = useRouter();
+  const [saved, setSaved] = useState(false);
+  const f = useSubmit(
+    async (d) => {
+      setSaved(false);
+      return savePayrollSettings({
+        activityRow: s(d, 'ps-row'),
+        kidDivision: s(d, 'ps-kid'),
+      });
+    },
+    () => {
+      setSaved(true);
+      router.refresh();
+    },
+  );
+  return (
+    <form onSubmit={f.onSubmit} noValidate aria-label="Настройки за ТРЗ">
+      <ErrorText>{f.error}</ErrorText>
+      <Field
+        label="Основна икономическа дейност (ред в закона за бюджета на ДОО)"
+        id="ps-row"
+        inputMode="numeric"
+        maxLength={3}
+        defaultValue={value ? String(value.activityRow) : ''}
+        hint="Номерът на реда в приложение № 1. Определя минималния осигурителен доход."
+      />
+      <Field
+        label="Код по КИД-2025 (раздел, 2 цифри)"
+        id="ps-kid"
+        inputMode="numeric"
+        maxLength={2}
+        defaultValue={value?.kidDivision ?? ''}
+        hint="Определя вноската за трудова злополука."
+      />
+      {saved ? (
+        <p role="status" className="mb-2 text-sm">
+          Записано.
+        </p>
+      ) : null}
+      <Button type="submit" disabled={f.busy} variant="secondary">
+        {f.busy ? 'Запис…' : 'Запиши настройките'}
+      </Button>
+    </form>
   );
 }
 
@@ -241,6 +300,7 @@ export function NewContractForm({ employeeId }: { employeeId: string }) {
           positionCode: s(d, 'nc-code'),
           salary: s(d, 'nc-salary'),
           hoursPerDay: s(d, 'nc-hours'),
+          seniorityPercent: s(d, 'nc-seniority'),
         },
         subject: s(d, 'nc-subject'),
         amount: s(d, 'nc-amount'),
@@ -299,6 +359,7 @@ export function NewTermForm({ contractId }: { contractId: string }) {
       positionCode: s(d, `${prefix}-code`),
       salary: s(d, `${prefix}-salary`),
       hoursPerDay: s(d, `${prefix}-hours`),
+      seniorityPercent: s(d, `${prefix}-seniority`),
     }),
   );
   return (

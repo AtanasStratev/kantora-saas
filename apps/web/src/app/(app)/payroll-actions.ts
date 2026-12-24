@@ -3,6 +3,7 @@ import {
   addContractTerm,
   createContract,
   createEmployee,
+  savePayrollSetting,
   terminateContract,
   updateEmployee,
 } from '@kantora/db';
@@ -60,6 +61,7 @@ const Term = z.object({
   positionCode: text(20),
   salary: text(30),
   hoursPerDay: text(5),
+  seniorityPercent: text(10),
 });
 
 const ContractInput = z.object({
@@ -107,6 +109,17 @@ export async function addTerm(input: z.input<typeof TermInput>): Promise<Result>
   if (!p.success) return { error: 'Невалидни данни.' };
   const { contractId, ...term } = p.data;
   const r = await addContractTerm(appPool, scope.tenant, fieldKeys(), contractId, term);
+  return r.ok ? {} : { error: r.error };
+}
+
+const Settings = z.object({ activityRow: text(5), kidDivision: text(5) });
+
+export async function savePayrollSettings(input: z.input<typeof Settings>): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = Settings.safeParse(input);
+  if (!p.success) return { error: 'Невалидни данни.' };
+  const r = await savePayrollSetting(appPool, scope.tenant, p.data);
   return r.ok ? {} : { error: r.error };
 }
 

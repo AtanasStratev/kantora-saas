@@ -1,11 +1,11 @@
 import { can, isRole, PERSON_ID_LABEL } from '@kantora/domain';
-import { employees } from '@kantora/db';
+import { employees, payrollSetting } from '@kantora/db';
 import Link from 'next/link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { fieldKeys } from '@/lib/field-keys';
-import { NewEmployeeForm } from './forms';
+import { NewEmployeeForm, PayrollSettingsForm } from './forms';
 
 /**
  * Служители of the company (docs/phase7-plan.md step 2, ADR-0044): owner and payroll only.
@@ -27,6 +27,7 @@ export default async function EmployeesPage() {
   }
   const tenant = { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id };
   const list = await employees(appPool, tenant, fieldKeys());
+  const setting = await payrollSetting(appPool, tenant);
   const canEdit = can(role, 'payroll.edit');
 
   return (
@@ -71,11 +72,19 @@ export default async function EmployeesPage() {
         )}
       </section>
       {canEdit ? (
-        <aside aria-labelledby="new-employee">
-          <h2 id="new-employee" className="mb-3 font-semibold">
-            Нов служител
-          </h2>
-          <NewEmployeeForm />
+        <aside className="flex flex-col gap-6">
+          <section aria-labelledby="new-employee">
+            <h2 id="new-employee" className="mb-3 font-semibold">
+              Нов служител
+            </h2>
+            <NewEmployeeForm />
+          </section>
+          <section aria-labelledby="payroll-settings">
+            <h2 id="payroll-settings" className="mb-3 font-semibold">
+              Настройки за ТРЗ на фирмата
+            </h2>
+            <PayrollSettingsForm value={setting} />
+          </section>
         </aside>
       ) : null}
     </div>

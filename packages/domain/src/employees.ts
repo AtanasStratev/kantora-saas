@@ -54,6 +54,20 @@ export function parseHoursPerDay(text: string): ParseResult<number> {
 }
 
 /** The position code by the national classification of occupations (НКПД): digits only. */
+/**
+ * The seniority supplement agreed in the contract, in per cent of the base salary (НСОРЗ,
+ * чл. 12, ал. 1 и 7). Its minimum is set by the Council of Ministers (ал. 6); that act is
+ * not in docs/legal yet, so only the range is checked (ADR-0046).
+ */
+export function parseSeniorityPercent(text: string): ParseResult<string> {
+  const t = text.trim().replace(',', '.');
+  if (t === '') return { ok: true, value: '0.00' };
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(t) || Number(t) > 100) {
+    return { ok: false, error: 'Класът е процент от 0 до 100 с до 2 знака.' };
+  }
+  return { ok: true, value: new Decimal(t).toFixed(2) };
+}
+
 export function parsePositionCode(text: string): ParseResult<string> {
   const v = text.trim();
   if (!/^[0-9]{4,8}$/.test(v)) return { ok: false, error: 'Кодът по НКПД е от 4 до 8 цифри.' };

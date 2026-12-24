@@ -14,6 +14,8 @@ import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { fieldKeys } from '@/lib/field-keys';
 import { EditEmployeeForm, EndContractForm, NewContractForm, NewTermForm } from '../forms';
+import { PayPreviewSection } from './pay-preview';
+import { todaySofia } from '@/lib/fx/rates';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -38,8 +40,16 @@ function Period({ k }: { k: Contract }) {
 }
 
 /** One employee: personal data, contracts and their terms by date (ADR-0044). */
-export default async function EmployeePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function EmployeePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ contract?: string; month?: string }>;
+}) {
   const { id } = await params;
+  const q = await searchParams;
+  const month = /^\d{4}-\d{2}$/.test(q.month ?? '') ? (q.month ?? '') : todaySofia().slice(0, 7);
   const ctx = await getAppContext();
   const role = ctx.office?.role;
   if (!ctx.office || !ctx.company) {
@@ -107,6 +117,7 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
                       <th className="px-2 py-1 font-normal">НКПД</th>
                       <th className="px-2 py-1 text-right font-normal">Заплата (€)</th>
                       <th className="px-2 py-1 text-right font-normal">Часа</th>
+                      <th className="px-2 py-1 text-right font-normal">Клас (%)</th>
                       <th className="px-2 py-1 font-normal">Основание</th>
                     </tr>
                   </thead>
@@ -120,6 +131,9 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
                           {formatAmount(t.salary)}
                         </td>
                         <td className="px-2 py-1 text-right tabular-nums">{t.hoursPerDay}</td>
+                        <td className="px-2 py-1 text-right tabular-nums">
+                          {formatAmount(t.seniorityPercent)}
+                        </td>
                         <td className="px-2 py-1">
                           {t.agreementNo ? `ДС ${t.agreementNo}` : 'договорът'}
                         </td>
@@ -128,6 +142,15 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
                   </tbody>
                 </table>
               )}
+              {k.kind === 'labor' ? (
+                <PayPreviewSection
+                  tenant={tenant}
+                  employeeId={e.id}
+                  contractId={k.id}
+                  month={month}
+                  open={q.contract === k.id}
+                />
+              ) : null}
               {canEdit && !k.terminatedOn ? (
                 <div className="mt-3 grid gap-4 md:grid-cols-2">
                   {k.kind === 'labor' ? (
