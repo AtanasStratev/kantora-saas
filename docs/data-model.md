@@ -48,6 +48,8 @@ erDiagram
   employee ||--o{ employment_contract : has
   company ||--o{ payroll_run : has
   payroll_run ||--o{ payslip : has
+  company ||--o| payroll_posting_setting : has
+  payroll_run }o--o| journal_entry : posted_as
 ```
 
 ## 2. Основа (Фаза 1)
@@ -148,7 +150,8 @@ erDiagram
 | `employee` | company_id, id, full_name, id_kind (`egn`/`lnch`), egn_enc, egn_index (сляп индекс), birth_date, address_enc, iban_enc, iban_last4, is_active (ADR-0044) |
 | `employment_contract` | employee_id, kind (`labor`/`civil`), number, signed_on, start_date, end_date, terminated_on, termination_basis; за граждански: subject, amount_enc (ADR-0044) |
 | `contract_term` | contract_id, valid_from, position_name, position_code (НКПД), salary_enc, hours_per_day, seniority_percent (клас, ADR-0046), agreement_no: условията на трудовия договор по дата (ADR-0044) |
-| `payroll_run` | year, month, version, status (draft, approved, superseded), reason, approved_at/by: ведомост по месец във версии; одобрената не се променя (ADR-0049) |
+| `payroll_run` | year, month, version, status (draft, approved, superseded), reason, approved_at/by: ведомост по месец във версии; одобрената не се променя (ADR-0049) |; posting (сборове за статията), entry_id, reversal_entry_id (ADR-0050)
+| `payroll_posting_setting` | company, 10 сметки по роли: в коя сметка отива всяка сума от ведомостта (ADR-0050) |
 | `payroll_slip` | run_id, employee_id, contract_id, kind, position, data_enc: фиш с криптирано изчисление (ADR-0049) |
 | `civil_payment` | contract_id, paid_on, amount_enc, insured_elsewhere, other_insurable_enc, self_insured_declared, withhold_q4, document_no: плащания по граждански договори; сумите са криптирани (ADR-0048) |
 | `absence` | contract_id, kind (paid_leave, sick, unpaid_own, unpaid_employer), from_date, to_date, continues_previous, document_no: отпуски и болнични без застъпване (ADR-0047) |

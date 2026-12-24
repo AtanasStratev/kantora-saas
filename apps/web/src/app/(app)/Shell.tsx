@@ -35,6 +35,12 @@ const NAV = [
     key: 'goPayrollRuns' as const,
     payrollOnly: true,
   },
+  {
+    href: '/payroll/posting',
+    label: 'Заплати в счетоводството',
+    key: 'goPayrollPosting' as const,
+    accountingOnly: true,
+  },
   { href: '/reports/trial-balance', label: 'Оборотна ведомост', key: 'goTrialBalance' as const },
   { href: '/reports/general-ledger', label: 'Главна книга', key: 'goGeneralLedger' as const },
   { href: '/reports/register', label: 'Хронологичен регистър', key: 'goRegister' as const },
@@ -73,7 +79,8 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
   const nav = NAV.filter(
     (n) =>
       (!('ownerOnly' in n) || (isRole(role) && can(role, 'team.manage'))) &&
-      (!('payrollOnly' in n) || (isRole(role) && can(role, 'payroll.view'))),
+      (!('payrollOnly' in n) || (isRole(role) && can(role, 'payroll.view'))) &&
+      (!('accountingOnly' in n) || (isRole(role) && can(role, 'accounting.view'))),
   );
 
   useEffect(() => {
@@ -136,6 +143,7 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
           KeyK: '/rates',
           KeyZ: '/payroll/employees',
           KeyW: '/payroll/runs',
+          KeyU: '/payroll/posting',
         }[e.code];
         if (target) {
           e.preventDefault();

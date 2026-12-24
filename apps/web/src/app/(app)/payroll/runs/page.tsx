@@ -125,6 +125,15 @@ export default async function PayrollRunsPage({
                   Изчислена {when(run.calculatedAt)}
                   {run.approvedAt ? ` · одобрена ${when(run.approvedAt)}` : ''}
                   {run.reason ? ` · ${run.reason}` : ''}
+                  {run.status === 'approved'
+                    ? run.posted
+                      ? ' · осчетоводена'
+                      : ' · чака осчетоводяване от счетоводител'
+                    : run.status === 'superseded' && run.posted
+                      ? run.reversed
+                        ? ' · статията е сторнирана'
+                        : ' · статията се сторнира с новата версия'
+                      : ''}
                 </span>
                 <a className="text-accent underline" href={`/payroll-export/${run.id}?format=xlsx`}>
                   Excel

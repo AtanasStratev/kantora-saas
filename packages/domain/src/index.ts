@@ -38,3 +38,4 @@ export * from './payroll-calc';
 export * from './payroll-absence';
 export * from './payroll-civil';
 export * from './payroll-register';
+export * from './payroll-posting';

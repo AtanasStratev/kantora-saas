@@ -1,5 +1,7 @@
 'use server';
 import {
+  postPayrollRun,
+  savePayrollPostingSettings,
   approvePayrollRun,
   calculatePayrollRun,
   deletePayrollDraft,
@@ -17,6 +19,7 @@ import {
   terminateContract,
   updateEmployee,
 } from '@kantora/db';
+import { POSTING_ROLES, type PostingRole } from '@kantora/domain';
 import { z } from 'zod';
 import { companyScope } from '@/lib/company-scope';
 import { appPool } from '@/lib/db';
@@ -274,7 +277,7 @@ export async function approveRun(id: string): Promise<Result> {
   const scope = await companyScope('payroll.edit');
   if ('error' in scope) return { error: scope.error };
   if (!z.uuid().safeParse(id).success) return { error: 'Невалидни данни.' };
-  const r = await approvePayrollRun(appPool, scope.tenant, id);
+  const r = await approvePayrollRun(appPool, scope.tenant, fieldKeys(), id);
   return r.ok ? {} : { error: r.error };
 }
 
@@ -284,4 +287,31 @@ export async function deleteRunDraft(id: string): Promise<Result> {
   if (!z.uuid().safeParse(id).success) return { error: 'Невалидни данни.' };
   const r = await deletePayrollDraft(appPool, scope.tenant, id);
   return r.ok ? {} : { error: r.error };
+}
+
+const PostingSettingsInput = z.object(
+  Object.fromEntries(POSTING_ROLES.map((r) => [r, z.union([z.uuid(), z.literal('')])])) as Record<
+    PostingRole,
+    z.ZodUnion<[z.ZodUUID, z.ZodLiteral<''>]>
+  >,
+);
+
+/** Posting the register (ADR-0050): accountants with posting rights. */
+export async function savePostingSettings(
+  input: z.input<typeof PostingSettingsInput>,
+): Promise<Result> {
+  const scope = await companyScope('accounting.post');
+  if ('error' in scope) return { error: scope.error };
+  const p = PostingSettingsInput.safeParse(input);
+  if (!p.success) return { error: 'Невалидни данни.' };
+  const r = await savePayrollPostingSettings(appPool, scope.tenant, p.data);
+  return r.ok ? {} : { error: r.error };
+}
+
+export async function postRun(id: string): Promise<Result & { number?: number }> {
+  const scope = await companyScope('accounting.post');
+  if ('error' in scope) return { error: scope.error };
+  if (!z.uuid().safeParse(id).success) return { error: 'Невалидни данни.' };
+  const r = await postPayrollRun(appPool, scope.tenant, id);
+  return r.ok ? { number: r.number } : { error: r.error };
 }

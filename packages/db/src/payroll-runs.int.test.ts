@@ -217,8 +217,8 @@ describe('payroll register (ADR-0049)', () => {
   it('a draft is recalculated in place; approval makes it final', async () => {
     const again = await calculatePayrollRun(app, owner, keys, 2026, 3, '');
     expect(again).toEqual({ ok: true, id: v1 });
-    expect(await approvePayrollRun(app, owner, v1)).toEqual({ ok: true });
-    expect(await approvePayrollRun(app, owner, v1)).toEqual({
+    expect(await approvePayrollRun(app, owner, keys, v1)).toEqual({ ok: true });
+    expect(await approvePayrollRun(app, owner, keys, v1)).toEqual({
       ok: false,
       error: 'Ведомостта вече е одобрена.',
     });
@@ -245,7 +245,7 @@ describe('payroll register (ADR-0049)', () => {
     });
     const r = await calculatePayrollRun(app, owner, keys, 2026, 3, 'Пропуснат болничен');
     if (!r.ok) throw new Error(r.error);
-    expect(await approvePayrollRun(app, owner, r.id)).toEqual({ ok: true });
+    expect(await approvePayrollRun(app, owner, keys, r.id)).toEqual({ ok: true });
     const runs = await payrollRuns(app, owner, 2026, 3);
     expect(runs.map((x) => [x.version, x.status, x.reason])).toEqual([
       [2, 'approved', 'Пропуснат болничен'],
@@ -282,13 +282,16 @@ describe('payroll register (ADR-0049)', () => {
     );
   });
 
-  it('only the owner and payroll see or change registers; isolation', async () => {
+  it('only the owner and payroll see slips or change registers; isolation', async () => {
     const chief = await member('chief_accountant');
-    expect(await payrollRuns(app, chief, 2026, 3)).toEqual([]);
-    expect(await payrollRun(app, chief, keys, v1)).toBeNull();
+    // Accountants see the versions (to post them, ADR-0050), never the slips.
+    expect(await payrollRuns(app, chief, 2026, 3)).toHaveLength(2);
+    expect((await payrollRun(app, chief, keys, v1))?.slips).toEqual([]);
+    const reader = await member('read_only');
+    expect(await payrollRuns(app, reader, 2026, 3)).toEqual([]);
     const draft = await calculatePayrollRun(app, owner, keys, 2026, 3, 'Проверка');
     if (!draft.ok) throw new Error(draft.error);
-    expect((await approvePayrollRun(app, chief, draft.id)).ok).toBe(false);
+    expect((await approvePayrollRun(app, chief, keys, draft.id)).ok).toBe(false);
     expect((await deletePayrollDraft(app, chief, draft.id)).ok).toBe(false);
     const payroll = await member('payroll');
     expect(await payrollRuns(app, payroll, 2026, 3)).toHaveLength(3);

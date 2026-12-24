@@ -1,4 +1,11 @@
-import { formatDate, PayrollSlipData, payrollTotals, type PayrollTotals } from '@kantora/domain';
+import {
+  formatDate,
+  payrollPosting,
+  PayrollSlipData,
+  payrollTotals,
+  PostingError,
+  type PayrollTotals,
+} from '@kantora/domain';
 import Decimal from 'decimal.js';
 import { DatabaseError, type Pool } from 'pg';
 import { civilPayments, civilPayPreview } from './civil-payments';
@@ -42,6 +49,9 @@ export type PayrollRunMeta = {
   reason: string;
   calculatedAt: string;
   approvedAt: string | null;
+  /** Posted to the ledger / its entry reversed after a correction (ADR-0050). */
+  posted: boolean;
+  reversed: boolean;
 };
 export type PayrollSlip = PayrollSlipData & { id: string; employeeId: string; position: number };
 export type PayrollRunDetail = PayrollRunMeta & { slips: PayrollSlip[]; totals: PayrollTotals };
@@ -55,8 +65,11 @@ type RunRow = {
   reason: string;
   calculated_at: Date;
   approved_at: Date | null;
+  entry_id: string | null;
+  reversal_entry_id: string | null;
 };
-const RUN_COLS = 'id, year, month, version, status, reason, calculated_at, approved_at';
+const RUN_COLS =
+  'id, year, month, version, status, reason, calculated_at, approved_at, entry_id, reversal_entry_id';
 const meta = (r: RunRow): PayrollRunMeta => ({
   id: r.id,
   year: r.year,
@@ -66,6 +79,8 @@ const meta = (r: RunRow): PayrollRunMeta => ({
   reason: r.reason,
   calculatedAt: r.calculated_at.toISOString(),
   approvedAt: r.approved_at ? r.approved_at.toISOString() : null,
+  posted: r.entry_id !== null,
+  reversed: r.reversal_entry_id !== null,
 });
 
 /** All versions of the month's register, newest first. */
@@ -310,12 +325,17 @@ export async function calculatePayrollRun(
 }
 class ReasonNeeded extends Error {}
 
-/** Approves the draft; the version approved before it is superseded. */
+/**
+ * Approves the draft; the version approved before it is superseded. The amounts of the
+ * register's ledger entry are fixed with the approval (ADR-0050).
+ */
 export async function approvePayrollRun(
   pool: Pool,
   tenant: ReportTenant,
+  keys: FieldKeys,
   runId: string,
 ): Promise<Result> {
+  const co = tenant.companyId;
   try {
     return await withTenant(pool, tenant, async (c) => {
       const r = await c.query<{ year: number; month: number; status: PayrollRunStatus }>(
@@ -324,23 +344,34 @@ export async function approvePayrollRun(
       );
       const run = r.rows[0];
       if (!run) return { ok: false as const, error: 'Няма такава ведомост или нямате право.' };
-      if (run.status !== 'draft')
+      if (run.status !== 'draft') {
         return { ok: false as const, error: 'Ведомостта вече е одобрена.' };
+      }
+      const s = await c.query<{ data_enc: string }>(
+        `SELECT data_enc FROM app.payroll_slip WHERE run_id = $1 ORDER BY position`,
+        [runId],
+      );
+      const posting = payrollPosting(
+        s.rows.map((x) =>
+          PayrollSlipData.parse(JSON.parse(decryptField(keys, x.data_enc, slipCtx(co)))),
+        ),
+      );
       await c.query(
         `UPDATE app.payroll_run SET status = 'superseded'
          WHERE year = $1 AND month = $2 AND status = 'approved'`,
         [run.year, run.month],
       );
       const u = await c.query(
-        `UPDATE app.payroll_run SET status = 'approved', approved_at = now(), approved_by = $2
-         WHERE id = $1`,
-        [runId, tenant.userId],
+        `UPDATE app.payroll_run SET status = 'approved', approved_at = now(), approved_by = $2,
+                posting = $3 WHERE id = $1`,
+        [runId, tenant.userId, JSON.stringify(posting)],
       );
       return u.rowCount === 1
         ? { ok: true as const }
         : { ok: false as const, error: 'Нямате право да одобрявате ведомости.' };
     });
   } catch (e) {
+    if (e instanceof PostingError) return { ok: false, error: e.message };
     return dbError(e);
   }
 }
