@@ -16,6 +16,7 @@ import { fieldKeys } from '@/lib/field-keys';
 import { EditEmployeeForm, EndContractForm, NewContractForm, NewTermForm } from '../forms';
 import { PayPreviewSection } from './pay-preview';
 import { AbsencesSection } from './absences-section';
+import { ChildReliefSection } from './child-relief-section';
 import { CivilPaymentsSection, CivilPreviewSection } from './civil-section';
 import { todaySofia } from '@/lib/fx/rates';
 
@@ -92,6 +93,10 @@ export default async function EmployeePage({
           <dt className="text-fg-muted">Състояние</dt>
           <dd>{e.isActive ? 'активен' : 'неактивен'}</dd>
         </dl>
+
+        {e.contracts.some((k) => k.kind === 'labor') ? (
+          <ChildReliefSection tenant={tenant} employeeId={e.id} canEdit={canEdit} />
+        ) : null}
 
         <h2 className="mb-2 font-semibold">Договори</h2>
         {e.contracts.length === 0 ? (

@@ -148,3 +148,22 @@ describe('annual tax equalisation (ADR-0051)', () => {
     expect([all.reliefs, all.annualTax, all.difference]).toEqual(['500.00', '0.00', '-50.00']);
   });
 });
+
+describe('advance child relief at the equalisation', () => {
+  it('without the annual relief the tax on it is withheld; with it, nothing', () => {
+    // 12 × 1724.40 = 20692.80; monthly relief 255.65 × 12 = 3067.80 → tax withheld 1762.50
+    const own = { base: '20692.80', tax: '1762.50', advanceChildRelief: '3067.80' };
+    const without = calculateEqualisation(2026, own, EMPTY_EQUALISATION_INPUT, P);
+    expect(without.difference).toBe('306.78');
+    expect(without.notes[0]).toContain('се удържа');
+    const withIt = calculateEqualisation(
+      2026,
+      own,
+      { ...EMPTY_EQUALISATION_INPUT, ...docs, children: 1 },
+      { ...P, childRelief: { one: '3067.75', two: '6135.50', three: '9203.25' } },
+    );
+    // (20692.80 − 3067.75) × 10 % = 1762.505 → 1762.51; 0.01 from rounding the months
+    expect(withIt.difference).toBe('0.01');
+    expect(withIt.notes[0]).toContain('приложено');
+  });
+});

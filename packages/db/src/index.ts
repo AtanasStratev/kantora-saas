@@ -19,6 +19,7 @@ export * from './civil-payments';
 export * from './payroll-runs';
 export * from './payroll-posting';
 export * from './tax-equalisation';
+export * from './child-relief';
 export * from './cash';
 export * from './bank-import';
 export * from './bank-matching';

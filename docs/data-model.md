@@ -157,6 +157,7 @@ erDiagram
 | `tax_equalisation` | year, version, status, reason, posting (за удържане / за връщане), entry_id, reversal_entry_id: годишно изравняване по чл. 49 ЗДДФЛ (ADR-0051) |
 | `tax_equalisation_line` | изравняване, служител, data_enc: изчислението на човек (криптирано) |
 | `tax_equalisation_input` | година, служител, data_enc: служебна бележка и облекчения (криптирано) |
+| `child_relief_declaration` | служител, година, дата, деца, деца с увреждане: декларация за месечно облекчение за деца (ADR-0052) |
 | `payroll_slip` | run_id, employee_id, contract_id, kind, position, data_enc: фиш с криптирано изчисление (ADR-0049) |
 | `civil_payment` | contract_id, paid_on, amount_enc, insured_elsewhere, other_insurable_enc, self_insured_declared, withhold_q4, document_no: плащания по граждански договори; сумите са криптирани (ADR-0048) |
 | `absence` | contract_id, kind (paid_leave, sick, unpaid_own, unpaid_employer), from_date, to_date, continues_previous, document_no: отпуски и болнични без застъпване (ADR-0047) |

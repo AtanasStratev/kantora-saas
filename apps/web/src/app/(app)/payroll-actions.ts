@@ -1,5 +1,7 @@
 'use server';
 import {
+  deleteChildReliefDeclaration,
+  saveChildReliefDeclaration,
   approveTaxEqualisation,
   calculateTaxEqualisation,
   deleteTaxEqualisationDraft,
@@ -387,5 +389,45 @@ export async function postEqualisation(id: string): Promise<Result> {
   if ('error' in scope) return { error: scope.error };
   if (!z.uuid().safeParse(id).success) return { error: 'Невалидни данни.' };
   const r = await postTaxEqualisation(appPool, scope.tenant, id);
+  return r.ok ? {} : { error: r.error };
+}
+
+/** Advance relief for children (ADR-0052). */
+export async function saveChildRelief(input: {
+  employeeId: string;
+  declaredOn: string;
+  children: number;
+  disabledChildren: number;
+}): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = z
+    .object({
+      employeeId: z.uuid(),
+      declaredOn: z.iso.date(),
+      children: z.number().int().min(0).max(3),
+      disabledChildren: z.number().int().min(0).max(9),
+    })
+    .safeParse(input);
+  if (!p.success) return { error: 'Въведете датата на декларацията и броя деца.' };
+  const { employeeId, ...rest } = p.data;
+  const r = await saveChildReliefDeclaration(appPool, scope.tenant, employeeId, rest);
+  return r.ok ? {} : { error: r.error };
+}
+
+export async function removeChildRelief(input: {
+  employeeId: string;
+  year: number;
+}): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = z.object({ employeeId: z.uuid(), year: Year }).safeParse(input);
+  if (!p.success) return { error: 'Невалидни данни.' };
+  const r = await deleteChildReliefDeclaration(
+    appPool,
+    scope.tenant,
+    p.data.employeeId,
+    p.data.year,
+  );
   return r.ok ? {} : { error: r.error };
 }

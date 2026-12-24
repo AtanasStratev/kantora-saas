@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   bornBefore1960,
   calculatePay,
+  monthlyChildRelief,
   PayInputError,
   workingDaysBetween,
   type PayInput,
@@ -169,5 +170,38 @@ describe('calculatePay', () => {
   it('born before 1960 is decided by the date', () => {
     expect(bornBefore1960('1959-12-31')).toBe(true);
     expect(bornBefore1960('1960-01-01')).toBe(false);
+  });
+});
+
+describe('advance relief for children (ЗДБРБ 2026, ПЗР § 3, ал. 4–7)', () => {
+  const noSeniority = [
+    { baseSalary: '2000', seniorityPercent: '0', hoursPerDay: 8, workedDays: 20 },
+  ];
+  it('lowers what the tax is computed on; the tax base stays', () => {
+    // 2000 → employee 275.60, base 1724.40; − 255.65 = 1468.75; 10 % = 146.875 → 146.88
+    const r = calculatePay(
+      input({ periods: noSeniority, childRelief: { amount: '255.65', basis: '§ 3, ал. 4, т. 1' } }),
+    );
+    expect(r.taxBase).toBe('1724.40');
+    expect(amount(r, 'child_relief')).toBe('255.65');
+    expect(amount(r, 'taxed_base')).toBe('1468.75');
+    expect(r.tax).toBe('146.88');
+    // 2000 − 275.60 − 146.88
+    expect(r.net).toBe('1577.52');
+  });
+  it('up to the base (§ 3, ал. 6)', () => {
+    const r = calculatePay(
+      input({ periods: noSeniority, childRelief: { amount: '3000', basis: '§ 3, ал. 4' } }),
+    );
+    expect(amount(r, 'child_relief')).toBe('1724.40');
+    expect(r.tax).toBe('0.00');
+  });
+  it('monthly amounts by children', () => {
+    const a = { one: '255.65', two: '511.29', three: '766.94', disabledChild: '511.29' };
+    expect(monthlyChildRelief(1, 0, a)).toBe('255.65');
+    expect(monthlyChildRelief(3, 0, a)).toBe('766.94');
+    // two children, one of them with a disability: 511.29 + 511.29
+    expect(monthlyChildRelief(2, 1, a)).toBe('1022.58');
+    expect(monthlyChildRelief(0, 0, a)).toBe('0.00');
   });
 });

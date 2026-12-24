@@ -19,6 +19,7 @@ import { absences } from './absences';
 import { DatabaseError, type Pool } from 'pg';
 import type { FieldKeys } from './field-crypto';
 import { employee } from './employees';
+import { childReliefForMonth } from './child-relief';
 import { calendarsFor, payrollParametersOn } from './payroll-parameters';
 import type { ReportTenant } from './reports';
 import { withTenant } from './tenant';
@@ -318,8 +319,20 @@ export async function payPreview(
       error: `Кодът по КИД-2025 „${setting.kidDivision}“ го няма в приложение № 2 на закона за бюджета на ДОО.`,
     };
   }
+  // The advance relief for children goes on one labour contract: the earliest in force in the
+  // month (§ 3, ал. 5, т. 3: not at another employer; one contract here takes it).
+  const primary = emp.contracts
+    .filter((x) => {
+      const e = [x.endDate, x.terminatedOn].filter((v): v is string => v !== null).sort()[0];
+      return x.kind === 'labor' && x.startDate <= last && (e === undefined || e >= first);
+    })
+    .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.id.localeCompare(b.id))[0];
+  const relief =
+    primary?.id === k.id ? await childReliefForMonth(pool, tenant, emp.id, year, last) : null;
+  if (relief && 'error' in relief) return { ok: false, error: relief.error };
   try {
     const result = calculatePay({
+      ...(relief ? { childRelief: relief } : {}),
       workingDays: days.length,
       periods,
       items: [],

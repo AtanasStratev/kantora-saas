@@ -73,6 +73,11 @@ export type PayInput = {
   deductions: Deduction[];
   bornBefore1960: boolean;
   absences?: PayAbsences;
+  /**
+   * Advance use of the reliefs for children (ЗДБРБ 2026, ПЗР § 3, ал. 4–7): the monthly amount
+   * by the employee's declaration, taken off the tax base up to its size.
+   */
+  childRelief?: { amount: string; basis: string };
   params: {
     social: SocialRates;
     health: Split;
@@ -369,10 +374,31 @@ export function calculatePay(input: PayInput): PayResult {
     taxBase,
     'ЗДДФЛ, чл. 42, ал. 2: облагаемият доход минус осигуровките на служителя',
   );
+  // `tax_base` stays the base of чл. 42, ал. 2 (the annual base of чл. 25 sums it); the advance
+  // relief for children only lowers what the tax is computed on.
+  let taxedBase = taxBase;
+  if (input.childRelief && !d(input.childRelief.amount).isZero()) {
+    const relief = Decimal.min(d(input.childRelief.amount), taxBase);
+    line(
+      'child_relief',
+      'Облекчение за деца (авансово)',
+      relief,
+      relief.lessThan(input.childRelief.amount)
+        ? `${input.childRelief.basis}; до размера на основата (§ 3, ал. 6)`
+        : input.childRelief.basis,
+    );
+    taxedBase = taxBase.minus(relief);
+    line(
+      'taxed_base',
+      'Основа за данъка',
+      taxedBase,
+      'данъчната основа минус облекчението (§ 3, ал. 7)',
+    );
+  }
   const tax = line(
     'tax',
     'Данък върху доходите',
-    pct(taxBase, p.incomeTaxRate),
+    pct(taxedBase, p.incomeTaxRate),
     `ЗДДФЛ, чл. 42, ал. 4: ${bgPct(p.incomeTaxRate)} %`,
   );
 
@@ -429,4 +455,22 @@ export function bornBefore1960(birthDate: string): boolean {
 /** Working days of the month that fall within [from, to] (contract dates, inclusive). */
 export function workingDaysBetween(days: readonly string[], from: string, to: string | null) {
   return days.filter((x) => x >= from && (to === null || x <= to)).length;
+}
+
+export type ChildReliefMonthly = { one: string; two: string; three: string; disabledChild: string };
+
+/**
+ * The monthly amount of the advance relief for children (ЗДБРБ 2026, ПЗР § 3, ал. 4): by the
+ * number of children under 18 (3 = three or more) plus one amount per child with a disability.
+ */
+export function monthlyChildRelief(
+  children: number,
+  disabledChildren: number,
+  amounts: ChildReliefMonthly,
+): string {
+  const kids =
+    children <= 0
+      ? d(0)
+      : d(children === 1 ? amounts.one : children === 2 ? amounts.two : amounts.three);
+  return m(kids.plus(d(amounts.disabledChild).times(Math.max(0, disabledChildren))));
 }

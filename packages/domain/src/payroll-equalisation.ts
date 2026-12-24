@@ -100,7 +100,7 @@ const eur = (v: Decimal) => `${formatAmount(v)} €`;
 
 export function calculateEqualisation(
   year: number,
-  own: { base: string; tax: string },
+  own: { base: string; tax: string; advanceChildRelief?: string },
   input: EqualisationInput,
   p: EqualisationParams,
 ): EqualisationResult {
@@ -266,6 +266,15 @@ export function calculateEqualisation(
         reliefs = reliefs.plus(v);
       }
     }
+  }
+  const advance = d(own.advanceChildRelief ?? '');
+  if (!advance.isZero()) {
+    notes.push(
+      `Ползвано авансово облекчение за деца ${eur(advance)} (ЗДБРБ 2026, § 3, ал. 4). ` +
+        (lines.some((l) => l.code === 'relief_children' || l.code === 'relief_disabled_child')
+          ? 'Годишното облекчение е приложено.'
+          : 'Без годишното облекчение (данни и документи) данъкът върху него се удържа при изравняването.'),
+    );
   }
   const applied = Decimal.min(reliefs, base);
   if (reliefs.greaterThan(base)) {

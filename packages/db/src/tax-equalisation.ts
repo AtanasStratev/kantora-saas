@@ -332,22 +332,39 @@ export async function calculateTaxEqualisation(
         )
       ).rows;
     });
-    const own = new Map<string, { base: Decimal; tax: Decimal }>();
+    const own = new Map<string, { base: Decimal; tax: Decimal; advance: Decimal }>();
     for (const s of slips) {
       const d = PayrollSlipData.parse(JSON.parse(decryptField(keys, s.data_enc, slipCtx(co))));
       const base = d.lines.find((l) => l.code === 'tax_base')?.amount ?? '0';
-      const cur = own.get(s.employee_id) ?? { base: new Decimal(0), tax: new Decimal(0) };
-      own.set(s.employee_id, { base: cur.base.plus(base), tax: cur.tax.plus(d.tax) });
+      const advance = d.lines.find((l) => l.code === 'child_relief')?.amount ?? '0';
+      const cur = own.get(s.employee_id) ?? {
+        base: new Decimal(0),
+        tax: new Decimal(0),
+        advance: new Decimal(0),
+      };
+      own.set(s.employee_id, {
+        base: cur.base.plus(base),
+        tax: cur.tax.plus(d.tax),
+        advance: cur.advance.plus(advance),
+      });
     }
     const people = await equalisationPeople(pool, tenant, keys, year);
     const computed: { employeeId: string; line: EqualisationLine }[] = [];
     const problems: EqualisationProblem[] = [];
     for (const person of people) {
-      const o = own.get(person.employeeId) ?? { base: new Decimal(0), tax: new Decimal(0) };
+      const o = own.get(person.employeeId) ?? {
+        base: new Decimal(0),
+        tax: new Decimal(0),
+        advance: new Decimal(0),
+      };
       try {
         const r = calculateEqualisation(
           year,
-          { base: o.base.toFixed(2), tax: o.tax.toFixed(2) },
+          {
+            base: o.base.toFixed(2),
+            tax: o.tax.toFixed(2),
+            advanceChildRelief: o.advance.toFixed(2),
+          },
           person.input,
           p.params,
         );
