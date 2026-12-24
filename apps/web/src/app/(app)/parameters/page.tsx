@@ -1,5 +1,6 @@
 import { formatDate } from '@kantora/domain';
 import { withTenant } from '@kantora/db';
+import Link from 'next/link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
@@ -167,6 +168,14 @@ export default async function ParametersPage() {
         Ставки, прагове и курсове с дата на действие и официален източник. Системата не пресмята
         нищо със стойност без източник. Промени се правят само от поддръжката след проверка в
         официалния текст.
+      </p>
+      <p className="mb-4 text-sm">
+        <Link href="/parameters/saft" className="text-accent underline">
+          Номенклатури на НАП за SAF-T
+        </Link>{' '}
+        <span className="text-fg-muted">
+          (сметки, данъчни кодове, мерни единици, видове документи и др.)
+        </span>
       </p>
       {rows.length === 0 ? (
         <EmptyState

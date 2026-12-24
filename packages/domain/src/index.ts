@@ -41,3 +41,4 @@ export * from './payroll-register';
 export * from './payroll-posting';
 export * from './payroll-equalisation';
 export * from './pilot-compare';
+export * from './saft-nomenclature';
