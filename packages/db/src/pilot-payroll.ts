@@ -11,6 +11,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Pool } from 'pg';
 import { addAbsence } from './absences';
+import { saveChildReliefDeclaration } from './child-relief';
 import { createContract, createEmployee } from './employees';
 import type { FieldKeys } from './field-crypto';
 import { savePayrollSetting } from './payroll-preview';
@@ -44,6 +45,8 @@ export type PilotData = {
     documentNo: string;
     continuesPrevious: boolean;
   }[];
+  /** Optional: declarations for the advance child relief (ЗДБРБ 2026, ПЗР § 3, ал. 4). */
+  childRelief: { code: string; declaredOn: string; children: number; disabledChildren: number }[];
   results: PilotResult[];
 };
 
@@ -95,7 +98,22 @@ export function loadPilotDir(dir: string): PilotData {
       continuesPrevious: (r['продължение'] ?? '').toLowerCase() === 'да',
     };
   });
+  const childRelief = read(dir, 'deca.csv', false).map((r, i) => {
+    const where = `deca.csv, ред ${i + 2}`;
+    const children = Number(r['деца'] ?? '0');
+    const disabledChildren = Number(r['деца_с_увреждане'] || '0');
+    if (!Number.isInteger(children) || !Number.isInteger(disabledChildren)) {
+      throw new PilotDataError(`Броят деца е цяло число (${where}).`);
+    }
+    return {
+      code: r['код'] ?? '',
+      declaredOn: parsePilotDate(r['декларация_от'] ?? '', where),
+      children: Math.min(children, 3),
+      disabledChildren,
+    };
+  });
   return {
+    childRelief,
     company: { activityRow: firma['ред_дейност'] ?? '', kidDivision: firma['кид'] ?? '' },
     employees,
     absences,
@@ -151,6 +169,17 @@ export async function runPilot(
     if (!k.ok) return fail(e.code, k.error);
     codeOf.set(created.id, e.code);
     contractOf.set(e.code, k.id);
+  }
+  const employeeOf = new Map([...codeOf].map(([id, code]) => [code, id]));
+  for (const c of data.childRelief) {
+    const id = employeeOf.get(c.code);
+    if (!id) return fail(`deca.csv, ${c.code}`, 'няма такъв служител');
+    const r = await saveChildReliefDeclaration(pool, tenant, id, {
+      declaredOn: c.declaredOn,
+      children: c.children,
+      disabledChildren: c.disabledChildren,
+    });
+    if (!r.ok) fail(`deca.csv, ${c.code}`, r.error);
   }
   for (const a of data.absences) {
     const k = contractOf.get(a.code);

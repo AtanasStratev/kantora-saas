@@ -68,6 +68,13 @@ describe('comparison with the pilot (ADR-0053)', () => {
     expect(r.diffs).toEqual([]);
   });
 
+  it('the demo company matches the independent calculation (scripts/pilot-expected.py)', async () => {
+    const dir = join(process.cwd(), 'docs/pilot/demo-company');
+    const { r, report } = await compare(dir);
+    expect(r.compared).toBe(174);
+    expect(r.diffs, report).toEqual([]);
+  });
+
   const real = join(process.cwd(), 'pilot-data/payroll');
   it.skipIf(!existsSync(join(real, 'rezultati.csv')))(
     'the pilot’s data (pilot-data/payroll)',
