@@ -64,7 +64,13 @@ export default async function EmployeesPage() {
                     {PERSON_ID_LABEL[e.idKind]} …{e.personIdLast4}
                   </td>
                   <td className="px-2 py-1 text-right tabular-nums">{e.activeContracts}</td>
-                  <td className="px-2 py-1">{e.isActive ? 'активен' : 'неактивен'}</td>
+                  <td className="px-2 py-1">
+                    {!e.isActive
+                      ? 'неактивен'
+                      : e.activeContracts === 0
+                        ? 'без действащ договор'
+                        : 'активен'}
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -325,8 +325,11 @@ function Palette({
       open={mode !== null}
       onOpenChange={(o) => !o && onClose()}
       label="Командна палитра"
+      // Only what the user sees (labels, names, ЕИК) is searched: the item values are ids and
+      // paths, and a path's letters could match a query as a subsequence („изход“ found
+      // „/payroll/posting … счетоводството“ before „Изход“).
       filter={(value, search, keywords) =>
-        matchScore([value, ...(keywords ?? [])].join(' '), search) / 100
+        matchScore((keywords ?? []).join(' ') || value, search) / 100
       }
       overlayClassName="fixed inset-0 z-40 bg-overlay"
       contentClassName="fixed top-24 left-1/2 z-50 w-[36rem] max-w-[92vw] -translate-x-1/2 rounded border border-line-strong bg-surface-raised text-fg shadow-lg"
@@ -348,6 +351,7 @@ function Palette({
             {ctx.companies.length === 0 ? (
               <Command.Item
                 value="__new-company"
+                keywords={['нова фирма', 'създай фирма']}
                 onSelect={() => onNavigate('/companies')}
                 className={itemCls}
               >

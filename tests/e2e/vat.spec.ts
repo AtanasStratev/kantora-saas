@@ -240,7 +240,7 @@ test.describe('VAT documents, keyboard first', () => {
 
     // Reconciliation of the ledgers with the VAT accounts chosen in the settings.
     await page.goto('/vat');
-    await page.getByRole('link', { name: 'Равняване' }).click();
+    await page.getByRole('link', { name: 'Равняване', exact: true }).click();
     await expect(page).toHaveURL('/vat/reconciliation');
     await expect(page.getByTestId('rec-sales-ledger')).toHaveText('40,00');
     await expect(page.getByTestId('rec-sales-account')).toHaveText('40,00');
