@@ -58,10 +58,16 @@ export async function PayPreviewSection({
       ) : (
         <div className="mt-3">
           <p className="mb-2 text-sm text-fg-muted">
-            Отработени {r.workedDays} от {r.workingDays} работни дни (без отпуски и болнични: те
-            идват със следващата стъпка). Минимален осигурителен доход{' '}
-            {formatAmount(r.minInsurableIncome)} € (ред {r.activityRow}, група {r.group}). Нищо не
-            се записва.
+            Отработени {r.workedDays} от {r.workingDays} работни дни
+            {r.absentDays.paid_leave ? `; платен отпуск ${r.absentDays.paid_leave}` : ''}
+            {r.absentDays.sick_employer + r.absentDays.sick_noi
+              ? `; болничен ${r.absentDays.sick_employer + r.absentDays.sick_noi} (${r.absentDays.sick_employer} за сметка на работодателя)`
+              : ''}
+            {r.absentDays.unpaid_own + r.absentDays.unpaid_employer
+              ? `; неплатен отпуск ${r.absentDays.unpaid_own + r.absentDays.unpaid_employer}`
+              : ''}
+            . Минимален осигурителен доход {formatAmount(r.minInsurableIncome)} € (ред{' '}
+            {r.activityRow}, група {r.group}). Нищо не се записва.
           </p>
           <table className="w-full border-collapse text-sm" aria-label="Изчисление на заплатата">
             <thead>

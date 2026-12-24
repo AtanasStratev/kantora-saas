@@ -34,6 +34,31 @@ export type PayPeriod = {
   hoursPerDay: number;
   /** Days worked under these terms. */
   workedDays: number;
+  /** Days of paid annual leave under these terms (insured days for the minimum income). */
+  paidLeaveDays?: number;
+};
+
+/**
+ * Absences of the month (ADR-0047), counted in working days. Amounts per day come from the
+ * average daily gross (payroll-absence.ts).
+ */
+export type PayAbsences = {
+  /** КТ, чл. 177: paid annual leave at the average daily gross. */
+  paidLeave: { days: number; daily: string; basis: string };
+  /** КСО, чл. 40, ал. 5: the first working days of incapacity, paid by the employer. */
+  sickEmployer: {
+    percent: string;
+    /** One part per sick sheet, each from the average of its month of onset. */
+    parts: { days: number; daily: string; basis: string }[];
+  };
+  /** Days of incapacity paid by НОИ: health contribution by the employer (ЗЗО, чл. 40, ал. 1, т. 5). */
+  sickNoiDays: number;
+  /** Unpaid leave at the employee's request: health on half the minimum, employee pays (ЗЗО, чл. 40, ал. 1, т. 1, буква „б“). */
+  unpaidOwnDays: number;
+  /** Unpaid leave under КТ, чл. 167а or for downtime: the same, the employer pays. */
+  unpaidEmployerDays: number;
+  /** Minimum monthly insurable income of self-insured persons (ЗБДОО, чл. 9, буква „б“). */
+  minSelfInsured: string;
 };
 
 export type PayItem = { label: string; amount: string; insurable: boolean; taxable: boolean };
@@ -47,6 +72,7 @@ export type PayInput = {
   items: PayItem[];
   deductions: Deduction[];
   bornBefore1960: boolean;
+  absences?: PayAbsences;
   params: {
     social: SocialRates;
     health: Split;
@@ -87,12 +113,31 @@ function check(input: PayInput) {
     throw new PayInputError('Месецът няма работни дни.');
   }
   const worked = input.periods.reduce((s, p) => s + p.workedDays, 0);
-  if (input.periods.some((p) => !Number.isInteger(p.workedDays) || p.workedDays < 0)) {
-    throw new PayInputError('Отработените дни са цяло число, не по-малко от 0.');
+  const days = (n: number | undefined) => n === undefined || (Number.isInteger(n) && n >= 0);
+  if (input.periods.some((p) => !days(p.workedDays) || !days(p.paidLeaveDays))) {
+    throw new PayInputError('Дните са цяло число, не по-малко от 0.');
   }
-  if (worked > input.workingDays) {
+  const a = input.absences;
+  if (
+    a &&
+    ![
+      ...a.sickEmployer.parts.map((x) => x.days),
+      a.sickNoiDays,
+      a.unpaidOwnDays,
+      a.unpaidEmployerDays,
+    ].every(days)
+  ) {
+    throw new PayInputError('Дните са цяло число, не по-малко от 0.');
+  }
+  const leave = input.periods.reduce((s, p) => s + (p.paidLeaveDays ?? 0), 0);
+  if (a && a.paidLeave.days !== leave) {
+    throw new PayInputError('Дните платен отпуск по периоди не съвпадат с общия им брой.');
+  }
+  const sickDays = a ? a.sickEmployer.parts.reduce((s, x) => s + x.days, 0) : 0;
+  const absent = a ? leave + sickDays + a.sickNoiDays + a.unpaidOwnDays + a.unpaidEmployerDays : 0;
+  if (worked + absent > input.workingDays) {
     throw new PayInputError(
-      `Отработените дни (${worked}) са повече от работните дни в месеца (${input.workingDays}).`,
+      `Отработените дни и отсъствията (${worked + absent}) са повече от работните дни в месеца (${input.workingDays}).`,
     );
   }
   for (const p of input.periods) {
@@ -126,8 +171,13 @@ export function calculatePay(input: PayInput): PayResult {
     seniority = seniority.plus(
       d(per.baseSalary).times(per.seniorityPercent).dividedBy(100).times(share),
     );
+    // Paid leave days are days with contributions (Н-13, т. 16.1): they count for the minimum.
+    const insuredShare = d(per.workedDays + (per.paidLeaveDays ?? 0)).dividedBy(workingDays);
     minIncome = minIncome.plus(
-      d(p.minInsurableIncome).times(per.hoursPerDay).dividedBy(LEGAL_HOURS_PER_DAY).times(share),
+      d(p.minInsurableIncome)
+        .times(per.hoursPerDay)
+        .dividedBy(LEGAL_HOURS_PER_DAY)
+        .times(insuredShare),
     );
   }
   base = line(
@@ -140,6 +190,16 @@ export function calculatePay(input: PayInput): PayResult {
   if (!seniority.isZero()) {
     line('seniority', 'Клас прослужено време', seniority, 'НСОРЗ, чл. 12, ал. 1 и 8');
   }
+  const ab = input.absences;
+  const leavePay =
+    ab && ab.paidLeave.days > 0
+      ? line(
+          'paid_leave',
+          `Платен годишен отпуск (${ab.paidLeave.days} дни × ${bgMoney(d(ab.paidLeave.daily))})`,
+          roundHalfUp(d(ab.paidLeave.daily).times(ab.paidLeave.days)),
+          ab.paidLeave.basis,
+        )
+      : d(0);
   let insurableItems = d(0);
   let taxableItems = d(0);
   let otherItems = d(0);
@@ -152,22 +212,50 @@ export function calculatePay(input: PayInput): PayResult {
   const gross = line(
     'gross',
     'Брутно възнаграждение',
-    base.plus(seniority).plus(otherItems),
+    base.plus(seniority).plus(leavePay).plus(otherItems),
     'сбор',
   );
+  // КСО, чл. 40, ал. 5: an indemnity, not remuneration; insurable (Н-13, т. 21), not taxable.
+  let sickPay = d(0);
+  (ab?.sickEmployer.parts ?? [])
+    .filter((x) => x.days > 0)
+    .forEach((x, i) => {
+      sickPay = sickPay.plus(
+        line(
+          `sick_employer${i + 1}`,
+          `Болничен за сметка на работодателя (${x.days} дни × ${bgPct(ab?.sickEmployer.percent ?? '0')} % от ${bgMoney(d(x.daily))})`,
+          roundHalfUp(
+            d(x.daily)
+              .times(ab?.sickEmployer.percent ?? '0')
+              .dividedBy(100)
+              .times(x.days),
+          ),
+          x.basis,
+        ),
+      );
+    });
 
   // 2. Insurable income between the minimum and the maximum.
-  const worked = input.periods.reduce((s, x) => s + x.workedDays, 0);
-  const remuneration = base.plus(seniority).plus(insurableItems);
-  minIncome = worked === 0 ? d(0) : roundHalfUp(minIncome);
-  let insurable = Decimal.max(remuneration, minIncome);
+  const insuredDays = input.periods.reduce((s, x) => s + x.workedDays + (x.paidLeaveDays ?? 0), 0);
+  const remuneration = base.plus(seniority).plus(leavePay).plus(insurableItems);
+  minIncome = insuredDays === 0 ? d(0) : roundHalfUp(minIncome);
+  let insurable = Decimal.max(remuneration, minIncome).plus(sickPay);
   insurable = Decimal.min(insurable, d(p.maxInsurableIncome));
   line(
     'insurable',
     'Осигурителен доход',
     insurable,
-    `КСО, чл. 6, ал. 2 и 3: не по-малко от ${bgMoney(minIncome)} (минимален за дните и часовете, ЗБДОО, приложение № 1, забележка 1) и не повече от ${bgMoney(d(p.maxInsurableIncome))}`,
+    `КСО, чл. 6, ал. 2 и 3: не по-малко от ${bgMoney(minIncome)} (минимален за отработените дни и платения отпуск, по часовете, ЗБДОО, приложение № 1, забележка 1) и не повече от ${bgMoney(d(p.maxInsurableIncome))}${sickPay.isZero() ? '' : '; включва болничния за сметка на работодателя (Н-13, т. 21)'}`,
   );
+  // Health on part of the minimum income of self-insured persons, by days.
+  const healthBase = (share: Decimal, n: number) =>
+    roundHalfUp(
+      d(ab?.minSelfInsured ?? '0')
+        .times(share)
+        .times(n)
+        .dividedBy(workingDays),
+    );
+  const fullHealth = d(p.health.employer).plus(p.health.employee).toString();
 
   // 3. Contributions, per side and per group of образец 1.
   const pension = input.bornBefore1960
@@ -201,7 +289,16 @@ export function calculatePay(input: PayInput): PayResult {
     pct(insurable, p.health.employee),
     `ЗЗО, чл. 40, ал. 1, т. 1; закон за бюджета на НЗОК: ${bgPct(p.health.employee)} %`,
   );
-  const employee = eDoo.plus(eUpf).plus(eHealth);
+  const eUnpaid =
+    ab && ab.unpaidOwnDays > 0
+      ? line(
+          'employee_health_unpaid',
+          `Здравно осигуряване за неплатен отпуск (${ab.unpaidOwnDays} дни)`,
+          pct(healthBase(d('0.5'), ab.unpaidOwnDays), fullHealth),
+          `ЗЗО, чл. 40, ал. 1, т. 1, буква „б“: ${bgPct(fullHealth)} % върху половината от ${bgMoney(d(ab.minSelfInsured))} за дните, изцяло за сметка на служителя`,
+        )
+      : d(0);
+  const employee = eDoo.plus(eUpf).plus(eHealth).plus(eUnpaid);
   line('employee_total', 'Удръжки за осигуровки', employee, 'сбор');
 
   const rDoo = line(
@@ -236,7 +333,25 @@ export function calculatePay(input: PayInput): PayResult {
     pct(insurable, p.health.employer),
     `ЗЗО, чл. 40, ал. 1, т. 1; закон за бюджета на НЗОК: ${bgPct(p.health.employer)} %`,
   );
-  const employer = rDoo.plus(rTz).plus(rGvrs).plus(rUpf).plus(rHealth);
+  const rSick =
+    ab && ab.sickNoiDays > 0
+      ? line(
+          'employer_health_sick',
+          `Здравно осигуряване за дните болничен от НОИ (${ab.sickNoiDays} дни)`,
+          pct(healthBase(d(1), ab.sickNoiDays), p.health.employer),
+          `ЗЗО, чл. 40, ал. 1, т. 5: частта на работодателя (${bgPct(p.health.employer)} %) върху ${bgMoney(d(ab.minSelfInsured))} за дните`,
+        )
+      : d(0);
+  const rUnpaid =
+    ab && ab.unpaidEmployerDays > 0
+      ? line(
+          'employer_health_unpaid',
+          `Здравно осигуряване за неплатен отпуск по чл. 167а КТ или престой (${ab.unpaidEmployerDays} дни)`,
+          pct(healthBase(d('0.5'), ab.unpaidEmployerDays), fullHealth),
+          `ЗЗО, чл. 40, ал. 1, т. 1, буква „б“: ${bgPct(fullHealth)} % върху половината от ${bgMoney(d(ab.minSelfInsured))} за дните, за сметка на работодателя`,
+        )
+      : d(0);
+  const employer = rDoo.plus(rTz).plus(rGvrs).plus(rUpf).plus(rHealth).plus(rSick).plus(rUnpaid);
   line(
     'employer_total',
     'Осигуровки за сметка на работодателя',
@@ -245,7 +360,8 @@ export function calculatePay(input: PayInput): PayResult {
   );
 
   // 4. Tax.
-  const taxable = base.plus(seniority).plus(taxableItems);
+  // ЗДДФЛ, чл. 24, ал. 2, т. 14: the employer's sick pay is not taxable income.
+  const taxable = base.plus(seniority).plus(leavePay).plus(taxableItems);
   const taxBase = Decimal.max(taxable.minus(employee), 0);
   line(
     'tax_base',
@@ -264,8 +380,10 @@ export function calculatePay(input: PayInput): PayResult {
   const net = line(
     'net',
     'Нетно възнаграждение',
-    gross.minus(employee).minus(tax),
-    'брутно минус осигуровки и данък',
+    gross.plus(sickPay).minus(employee).minus(tax),
+    sickPay.isZero()
+      ? 'брутно минус осигуровки и данък'
+      : 'брутно плюс болничния минус осигуровки и данък',
   );
   let deductions = d(0);
   input.deductions.forEach((x, i) => {
@@ -284,6 +402,23 @@ export function calculatePay(input: PayInput): PayResult {
     payable: m(payable),
     lines,
   };
+}
+
+/**
+ * Base salary and seniority supplement earned for the worked days of a month, rounded as in
+ * the payroll: the remuneration of НСОРЗ, чл. 17 for the average daily gross.
+ */
+export function earnedForWorkedDays(periods: readonly PayPeriod[], workingDays: number): string {
+  let base = d(0);
+  let seniority = d(0);
+  for (const per of periods) {
+    const share = d(per.workedDays).dividedBy(workingDays);
+    base = base.plus(d(per.baseSalary).times(share));
+    seniority = seniority.plus(
+      d(per.baseSalary).times(per.seniorityPercent).dividedBy(100).times(share),
+    );
+  }
+  return m(roundHalfUp(base).plus(roundHalfUp(seniority)));
 }
 
 /** Born before 1 January 1960 (КСО, чл. 6, ал. 1, т. 1 и 2; чл. 127, ал. 1). */

@@ -22,6 +22,11 @@ export type PayrollParameters = {
   guaranteedClaimsRate: string;
   incomeTaxRate: string;
   civilContractExpenseRate: string;
+  minSelfInsured: string;
+  sickPayEmployerPercent: string;
+  sickPayEmployerDays: number;
+  annualLeaveMinDays: number;
+  unpaidLeaveServiceDays: number;
   social: SocialRates;
   health: Split;
   minIncome: MinIncomeTable;
@@ -37,6 +42,11 @@ const NUMERIC = {
   guaranteedClaimsRate: 'guaranteed_claims_rate',
   incomeTaxRate: 'income_tax_rate',
   civilContractExpenseRate: 'civil_contract_expense_rate',
+  minSelfInsured: 'min_insurable_income_self_insured',
+  sickPayEmployerPercent: 'sick_pay_employer_percent',
+  sickPayEmployerDays: 'sick_pay_employer_days',
+  annualLeaveMinDays: 'annual_leave_min_days',
+  unpaidLeaveServiceDays: 'unpaid_leave_service_days',
 } as const;
 const JSON_KEYS = {
   social: ['social_contribution_rates', SocialRates],
@@ -89,6 +99,11 @@ export async function payrollParametersOn(
       guaranteedClaimsRate: num(NUMERIC.guaranteedClaimsRate),
       incomeTaxRate: num(NUMERIC.incomeTaxRate),
       civilContractExpenseRate: num(NUMERIC.civilContractExpenseRate),
+      minSelfInsured: num(NUMERIC.minSelfInsured),
+      sickPayEmployerPercent: num(NUMERIC.sickPayEmployerPercent),
+      sickPayEmployerDays: Number(num(NUMERIC.sickPayEmployerDays)),
+      annualLeaveMinDays: Number(num(NUMERIC.annualLeaveMinDays)),
+      unpaidLeaveServiceDays: Number(num(NUMERIC.unpaidLeaveServiceDays)),
       social: json('social_contribution_rates', SocialRates),
       health: json('health_contribution_rate', Split),
       minIncome: json('min_insurable_income_table', MinIncomeTable),
@@ -102,4 +117,43 @@ export async function payrollParametersOn(
       ),
     },
   };
+}
+
+/**
+ * The non-working days of each year asked for, from the seeded calendars (ADR-0045).
+ * A year without a calendar is reported: working days are never guessed.
+ */
+export async function calendarsFor(
+  pool: Pool,
+  years: readonly number[],
+): Promise<
+  | { ok: true; isWorkingDay: (day: string) => boolean; yearDays: (y: number) => string[] }
+  | { ok: false; missing: number[] }
+> {
+  const want = [...new Set(years)].sort();
+  const r = await pool.query<{ y: number; j: unknown }>(
+    `SELECT extract(year FROM valid_from)::int AS y, value_json AS j FROM app.legal_parameter
+     WHERE key = 'non_working_days' AND extract(year FROM valid_from)::int = ANY($1)`,
+    [want],
+  );
+  const by = new Map(
+    r.rows.map((x) => [x.y, new Set(NonWorkingDays.parse(x.j).days.map((d) => d.date))]),
+  );
+  const missing = want.filter((y) => !by.has(y));
+  if (missing.length > 0) return { ok: false, missing };
+  const isWorkingDay = (day: string) => {
+    const off = by.get(Number(day.slice(0, 4)));
+    if (!off) throw new Error(`Няма календар за ${day.slice(0, 4)} г.`);
+    const w = new Date(`${day}T00:00:00Z`).getUTCDay();
+    return w !== 0 && w !== 6 && !off.has(day);
+  };
+  const yearDays = (y: number) => {
+    const out: string[] = [];
+    for (let t = Date.UTC(y, 0, 1); new Date(t).getUTCFullYear() === y; t += 86_400_000) {
+      const day = new Date(t).toISOString().slice(0, 10);
+      if (isWorkingDay(day)) out.push(day);
+    }
+    return out;
+  };
+  return { ok: true, isWorkingDay, yearDays };
 }

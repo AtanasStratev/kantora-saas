@@ -1,6 +1,10 @@
 'use server';
 import {
+  addAbsence,
   addContractTerm,
+  deleteAbsence,
+  setAnnualLeaveDays,
+  setLeaveEntitlement,
   createContract,
   createEmployee,
   savePayrollSetting,
@@ -137,5 +141,67 @@ export async function endContract(input: z.input<typeof Termination>): Promise<R
     p.data.date,
     p.data.basis,
   );
+  return r.ok ? {} : { error: r.error };
+}
+
+const AbsenceInput = z.object({
+  contractId: z.uuid(),
+  kind: text(20),
+  from: text(10),
+  to: text(10),
+  continuesPrevious: z.boolean(),
+  documentNo: text(60),
+});
+
+/** Leave and sick days (ADR-0047). */
+export async function addAbsenceEntry(input: z.input<typeof AbsenceInput>): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = AbsenceInput.safeParse(input);
+  if (!p.success) return { error: 'Невалидни данни.' };
+  const { contractId, ...rest } = p.data;
+  const r = await addAbsence(appPool, scope.tenant, contractId, rest);
+  return r.ok ? { id: r.id } : { error: r.error };
+}
+
+export async function removeAbsence(id: string): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  if (!z.uuid().safeParse(id).success) return { error: 'Невалидни данни.' };
+  const r = await deleteAbsence(appPool, scope.tenant, id);
+  return r.ok ? {} : { error: r.error };
+}
+
+const AnnualLeave = z.object({ contractId: z.uuid(), days: text(5) });
+
+export async function saveAnnualLeave(input: z.input<typeof AnnualLeave>): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = AnnualLeave.safeParse(input);
+  if (!p.success) return { error: 'Невалидни данни.' };
+  const r = await setAnnualLeaveDays(
+    appPool,
+    scope.tenant,
+    p.data.contractId,
+    p.data.days,
+    todaySofia(),
+  );
+  return r.ok ? {} : { error: r.error };
+}
+
+const Entitlement = z.object({
+  contractId: z.uuid(),
+  year: text(5),
+  days: text(5),
+  basis: text(300),
+});
+
+export async function saveEntitlement(input: z.input<typeof Entitlement>): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = Entitlement.safeParse(input);
+  if (!p.success) return { error: 'Невалидни данни.' };
+  const { contractId, ...rest } = p.data;
+  const r = await setLeaveEntitlement(appPool, scope.tenant, contractId, rest);
   return r.ok ? {} : { error: r.error };
 }

@@ -104,6 +104,8 @@ export type Contract = {
   terminationBasis: string;
   subject: string;
   amount: string | null;
+  /** Yearly days of paid leave agreed in the contract; null = the legal minimum. */
+  annualLeaveDays: number | null;
   terms: ContractTerm[];
 };
 
@@ -155,9 +157,10 @@ export async function employee(
       termination_basis: string;
       subject: string;
       amount_enc: string | null;
+      annual_leave_days: number | null;
     }>(
       `SELECT id, kind, number, signed_on::text, start_date::text, end_date::text,
-              terminated_on::text, termination_basis, subject, amount_enc
+              terminated_on::text, termination_basis, subject, amount_enc, annual_leave_days
        FROM app.employment_contract WHERE employee_id = $1 ORDER BY start_date DESC, created_at DESC`,
       [id],
     );
@@ -198,6 +201,7 @@ export async function employee(
         terminationBasis: k.termination_basis,
         subject: k.subject,
         amount: k.amount_enc ? decryptField(keys, k.amount_enc, ctx.amount(co)) : null,
+        annualLeaveDays: k.annual_leave_days,
         terms: terms.rows
           .filter((t) => t.contract_id === k.id)
           .map((t) => ({

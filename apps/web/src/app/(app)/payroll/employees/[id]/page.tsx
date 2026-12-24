@@ -15,6 +15,7 @@ import { appPool } from '@/lib/db';
 import { fieldKeys } from '@/lib/field-keys';
 import { EditEmployeeForm, EndContractForm, NewContractForm, NewTermForm } from '../forms';
 import { PayPreviewSection } from './pay-preview';
+import { AbsencesSection } from './absences-section';
 import { todaySofia } from '@/lib/fx/rates';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -142,6 +143,9 @@ export default async function EmployeePage({
                   </tbody>
                 </table>
               )}
+              {k.kind === 'labor' ? (
+                <AbsencesSection tenant={tenant} contract={k} canEdit={canEdit} />
+              ) : null}
               {k.kind === 'labor' ? (
                 <PayPreviewSection
                   tenant={tenant}

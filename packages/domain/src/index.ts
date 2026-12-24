@@ -35,3 +35,4 @@ export * from './financial-statements';
 export * from './employees';
 export * from './payroll-parameters';
 export * from './payroll-calc';
+export * from './payroll-absence';
