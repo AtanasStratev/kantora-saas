@@ -1,5 +1,11 @@
 'use server';
 import {
+  approveTaxEqualisation,
+  calculateTaxEqualisation,
+  deleteTaxEqualisationDraft,
+  postTaxEqualisation,
+  saveEqualisationInput,
+  type EqualisationProblem,
   postPayrollRun,
   savePayrollPostingSettings,
   approvePayrollRun,
@@ -19,7 +25,7 @@ import {
   terminateContract,
   updateEmployee,
 } from '@kantora/db';
-import { POSTING_ROLES, type PostingRole } from '@kantora/domain';
+import { EqualisationInput, POSTING_ROLES, type PostingRole } from '@kantora/domain';
 import { z } from 'zod';
 import { companyScope } from '@/lib/company-scope';
 import { appPool } from '@/lib/db';
@@ -314,4 +320,72 @@ export async function postRun(id: string): Promise<Result & { number?: number }>
   if (!z.uuid().safeParse(id).success) return { error: 'Невалидни данни.' };
   const r = await postPayrollRun(appPool, scope.tenant, id);
   return r.ok ? { number: r.number } : { error: r.error };
+}
+
+/** Annual tax equalisation (ADR-0051): owner and payroll calculate; accountants post. */
+const Year = z.number().int().min(2026).max(2100);
+
+export async function saveEqualisationData(input: {
+  year: number;
+  employeeId: string;
+  data: z.input<typeof EqualisationInput>;
+}): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = z
+    .object({ year: Year, employeeId: z.uuid(), data: EqualisationInput })
+    .safeParse(input);
+  if (!p.success) return { error: 'Невалидни данни: проверете сумите и датата.' };
+  const r = await saveEqualisationInput(
+    appPool,
+    scope.tenant,
+    fieldKeys(),
+    p.data.year,
+    p.data.employeeId,
+    p.data.data,
+  );
+  return r.ok ? {} : { error: r.error };
+}
+
+export async function calculateEqualisation(input: {
+  year: number;
+  reason: string;
+}): Promise<Result | { error: string; problems: EqualisationProblem[] }> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = z.object({ year: Year, reason: z.string().max(300) }).safeParse(input);
+  if (!p.success) return { error: 'Невалидни данни.' };
+  const r = await calculateTaxEqualisation(
+    appPool,
+    scope.tenant,
+    fieldKeys(),
+    p.data.year,
+    p.data.reason,
+  );
+  if (r.ok) return { id: r.id };
+  return r.problems ? { error: r.error, problems: r.problems } : { error: r.error };
+}
+
+export async function approveEqualisation(id: string): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  if (!z.uuid().safeParse(id).success) return { error: 'Невалидни данни.' };
+  const r = await approveTaxEqualisation(appPool, scope.tenant, fieldKeys(), id);
+  return r.ok ? {} : { error: r.error };
+}
+
+export async function deleteEqualisationDraft(id: string): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  if (!z.uuid().safeParse(id).success) return { error: 'Невалидни данни.' };
+  const r = await deleteTaxEqualisationDraft(appPool, scope.tenant, id);
+  return r.ok ? {} : { error: r.error };
+}
+
+export async function postEqualisation(id: string): Promise<Result> {
+  const scope = await companyScope('accounting.post');
+  if ('error' in scope) return { error: scope.error };
+  if (!z.uuid().safeParse(id).success) return { error: 'Невалидни данни.' };
+  const r = await postTaxEqualisation(appPool, scope.tenant, id);
+  return r.ok ? {} : { error: r.error };
 }

@@ -36,6 +36,12 @@ const NAV = [
     payrollOnly: true,
   },
   {
+    href: '/payroll/equalisation',
+    label: 'Годишно изравняване',
+    key: 'goPayrollEqualisation' as const,
+    payrollOnly: true,
+  },
+  {
     href: '/payroll/posting',
     label: 'Заплати в счетоводството',
     key: 'goPayrollPosting' as const,
@@ -144,6 +150,7 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
           KeyZ: '/payroll/employees',
           KeyW: '/payroll/runs',
           KeyU: '/payroll/posting',
+          KeyX: '/payroll/equalisation',
         }[e.code];
         if (target) {
           e.preventDefault();

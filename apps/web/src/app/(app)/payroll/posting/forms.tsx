@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Button, ErrorText, inputClass } from '@/components/ui';
-import { postRun, savePostingSettings } from '../../payroll-actions';
+import { postEqualisation, postRun, savePostingSettings } from '../../payroll-actions';
 
 /** Which accounts the payroll register posts to (ADR-0050). */
 export function PostingSettingsForm({
@@ -108,6 +108,40 @@ export function PostRunButton({
         confirmLabel="Осчетоводи"
         onConfirm={() =>
           void postRun(id).then((r) => {
+            if (r.error !== undefined) setError(r.error);
+            router.refresh();
+          })
+        }
+      />
+      <ErrorText>{error}</ErrorText>
+    </span>
+  );
+}
+
+export function PostEqualisationButton({
+  id,
+  label,
+  date,
+}: {
+  id: string;
+  label: string;
+  date: string;
+}) {
+  const router = useRouter();
+  const [error, setError] = useState('');
+  return (
+    <span>
+      <ConfirmDialog
+        trigger={
+          <Button inline aria-label={`Осчетоводи ${label}`}>
+            Осчетоводи…
+          </Button>
+        }
+        title={`Осчетоводяване на ${label}`}
+        description={`Статия с дата ${date} между задълженията към персонала и за данъка; статията на заменена версия се сторнира.`}
+        confirmLabel="Осчетоводи"
+        onConfirm={() =>
+          void postEqualisation(id).then((r) => {
             if (r.error !== undefined) setError(r.error);
             router.refresh();
           })

@@ -39,3 +39,4 @@ export * from './payroll-absence';
 export * from './payroll-civil';
 export * from './payroll-register';
 export * from './payroll-posting';
+export * from './payroll-equalisation';

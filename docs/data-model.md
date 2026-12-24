@@ -50,6 +50,8 @@ erDiagram
   payroll_run ||--o{ payslip : has
   company ||--o| payroll_posting_setting : has
   payroll_run }o--o| journal_entry : posted_as
+  company ||--o{ tax_equalisation : has
+  tax_equalisation ||--o{ tax_equalisation_line : has
 ```
 
 ## 2. Основа (Фаза 1)
@@ -152,6 +154,9 @@ erDiagram
 | `contract_term` | contract_id, valid_from, position_name, position_code (НКПД), salary_enc, hours_per_day, seniority_percent (клас, ADR-0046), agreement_no: условията на трудовия договор по дата (ADR-0044) |
 | `payroll_run` | year, month, version, status (draft, approved, superseded), reason, approved_at/by: ведомост по месец във версии; одобрената не се променя (ADR-0049) |; posting (сборове за статията), entry_id, reversal_entry_id (ADR-0050)
 | `payroll_posting_setting` | company, 10 сметки по роли: в коя сметка отива всяка сума от ведомостта (ADR-0050) |
+| `tax_equalisation` | year, version, status, reason, posting (за удържане / за връщане), entry_id, reversal_entry_id: годишно изравняване по чл. 49 ЗДДФЛ (ADR-0051) |
+| `tax_equalisation_line` | изравняване, служител, data_enc: изчислението на човек (криптирано) |
+| `tax_equalisation_input` | година, служител, data_enc: служебна бележка и облекчения (криптирано) |
 | `payroll_slip` | run_id, employee_id, contract_id, kind, position, data_enc: фиш с криптирано изчисление (ADR-0049) |
 | `civil_payment` | contract_id, paid_on, amount_enc, insured_elsewhere, other_insurable_enc, self_insured_declared, withhold_q4, document_no: плащания по граждански договори; сумите са криптирани (ADR-0048) |
 | `absence` | contract_id, kind (paid_leave, sick, unpaid_own, unpaid_employer), from_date, to_date, continues_previous, document_no: отпуски и болнични без застъпване (ADR-0047) |

@@ -1,12 +1,16 @@
 import { can, formatAmount, isRole, PAYROLL_STATUS_LABEL, postingSides } from '@kantora/domain';
-import { payrollPostingQueue, payrollPostingSettings } from '@kantora/db';
+import {
+  payrollPostingQueue,
+  payrollPostingSettings,
+  taxEqualisationPostingQueue,
+} from '@kantora/db';
 import Link from 'next/link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { loadAccounts } from '@/lib/ledger-data';
 import { monthName } from '@/lib/payroll-register';
-import { PostingSettingsForm, PostRunButton } from './forms';
+import { PostEqualisationButton, PostingSettingsForm, PostRunButton } from './forms';
 
 /**
  * The payroll register in the ledger (ADR-0050): the accounts and the approved versions to
@@ -28,9 +32,10 @@ export default async function PayrollPostingPage() {
   }
   const tenant = { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id };
   const canPost = can(role, 'accounting.post');
-  const [settings, queue, accounts] = await Promise.all([
+  const [settings, queue, eqQueue, accounts] = await Promise.all([
     payrollPostingSettings(appPool, tenant),
     payrollPostingQueue(appPool, tenant),
+    taxEqualisationPostingQueue(appPool, tenant),
     loadAccounts(tenant),
   ]);
   return (
@@ -101,6 +106,64 @@ export default async function PayrollPostingPage() {
                 </tr>
               );
             })}
+          </tbody>
+        </table>
+      )}
+
+      <h2 className="mb-2 text-base font-semibold">Годишно изравняване на данъка</h2>
+      {eqQueue.length === 0 ? (
+        <p className="mb-6 text-sm text-fg-muted">Още няма одобрено изравняване.</p>
+      ) : (
+        <table
+          className="mb-6 w-full border-collapse text-sm"
+          aria-label="Изравнявания за осчетоводяване"
+        >
+          <thead>
+            <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
+              <th className="px-2 py-1 font-normal">Година</th>
+              <th className="px-2 py-1 font-normal">Версия</th>
+              <th className="px-2 py-1 text-right font-normal">За удържане (€)</th>
+              <th className="px-2 py-1 text-right font-normal">За връщане (€)</th>
+              <th className="px-2 py-1 font-normal">Статия</th>
+              <th className="px-2 py-1 font-normal">Действие</th>
+            </tr>
+          </thead>
+          <tbody>
+            {eqQueue.map((x) => (
+              <tr key={x.id} className="border-b border-line align-top">
+                <td className="px-2 py-1">{x.year}</td>
+                <td className="px-2 py-1">
+                  {x.version} ({PAYROLL_STATUS_LABEL[x.status]})
+                </td>
+                <td className="px-2 py-1 text-right tabular-nums">
+                  {x.posting ? formatAmount(x.posting.withhold) : '—'}
+                </td>
+                <td className="px-2 py-1 text-right tabular-nums">
+                  {x.posting ? formatAmount(x.posting.refund) : '—'}
+                </td>
+                <td className="px-2 py-1">
+                  {x.entryNumber !== null ? `№ ${x.entryNumber}` : '—'}
+                  {x.reversalNumber !== null ? `, сторно № ${x.reversalNumber}` : ''}
+                </td>
+                <td className="px-2 py-1">
+                  {x.todo === 'post' && canPost ? (
+                    <PostEqualisationButton
+                      id={x.id}
+                      label={`изравняването за ${x.year} г., версия ${x.version}`}
+                      date={`31.01.${x.year + 1} г.`}
+                    />
+                  ) : x.todo === 'post' ? (
+                    'чака осчетоводяване'
+                  ) : x.todo === 'reverse' ? (
+                    'сторно с новата версия'
+                  ) : x.entryNumber !== null ? (
+                    'осчетоводено'
+                  ) : (
+                    'няма разлики'
+                  )}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       )}

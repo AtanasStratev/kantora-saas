@@ -30,6 +30,7 @@ export type ShortcutId =
   | 'goEmployees'
   | 'goPayrollRuns'
   | 'goPayrollPosting'
+  | 'goPayrollEqualisation'
   | 'goRates'
   | 'newEntry'
   | 'entryTemplate'
@@ -181,6 +182,13 @@ export const SHORTCUTS: Shortcut[] = [
     keys: ['g', 'u'],
     sequence: true,
     label: 'Към осчетоводяването на заплатите',
+    group: 'Навигация',
+  },
+  {
+    id: 'goPayrollEqualisation',
+    keys: ['g', 'x'],
+    sequence: true,
+    label: 'Към годишното изравняване на данъка',
     group: 'Навигация',
   },
   {
