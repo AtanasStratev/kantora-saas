@@ -18,7 +18,8 @@
  * - чл. 48, ал. 1: tax 10 % of the base; ал. 5–6 of чл. 49: the difference to the tax withheld
  *   is withheld from or refunded to the person by 31 January.
  * The fixed amounts of чл. 18 (disability), 22в (children) and 22г (child with a disability)
- * are parameters by year; a year without them refuses those reliefs instead of guessing.
+ * are parameters by year (for 2026: ЗДБРБ 2026, ПЗР § 3, and the ЗДДФЛ text until 31.12.2026);
+ * a year without them refuses those reliefs instead of guessing.
  */
 import Decimal from 'decimal.js';
 import { z } from 'zod';

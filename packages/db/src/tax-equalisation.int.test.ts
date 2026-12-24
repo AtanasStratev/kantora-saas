@@ -195,7 +195,7 @@ describe('annual tax equalisation (ADR-0051)', () => {
     expect(people.map((p) => p.fullName)).toEqual(['Анна Трудова']);
   });
 
-  it('the year with another employer and a relief; encrypted; fixed reliefs refused', async () => {
+  it('the year with another employer and reliefs; the draft is recalculated; encrypted', async () => {
     const base = {
       ...EMPTY_EQUALISATION_INPUT,
       otherEmployerBase: '1000',
@@ -207,9 +207,12 @@ describe('annual tax equalisation (ADR-0051)', () => {
     expect(
       (await saveEqualisationInput(app, owner, keys, 2026, anna, { ...base, children: 1 })).ok,
     ).toBe(true);
-    const refused = await calculateTaxEqualisation(app, owner, keys, 2026, '');
-    expect(refused.ok).toBe(false);
-    expect(!refused.ok && refused.problems?.[0]?.error).toContain('за деца (чл. 22в)');
+    // 2026 amounts from ЗДБРБ 2026, § 3 (migration 20261224180000): one child 3067.75 €.
+    const kids = await calculateTaxEqualisation(app, owner, keys, 2026, '');
+    if (!kids.ok) throw new Error(JSON.stringify(kids));
+    const k = (await taxEqualisation(app, owner, keys, kids.id))?.lines[0];
+    expect(k?.lines.find((l) => l.code === 'relief_children')?.amount).toBe('3067.75');
+    expect(k?.reliefs).toBe('3167.75');
 
     expect((await saveEqualisationInput(app, owner, keys, 2026, anna, base)).ok).toBe(true);
     const r = await calculateTaxEqualisation(app, owner, keys, 2026, '');
