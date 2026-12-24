@@ -1,4 +1,5 @@
 import { can, isRole } from '@kantora/domain';
+import Link from 'next/link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { loadAccounts } from '@/lib/ledger-data';
@@ -40,6 +41,12 @@ export default async function AccountsPage() {
           Шаблонът и вносът на сметкоплана идват с данните от пилотната кантора. Засега сметките се
           добавят ръчно. Отметнатата аналитичност е задължителна при осчетоводяване по сметката (за
           статиите оттук нататък).
+        </p>
+        <p className="mb-4 text-sm">
+          <Link href="/accounts/saft" className="text-accent underline">
+            Съпоставяне със SAF-T
+          </Link>{' '}
+          <span className="text-fg-muted">(кодове на сметките по номенклатурата на НАП)</span>
         </p>
         {accounts.length === 0 ? (
           <EmptyState
