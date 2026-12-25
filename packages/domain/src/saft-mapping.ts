@@ -137,6 +137,13 @@ export type SaftIssue = {
 export type SaftReadinessInput = {
   version: string | null;
   companyEik: string | null;
+  /**
+   * The header data the books do not hold (ADR-0057): address, contact and group status.
+   * Undefined skips the check (callers that only look at the chart).
+   */
+  hasProfile?: boolean;
+  /** Active bank accounts of the company (Header/Company/BankAccount is mandatory). */
+  bankAccounts?: number;
   /** Codes of kind "account" in the version in force. */
   nraAccounts: ReadonlySet<string>;
   accounts: {
@@ -156,6 +163,7 @@ export type SaftReadinessInput = {
     vatNumber: string | null;
     country: string;
     address: string;
+    city?: string | null;
   }[];
 };
 
@@ -178,6 +186,23 @@ export function saftReadiness(i: SaftReadinessInput): SaftIssue[] {
       code: 'company_eik',
       message: 'Фирмата няма ЕИК (RegistrationNumber в заглавната част).',
       href: '/companies',
+    });
+  }
+  if (i.hasProfile === false) {
+    out.push({
+      severity: 'error',
+      code: 'company_profile',
+      message:
+        'Липсват адресът, лицето за контакт или групата на фирмата (заглавната част на файла).',
+      href: '/saft#company',
+    });
+  }
+  if (i.bankAccounts === 0) {
+    out.push({
+      severity: 'error',
+      code: 'company_bank',
+      message: 'Фирмата няма активна банкова сметка (задължителна в заглавната част).',
+      href: '/bank',
     });
   }
   const accounts = i.accounts.filter((a) => a.isActive);
@@ -226,11 +251,19 @@ export function saftReadiness(i: SaftReadinessInput): SaftIssue[] {
         href: `/counterparties/${c.id}`,
       });
     }
-    if (!c.address.trim()) {
+    if (c.city !== undefined && !c.city?.trim()) {
+      // S.AD.5: City is mandatory in every address of the file.
+      out.push({
+        severity: 'error',
+        code: 'party_no_city',
+        message: `Контрагент ${c.name}: няма населено място (задължително в SAF-T).`,
+        href: `/counterparties/${c.id}`,
+      });
+    } else if (!c.address.trim()) {
       out.push({
         severity: 'warning',
         code: 'party_no_address',
-        message: `Контрагент ${c.name}: няма адрес (населеното място е задължително в SAF-T).`,
+        message: `Контрагент ${c.name}: няма адрес (улица и номер).`,
         href: `/counterparties/${c.id}`,
       });
     }

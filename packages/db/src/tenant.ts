@@ -48,11 +48,14 @@ export async function withTenant<T>(
   pool: Pool,
   ctx: TenantContext,
   fn: (client: PoolClient) => Promise<T>,
+  opts: { snapshot?: boolean } = {},
 ): Promise<T> {
   const c = TenantContext.parse(ctx);
   const client = await pool.connect();
   try {
-    await client.query('BEGIN');
+    // `snapshot`: one read-only view of the data for the whole transaction, for files that
+    // are read with many queries and must agree with themselves (SAF-T, ADR-0057).
+    await client.query(opts.snapshot ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'BEGIN');
     await client.query(
       `SELECT set_config('app.user_id', $1, true),
               set_config('app.office_id', $2, true),

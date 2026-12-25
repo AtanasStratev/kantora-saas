@@ -6,6 +6,7 @@ import { Button, ErrorText, Field } from '@/components/ui';
 import {
   createCostObject,
   createCounterparty,
+  saveCounterpartySaft,
   setAccountNeed,
   setCostObjectActive,
   setCounterpartyActive,
@@ -27,6 +28,7 @@ export function NewCounterpartyForm() {
       eik: String(d.get('cp-eik')),
       vatNumber: String(d.get('cp-vat')),
       address: String(d.get('cp-address')),
+      city: String(d.get('cp-city')),
     });
     setBusy(false);
     if (r.error !== undefined) {
@@ -50,7 +52,8 @@ export function NewCounterpartyForm() {
         hint="9 цифри (13 за клон). Контролната цифра още не се проверява."
       />
       <Field label="ДДС номер" id="cp-vat" autoComplete="off" hint="Напр. BG и цифрите" />
-      <Field label="Адрес" id="cp-address" autoComplete="off" />
+      <Field label="Населено място" id="cp-city" autoComplete="off" hint="Задължително в SAF-T" />
+      <Field label="Адрес" id="cp-address" autoComplete="off" hint="Улица и номер" />
       <Button type="submit" disabled={busy}>
         {busy ? 'Запис…' : 'Добави контрагент'}
       </Button>
@@ -158,5 +161,65 @@ export function AccountNeed({
       checked={checked}
       save={(value) => setAccountNeed({ accountId, need, value })}
     />
+  );
+}
+
+/** Населено място and "свързано лице" for SAF-T (S.AD.5, S.C.7; ADR-0057). */
+export function CounterpartySaftForm({
+  id,
+  city,
+  relatedParty,
+}: {
+  id: string;
+  city: string | null;
+  relatedParty: boolean;
+}) {
+  const router = useRouter();
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [related, setRelated] = useState(relatedParty);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    setSaved(false);
+    const d = new FormData(e.currentTarget);
+    const r = await saveCounterpartySaft({
+      id,
+      city: String(d.get('cp-saft-city') ?? ''),
+      relatedParty: related,
+    });
+    setBusy(false);
+    if (r.error !== undefined) {
+      setError(r.error);
+      return;
+    }
+    setSaved(true);
+    router.refresh();
+  }
+
+  return (
+    <form onSubmit={onSubmit} noValidate className="max-w-md">
+      <ErrorText>{error}</ErrorText>
+      <Field
+        label="Населено място"
+        id="cp-saft-city"
+        defaultValue={city ?? ''}
+        autoComplete="off"
+        maxLength={35}
+        hint="Задължително за всеки контрагент във файла"
+      />
+      <Checkbox label="Свързано лице" defaultChecked={relatedParty} onCheckedChange={setRelated} />
+      <Button type="submit" disabled={busy}>
+        {busy ? 'Запис…' : 'Запиши'}
+      </Button>
+      {saved ? (
+        <span role="status" className="ml-2 text-sm text-positive">
+          Записано.
+        </span>
+      ) : null}
+    </form>
   );
 }

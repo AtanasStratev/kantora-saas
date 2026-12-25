@@ -1,6 +1,6 @@
 'use server';
 import { parseEik, parseVatNumber } from '@kantora/domain';
-import { withTenant } from '@kantora/db';
+import { setCounterpartySaft, withTenant } from '@kantora/db';
 import { DatabaseError } from 'pg';
 import { z } from 'zod';
 import { companyScope } from '@/lib/company-scope';
@@ -29,8 +29,10 @@ const CounterpartyInput = z.object({
   eik: z.string().max(40),
   vatNumber: z.string().max(40),
   address: z.string().trim().max(300, 'Адресът е твърде дълъг.'),
+  /** Населено място: mandatory in every SAF-T address (S.AD.5, ADR-0057). */
+  city: z.string().trim().max(35, 'Населеното място е до 35 знака (SAF-T).').optional(),
 });
-export type CounterpartyInput = z.infer<typeof CounterpartyInput>;
+export type CounterpartyInput = z.input<typeof CounterpartyInput>;
 
 /** Accountants create counterparties while entering documents (no detour to a manager). */
 export async function createCounterparty(
@@ -47,8 +49,8 @@ export async function createCounterparty(
   try {
     return await withTenant(appPool, scope.tenant, async (c) => {
       const r = await c.query<{ id: string }>(
-        `INSERT INTO app.counterparty (office_id, company_id, name, eik, vat_number, address)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        `INSERT INTO app.counterparty (office_id, company_id, name, eik, vat_number, address, city)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
         [
           scope.tenant.officeId,
           scope.tenant.companyId,
@@ -56,6 +58,7 @@ export async function createCounterparty(
           eik.value,
           vat.value,
           p.data.address,
+          p.data.city || null,
         ],
       );
       const id = r.rows[0]?.id;
@@ -64,6 +67,30 @@ export async function createCounterparty(
     });
   } catch (err) {
     return dbError(err, `Контрагент с ЕИК ${eik.value ?? ''} вече има в тази фирма.`);
+  }
+}
+
+const CounterpartySaft = z.object({
+  id: z.uuid(),
+  city: z.string().trim().max(35, 'Населеното място е до 35 знака (SAF-T).'),
+  relatedParty: z.boolean(),
+});
+
+/** Населено място and "свързано лице" of a counterparty, for SAF-T (ADR-0057). */
+export async function saveCounterpartySaft(
+  input: z.input<typeof CounterpartySaft>,
+): Promise<Result> {
+  const scope = await companyScope('accounting.post');
+  if ('error' in scope) return { error: scope.error };
+  const p = CounterpartySaft.safeParse(input);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? 'Невалидни данни.' };
+  try {
+    const ok = await withTenant(appPool, scope.tenant, (c) =>
+      setCounterpartySaft(c, p.data.id, p.data.city || null, p.data.relatedParty),
+    );
+    return ok ? {} : { error: 'Контрагентът не е намерен.' };
+  } catch (err) {
+    return dbError(err, '');
   }
 }
 

@@ -1,0 +1,186 @@
+import { can, isRole, saftMonthlyFileName } from '@kantora/domain';
+import { saftCompanyProfile, saftReadinessFor, saftVersionOn, withTenant } from '@kantora/db';
+import Link from 'next/link';
+import { EmptyState } from '@/components/ui';
+import { getAppContext } from '@/lib/context';
+import { appPool } from '@/lib/db';
+import type { SaftProfileInput } from '../saft-actions';
+import { SaftProfileForm } from './forms';
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** The monthly SAF-T file of the selected period (phase 8 step 5, ADR-0057). */
+export default async function SaftPage() {
+  const ctx = await getAppContext();
+  const role = ctx.office?.role;
+  if (!ctx.office || !ctx.company || !ctx.period) {
+    return (
+      <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
+    );
+  }
+  if (!isRole(role) || !can(role, 'accounting.view')) {
+    return (
+      <EmptyState
+        title="Нямате достъп до счетоводството"
+        next="Обърнете се към собственика на кантората."
+      />
+    );
+  }
+  const period = ctx.period;
+  const from = `${period.year}-${pad(period.month)}-01`;
+  const to = `${period.year}-${pad(period.month)}-${pad(new Date(Date.UTC(period.year, period.month, 0)).getUTCDate())}`;
+
+  const data = await withTenant(
+    appPool,
+    { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id },
+    async (c) => {
+      const version = await saftVersionOn(c, from);
+      const profile = await saftCompanyProfile(c);
+      const eik = (
+        await c.query<{ eik: string | null }>(
+          'SELECT eik FROM app.company WHERE id = app.current_company_id()',
+        )
+      ).rows[0]?.eik;
+      const latest = (
+        await c.query<{ version: string }>(
+          'SELECT version FROM app.saft_nomenclature_set ORDER BY valid_from DESC LIMIT 1',
+        )
+      ).rows[0]?.version;
+      const nom = async (kind: string) =>
+        latest
+          ? (
+              await c.query<{ code: string; name: string }>(
+                `SELECT code, name FROM app.saft_nomenclature WHERE version = $1 AND kind = $2
+                 ORDER BY ${kind === 'region' ? 'code' : 'name'}`,
+                [latest, kind],
+              )
+            ).rows
+          : [];
+      const regions = (await nom('region')).map((r) => ({
+        code: r.code,
+        name: `${r.code} ${r.name}`,
+      }));
+      // The NRA country list has English names only; the code comes first.
+      const countries = (await nom('country'))
+        .filter((r) => r.code !== 'BG')
+        .map((r) => ({ code: r.code, name: `${r.code} ${r.name}` }));
+      const readiness = version ? await saftReadinessFor(c, from, to) : null;
+      return { version, profile, eik, regions, countries, readiness };
+    },
+  );
+
+  const { version, profile, eik, regions, countries, readiness } = data;
+  const canEdit = can(role, 'company.edit');
+  const errors = readiness?.issues.filter((i) => i.severity === 'error') ?? [];
+  const warnings = readiness?.issues.filter((i) => i.severity === 'warning') ?? [];
+  const initial: SaftProfileInput = {
+    street: profile?.street ?? '',
+    number: profile?.number ?? '',
+    city: profile?.city ?? '',
+    postalCode: profile?.postalCode ?? '',
+    region: profile?.region ?? '',
+    contactFirstName: profile?.contactFirstName ?? '',
+    contactLastName: profile?.contactLastName ?? '',
+    contactPhone: profile?.contactPhone ?? '',
+    contactEmail: profile?.contactEmail ?? '',
+    groupStatus: profile?.groupStatus ?? '5',
+    parentKind: profile?.parentNameForeign ? 'foreign' : 'bg',
+    parentNameBg: profile?.parentNameBg ?? '',
+    parentEikBg: profile?.parentEikBg ?? '',
+    parentNameForeign: profile?.parentNameForeign ?? '',
+    parentNameForeignLatin: profile?.parentNameForeignLatin ?? '',
+    parentCountry: profile?.parentCountry ?? '',
+  };
+  const monthLabel = `${pad(period.month)}.${period.year}`;
+
+  return (
+    <div className="max-w-4xl">
+      <h1 className="mb-1 text-xl font-semibold">SAF-T месечен файл — {ctx.company.name}</h1>
+      <p className="mb-4 text-sm text-fg-muted">
+        Стандартният одитен файл за данъчни цели за {monthLabel}: главна книга, контрагенти, фактури
+        по дневниците по ДДС и плащания. Кодовете на сметките се задават в{' '}
+        <Link href="/accounts/saft" className="text-accent underline">
+          съпоставянето със SAF-T
+        </Link>
+        . Файлът се проверява срещу схемата на НАП преди подаване в портала на НАП.
+      </p>
+
+      <section aria-labelledby="file" className="mb-6 rounded border border-line p-3">
+        <h2 id="file" className="mb-2 font-semibold">
+          Файл за {monthLabel}
+        </h2>
+        {!version ? (
+          <p className="text-sm">
+            За {monthLabel} няма заредена версия на SAF-T. Месечният файл се подава за периодите от
+            влизането в сила на версията, заредена в програмата.
+          </p>
+        ) : (
+          <>
+            {readiness && readiness.issues.length > 0 ? (
+              <>
+                <p className="mb-2 text-sm">
+                  {errors.length} {errors.length === 1 ? 'пречка' : 'пречки'} за генериране,{' '}
+                  {warnings.length} {warnings.length === 1 ? 'предупреждение' : 'предупреждения'}.
+                </p>
+                <ul className="mb-3 max-h-64 overflow-auto text-sm">
+                  {[...errors, ...warnings].map((i, n) => (
+                    <li key={n} className="flex gap-2 border-t border-line py-1">
+                      <span className={i.severity === 'error' ? 'text-negative' : 'text-warning'}>
+                        {i.severity === 'error' ? 'Пречка' : 'Внимание'}
+                      </span>
+                      {i.href ? (
+                        <Link href={i.href} className="underline">
+                          {i.message}
+                        </Link>
+                      ) : (
+                        <span>{i.message}</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="mb-3 text-sm text-positive">Нищо не липсва за този период.</p>
+            )}
+            {errors.length === 0 && eik ? (
+              <p>
+                <a
+                  href={`/saft-export?year=${period.year}&month=${period.month}`}
+                  className="inline-block rounded bg-accent px-3 py-1.5 text-accent-fg"
+                  download
+                >
+                  Изтегли {saftMonthlyFileName(eik, period.year, period.month)}
+                </a>
+                <span className="ml-2 text-sm text-fg-muted">версия {version}</span>
+              </p>
+            ) : (
+              <p className="text-sm text-fg-muted">
+                Файлът може да се изтегли, след като пречките са отстранени.
+              </p>
+            )}
+          </>
+        )}
+      </section>
+
+      <section aria-labelledby="company-h" id="company" className="rounded border border-line p-3">
+        <h2 id="company-h" className="mb-1 font-semibold">
+          Данни за заглавната част
+        </h2>
+        <p className="mb-3 text-sm text-fg-muted">
+          ЕИК, наименованието, ДДС номерът и банковите сметки се вземат от данните на фирмата и от
+          раздел{' '}
+          <Link href="/bank" className="text-accent underline">
+            Банка
+          </Link>
+          .
+        </p>
+        <SaftProfileForm
+          initial={initial}
+          regions={regions}
+          countries={countries}
+          canEdit={canEdit}
+        />
+      </section>
+    </div>
+  );
+}

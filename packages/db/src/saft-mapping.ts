@@ -137,6 +137,7 @@ export async function saftReadinessFor(
     `SELECT id, code, name, is_postable, is_active, saft_account_code, saft_account_type
      FROM app.account ORDER BY code COLLATE "C"`,
   );
+  // Counterparties on the period's lines and on the VAT documents of its ledgers (ADR-0057).
   const parties = await c.query<{
     id: string;
     name: string;
@@ -144,18 +145,30 @@ export async function saftReadinessFor(
     vat_number: string | null;
     country: string;
     address: string;
+    city: string | null;
   }>(
-    `SELECT DISTINCT p.id, p.name, p.eik, p.vat_number, p.country, p.address
+    `SELECT p.id, p.name, p.eik, p.vat_number, p.country, p.address, p.city
      FROM app.counterparty p
-     JOIN app.journal_line l ON l.counterparty_id = p.id
-     JOIN app.journal_entry e ON e.id = l.entry_id
-     WHERE e.status = 'posted' AND e.entry_date BETWEEN $1::date AND $2::date
+     WHERE p.id IN (SELECT l.counterparty_id
+                    FROM app.journal_line l
+                    JOIN app.journal_entry e ON e.id = l.entry_id
+                    WHERE e.status = 'posted' AND e.entry_date BETWEEN $1::date AND $2::date
+                      AND NOT l.is_opening
+                    UNION
+                    SELECT d.counterparty_id FROM app.vat_document d
+                    WHERE d.status = 'posted' AND d.ledger_month = date_trunc('month', $1::date)::date)
      ORDER BY p.name`,
     [from, to],
+  );
+  const profile = await c.query('SELECT 1 FROM app.company_saft_profile');
+  const banks = await c.query<{ n: number }>(
+    'SELECT count(*)::int AS n FROM app.bank_account WHERE is_active',
   );
   const issues = saftReadiness({
     version,
     companyEik: company.rows[0]?.eik ?? null,
+    hasProfile: (profile.rowCount ?? 0) > 0,
+    bankAccounts: banks.rows[0]?.n ?? 0,
     nraAccounts: new Set(nra.keys()),
     accounts: accounts.rows.map((a) => ({
       id: a.id,
@@ -173,6 +186,7 @@ export async function saftReadinessFor(
       vatNumber: p.vat_number,
       country: p.country,
       address: p.address,
+      city: p.city,
     })),
   });
   return { version, issues };

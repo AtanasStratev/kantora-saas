@@ -11,6 +11,7 @@ import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { periodLabel } from '@/lib/period';
 import { counterpartyStatement, monthRange, rangeLabel } from '@/lib/reports';
+import { CounterpartySaftForm } from '../forms';
 import { ViesCheck } from './ViesCheck';
 
 const bal = (v: string) => {
@@ -68,6 +69,22 @@ export default async function CounterpartyStatementPage({
         {st.counterparty.vat_number ? `ДДС ${st.counterparty.vat_number} · ` : ''}
         {ctx.company.name} · {rangeLabel(from, to, period.year)} · в {period.ledgerCurrency}
       </p>
+      {can(role, 'accounting.post') ? (
+        <details className="mb-4 rounded border border-line p-3" open={!st.counterparty.city}>
+          <summary className="cursor-pointer font-semibold">
+            Данни за SAF-T
+            {st.counterparty.city ? ` — ${st.counterparty.city}` : ' — липсва населено място'}
+            {st.counterparty.related_party ? ', свързано лице' : ''}
+          </summary>
+          <div className="mt-3">
+            <CounterpartySaftForm
+              id={id}
+              city={st.counterparty.city}
+              relatedParty={st.counterparty.related_party}
+            />
+          </div>
+        </details>
+      ) : null}
       {vatNumber && !vatNumber.startsWith('BG') ? (
         <ViesCheck
           vatNumber={vatNumber}

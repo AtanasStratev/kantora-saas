@@ -24,6 +24,8 @@ const NAV = [
   { href: '/stock', label: 'Склад', key: 'goStock' as const },
   { href: '/assets', label: 'ДМА', key: 'goAssets' as const },
   { href: '/year-end', label: 'Годишно приключване', key: 'goYearEnd' as const },
+  // No "g" letter is left; SAF-T is one keystroke away through the palette (Ctrl+K).
+  { href: '/saft', label: 'SAF-T файл', key: null, accountingOnly: true },
   {
     href: '/payroll/employees',
     label: 'Служители',
@@ -234,7 +236,7 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
                 >
                   {n.label}
                   <span className="shrink-0 whitespace-nowrap text-xs text-fg-muted">
-                    {shortcut(n.key).keys.join(' ')}
+                    {n.key ? shortcut(n.key).keys.join(' ') : ''}
                   </span>
                 </Link>
               </li>
@@ -435,7 +437,9 @@ function Palette({
                     className={itemCls}
                   >
                     <span>{n.label}</span>
-                    <span className="text-xs text-fg-muted">{shortcut(n.key).keys.join(' ')}</span>
+                    <span className="text-xs text-fg-muted">
+                      {n.key ? shortcut(n.key).keys.join(' ') : ''}
+                    </span>
                   </Command.Item>
                 ),
               )}

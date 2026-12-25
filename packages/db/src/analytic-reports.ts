@@ -205,7 +205,16 @@ export type StatementLine = {
   amount: string;
 };
 export type CounterpartyStatement = {
-  counterparty: { name: string; eik: string | null; vat_number: string | null } | undefined;
+  counterparty:
+    | {
+        name: string;
+        eik: string | null;
+        vat_number: string | null;
+        address: string;
+        city: string | null;
+        related_party: boolean;
+      }
+    | undefined;
   accounts: StatementAccount[];
   lines: StatementLine[];
 };
@@ -220,7 +229,7 @@ export async function counterpartyStatement(
 ): Promise<CounterpartyStatement> {
   return withTenant(pool, tenant, async (c) => {
     const cp = await c.query<NonNullable<CounterpartyStatement['counterparty']>>(
-      'SELECT name, eik, vat_number FROM app.counterparty WHERE id = $1',
+      'SELECT name, eik, vat_number, address, city, related_party FROM app.counterparty WHERE id = $1',
       [counterpartyId],
     );
     const accs = await c.query<{

@@ -133,7 +133,8 @@ describe('SAF-T account mapping', () => {
       await setAccountSaft(c, acc['60']!, '60201', 'Active');
     });
     const after = await withTenant(app, owner, (c) => saftReadinessFor(c, from, to));
-    expect(after.issues).toEqual([]);
+    // The chart is ready; the header data of the file (ADR-0057) is still missing.
+    expect(after.issues.map((i) => i.code)).toEqual(['company_profile', 'company_bank']);
   });
 
   it('every VAT treatment maps to a TAX-IMP code of the loaded version', async () => {
