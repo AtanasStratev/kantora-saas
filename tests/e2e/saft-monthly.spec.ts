@@ -23,7 +23,7 @@ async function addAccount(page: Page, code: string, name: string) {
   await expect(page.getByRole('cell', { name, exact: true })).toBeVisible();
 }
 
-test('SAF-T monthly file: header data, counterparty city, download (ADR-0057)', async ({
+test('SAF-T monthly and annual files: header data, counterparty city, downloads (ADR-0057/0058)', async ({
   page,
   context,
 }) => {
@@ -64,11 +64,12 @@ test('SAF-T monthly file: header data, counterparty city, download (ADR-0057)', 
   await page.keyboard.type('SAF-T файл');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/saft$/);
-  await expect(page.getByRole('heading', { name: /SAF-T месечен файл/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^SAF-T — / })).toBeVisible();
+  // In both the monthly and the annual section.
   await expect(
     page.getByText('Липсват адресът, лицето за контакт или групата на фирмата'),
-  ).toBeVisible();
-  await expect(page.getByText('Фирмата няма активна банкова сметка')).toBeVisible();
+  ).toHaveCount(2);
+  await expect(page.getByText('Фирмата няма активна банкова сметка')).toHaveCount(2);
   await expect(page.getByRole('link', { name: /Изтегли/ })).toHaveCount(0);
 
   // The header data, by keyboard; the database refuses a missing contact.
@@ -118,6 +119,17 @@ test('SAF-T monthly file: header data, counterparty city, download (ADR-0057)', 
   expect(xml).toContain('<nsSAFT:UltimateOwnerNameLatinForeign>Mutter GmbH<');
   expect(xml).toContain('<nsSAFT:HeaderComment>M</nsSAFT:HeaderComment>');
   expect(xml.trimEnd().endsWith('</nsSAFT:AuditFile>')).toBe(true);
+
+  // The annual file of the same year: no assets, so no movements (SD.AT.2) and one
+  // placeholder record (ADR-0058).
+  await expect(page.getByText(/Нищо не липсва за \d{4} г\./)).toBeVisible();
+  const annualLink = page.getByRole('link', { name: new RegExp(`Изтегли ${eik}_\\d{4}\\.xml`) });
+  const [annual] = await Promise.all([page.waitForEvent('download'), annualLink.click()]);
+  expect(annual.suggestedFilename()).toMatch(new RegExp(`^${eik}_\\d{4}\\.xml$`));
+  const axml = await readFile(await annual.path(), 'utf8');
+  expect(axml).toContain('<nsSAFT:HeaderComment>A</nsSAFT:HeaderComment>');
+  expect(axml).toContain('<nsSAFT:NumberOfAssetTransactions>0</nsSAFT:NumberOfAssetTransactions>');
+  expect(axml).not.toContain('<nsSAFT:Asset>');
 
   await checkThemes(page, context, { 'saft-monthly': '/saft' });
 });

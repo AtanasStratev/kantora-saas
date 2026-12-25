@@ -1,19 +1,30 @@
-import { can, isRole, saftMonthlyFileName } from '@kantora/domain';
-import { withTenant, writeSaftMonthly } from '@kantora/db';
+import {
+  can,
+  isRole,
+  saftAnnualFileName,
+  saftMonthlyFileName,
+  type SaftIssue,
+} from '@kantora/domain';
+import { withTenant, writeSaftAnnual, writeSaftMonthly } from '@kantora/db';
 import { z } from 'zod';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { fieldKeys } from '@/lib/field-keys';
 
 /**
- * The monthly SAF-T file (ADR-0057), streamed as it is generated: one read-only snapshot
+ * The monthly (ADR-0057) or the annual (`kind=annual`, ADR-0058) SAF-T file, streamed as it is generated: one read-only snapshot
  * transaction, chunks sent as they are written, nothing cached or kept on the server.
  * Accounting view is enough to read the books; RLS checks the same in the database.
  */
-const Query = z.object({
-  year: z.coerce.number().int().min(2000).max(2100),
-  month: z.coerce.number().int().min(1).max(12),
-});
+const Year = z.coerce.number().int().min(2000).max(2100);
+const Query = z.union([
+  z.object({ kind: z.literal('annual'), year: Year }),
+  z.object({
+    kind: z.undefined().optional(),
+    year: Year,
+    month: z.coerce.number().int().min(1).max(12),
+  }),
+]);
 /** SoftwareCompanyName / SoftwareID / SoftwareVersion (H.5–H.7). */
 const SOFTWARE = { company: 'Кантора', id: 'Кантора — счетоводство за кантори', version: '1.0' };
 
@@ -43,19 +54,21 @@ export async function GET(req: Request) {
   const generation = withTenant(
     appPool,
     tenant,
-    (c) =>
-      writeSaftMonthly(c, {
-        year: q.data.year,
-        month: q.data.month,
+    (c): Promise<{ ok: true } | { ok: false; issues: SaftIssue[] }> => {
+      const common = {
         keys: fieldKeys(),
         companyId: tenant.companyId,
         software: SOFTWARE,
-        write: async (s) => {
+        write: async (s: string) => {
           started();
           await writer.ready;
           await writer.write(encoder.encode(s));
         },
-      }),
+      };
+      return q.data.kind === 'annual'
+        ? writeSaftAnnual(c, { ...common, year: q.data.year })
+        : writeSaftMonthly(c, { ...common, year: q.data.year, month: q.data.month });
+    },
     { snapshot: true },
   );
   generation.then(
@@ -70,7 +83,11 @@ export async function GET(req: Request) {
     return fail(409, first.issues.map((i) => i.message).join('\n'));
   }
   // The readiness check refused a company without an EIK, so it is set here.
-  const name = saftMonthlyFileName(ctx.company.eik ?? '', q.data.year, q.data.month);
+  const eik = ctx.company.eik ?? '';
+  const name =
+    q.data.kind === 'annual'
+      ? saftAnnualFileName(eik, q.data.year)
+      : saftMonthlyFileName(eik, q.data.year, q.data.month);
   return new Response(readable, {
     headers: {
       'Content-Type': 'application/xml; charset=utf-8',

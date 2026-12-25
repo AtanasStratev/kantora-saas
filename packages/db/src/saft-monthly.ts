@@ -141,6 +141,65 @@ export async function setCounterpartySaft(
   return (r.rowCount ?? 0) > 0;
 }
 
+/**
+ * The Header of a SAF-T file (any of the three) for the current company. The readiness
+ * check has made sure the EIK and the header data exist; the IBANs are decrypted only here.
+ */
+export async function saftHeaderXml(
+  c: PoolClient,
+  o: {
+    keys: FieldKeys;
+    companyId: string;
+    software: SaftSoftware;
+    version: string;
+    from: string;
+    to: string;
+    kind: 'M' | 'A' | 'D';
+  },
+): Promise<string> {
+  const company = (
+    await c.query<{ eik: string | null; name: string; vat_number: string | null; today: string }>(
+      `SELECT eik, name, vat_number,
+              to_char((now() AT TIME ZONE 'Europe/Sofia')::date, 'YYYY-MM-DD') AS today
+       FROM app.company WHERE id = app.current_company_id()`,
+    )
+  ).rows[0];
+  const profile = await saftCompanyProfile(c);
+  if (!company?.eik || !profile) throw new Error('SAF-T header data missing after readiness');
+  const banks = await c.query<{ iban_enc: string }>(
+    'SELECT iban_enc FROM app.bank_account WHERE is_active ORDER BY name, id',
+  );
+  return headerXml({
+    version: o.version,
+    created: company.today,
+    software: o.software,
+    company: {
+      eik: company.eik,
+      name: company.name,
+      vatNumber: company.vat_number,
+      address: {
+        street: profile.street,
+        number: profile.number,
+        city: profile.city,
+        postalCode: profile.postalCode,
+        region: profile.region,
+        country: 'BG',
+      },
+      contact: {
+        firstName: profile.contactFirstName,
+        lastName: profile.contactLastName,
+        phone: profile.contactPhone,
+        email: profile.contactEmail,
+      },
+      ibans: banks.rows.map((b) => decryptField(o.keys, b.iban_enc, ibanContext(o.companyId))),
+    },
+    ownership: profile,
+    from: o.from,
+    to: o.to,
+    kind: o.kind,
+  });
+}
+
 // ---------------------------------------------------------------------------
 // The file
 // ---------------------------------------------------------------------------
@@ -227,9 +286,6 @@ export async function writeSaftMonthly(
     };
   }
   const ownId = `10${company.eik}`;
-  const banks = await c.query<{ iban_enc: string }>(
-    'SELECT iban_enc FROM app.bank_account WHERE is_active ORDER BY name, id',
-  );
 
   // --- Who is in the file, on which account, and on which side --------------------------
   // A balance is reported on the accounts kept by counterparty (needs_counterparty) and on
@@ -336,31 +392,11 @@ export async function writeSaftMonthly(
   // --- Header -------------------------------------------------------------------------
   await write(AUDIT_FILE_OPEN);
   await write(
-    headerXml({
-      version,
-      created: company.today,
+    await saftHeaderXml(c, {
+      keys: o.keys,
+      companyId: o.companyId,
       software: o.software,
-      company: {
-        eik: company.eik,
-        name: company.name,
-        vatNumber: company.vat_number,
-        address: {
-          street: profile.street,
-          number: profile.number,
-          city: profile.city,
-          postalCode: profile.postalCode,
-          region: profile.region,
-          country: 'BG',
-        },
-        contact: {
-          firstName: profile.contactFirstName,
-          lastName: profile.contactLastName,
-          phone: profile.contactPhone,
-          email: profile.contactEmail,
-        },
-        ibans: banks.rows.map((b) => decryptField(o.keys, b.iban_enc, ibanContext(o.companyId))),
-      },
-      ownership: profile,
+      version,
       from,
       to,
       kind: 'M',

@@ -38,4 +38,5 @@ export * from './financial-statements';
 export * from './saft-nomenclature';
 export * from './saft-mapping';
 export * from './saft-monthly';
+export * from './saft-annual';
 export * from './stock';
