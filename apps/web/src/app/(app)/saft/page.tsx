@@ -9,12 +9,17 @@ import {
 } from '@kantora/domain';
 import {
   checkSaftFile,
+  logSaftFile,
   saftAnnualReadiness,
+  saftFileHistory,
+  saftPeriodLock,
   saftCompanyProfile,
   saftOnDemandReadiness,
   saftReadinessFor,
   saftVersionOn,
   withTenant,
+  type SaftFileLogRow,
+  type SaftPeriodLock,
 } from '@kantora/db';
 import Link from 'next/link';
 import { Button, EmptyState, Field } from '@/components/ui';
@@ -115,6 +120,111 @@ function CheckResult({ check, id }: { check: Check | null; id: string }) {
   );
 }
 
+/** Warning before the download: a file of an open period can change after it is given. */
+function LockWarning({ lock }: { lock: SaftPeriodLock }) {
+  if (lock.locked) return null;
+  const n = lock.open.length;
+  const which =
+    n === 0
+      ? 'Периодът няма заключени месеци'
+      : n === 1
+        ? `Месец ${lock.open[0] ?? ''} не е заключен`
+        : n <= 3
+          ? `Месеци ${lock.open.join(', ')} не са заключени`
+          : `${n} месеца (${lock.open[0] ?? ''}–${lock.open[n - 1] ?? ''}) не са заключени`;
+  return (
+    <p role="note" className="mb-3 rounded border border-warning px-2 py-1 text-sm">
+      <span className="font-medium text-warning">Внимание: незаключен период.</span> {which}:
+      книгите още могат да се променят и подаденият файл да не отговаря на тях. Заключете периода в{' '}
+      <Link href="/journal" className="underline">
+        Статии
+      </Link>{' '}
+      преди подаване.
+    </p>
+  );
+}
+
+const KIND_LABEL: Record<SaftFileLogRow['kind'], string> = {
+  monthly: 'месечен',
+  annual: 'годишен',
+  ondemand: 'при поискване',
+};
+
+/** History of the files (step 9, ADR-0061): who downloaded or checked which file, when. */
+function History({ rows }: { rows: SaftFileLogRow[] }) {
+  if (rows.length === 0) {
+    return <p className="text-sm text-fg-muted">Още няма изтеглени или проверени файлове.</p>;
+  }
+  const when = new Intl.DateTimeFormat('bg-BG', {
+    dateStyle: 'short',
+    timeStyle: 'short',
+    timeZone: 'Europe/Sofia',
+  });
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-sm">
+        <caption className="sr-only">История на файловете SAF-T</caption>
+        <thead>
+          <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
+            <th scope="col" className="px-2 py-1 font-normal">
+              Кога
+            </th>
+            <th scope="col" className="px-2 py-1 font-normal">
+              Кой
+            </th>
+            <th scope="col" className="px-2 py-1 font-normal">
+              Действие
+            </th>
+            <th scope="col" className="px-2 py-1 font-normal">
+              Файл
+            </th>
+            <th scope="col" className="px-2 py-1 font-normal">
+              Версия
+            </th>
+            <th scope="col" className="px-2 py-1 font-normal">
+              Период
+            </th>
+            <th scope="col" className="px-2 py-1 font-normal">
+              SHA-256
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id} className="border-b border-line align-top">
+              <td className="px-2 py-1 whitespace-nowrap tabular-nums">{when.format(r.at)}</td>
+              <td className="px-2 py-1">{r.user}</td>
+              <td className="px-2 py-1">
+                {r.action === 'download' ? 'изтегляне' : 'проверка'}
+                {r.findings !== null ? (
+                  <div
+                    className={`text-xs ${r.findings === 0 ? 'text-positive' : 'text-negative'}`}
+                  >
+                    {r.findings === 0
+                      ? 'без несъответствия'
+                      : `${r.findings} ${r.findings === 1 ? 'несъответствие' : 'несъответствия'}`}
+                  </div>
+                ) : null}
+              </td>
+              <td className="px-2 py-1">
+                {r.fileName}
+                <div className="text-xs text-fg-muted">
+                  {KIND_LABEL[r.kind]}, {(r.bytes / 1024).toFixed(1).replace('.', ',')} KB
+                </div>
+              </td>
+              <td className="px-2 py-1">{r.version}</td>
+              <td className="px-2 py-1">
+                {r.periodLocked ? 'заключен' : <span className="text-warning">незаключен</span>}
+              </td>
+              <td className="px-2 py-1 font-mono text-xs break-all">{r.sha256}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function CheckLink({ href, label }: { href: string; label: string }) {
   return (
     <Link
@@ -198,11 +308,17 @@ export default async function SaftPage({
       const readiness = version ? await saftReadinessFor(c, from, to) : null;
       const annual = await saftAnnualReadiness(c, period.year);
       const onDemand = await saftOnDemandReadiness(c, odFrom, odTo);
-      return { version, profile, eik, regions, countries, readiness, annual, onDemand };
+      const locks = {
+        monthly: await saftPeriodLock(c, from, to),
+        annual: await saftPeriodLock(c, `${period.year}-01-01`, `${period.year}-12-31`),
+        ondemand: await saftPeriodLock(c, odFrom, odTo),
+      };
+      return { version, profile, eik, regions, countries, readiness, annual, onDemand, locks };
     },
   );
 
-  const { version, profile, eik, regions, countries, readiness, annual, onDemand } = data;
+  const { version, profile, eik, regions, countries, readiness, annual, onDemand, locks } = data;
+  const tenant = { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id };
 
   // "Провери файла": the same snapshot generation as the download, kept in memory only.
   const checkKind =
@@ -212,7 +328,7 @@ export default async function SaftPage({
   const check = checkKind
     ? await withTenant(
         appPool,
-        { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id },
+        tenant,
         (c) => {
           const common = {
             keys: fieldKeys(),
@@ -235,6 +351,29 @@ export default async function SaftPage({
         { snapshot: true },
       )
     : null;
+  // Every check goes into the history with the hash of the file it checked (ADR-0061).
+  if (check?.ok && checkKind) {
+    const span =
+      checkKind === 'annual'
+        ? { from: `${period.year}-01-01`, to: `${period.year}-12-31` }
+        : checkKind === 'ondemand'
+          ? { from: odFrom, to: odTo }
+          : { from, to };
+    await withTenant(appPool, tenant, (c) =>
+      logSaftFile(c, {
+        action: 'check',
+        kind: checkKind,
+        ...span,
+        version: check.version,
+        fileName: check.fileName,
+        bytes: check.bytes,
+        sha256: check.sha256,
+        findings: check.schemaFindings + check.ruleFindings,
+      }),
+    );
+  }
+  // Read after the check, so that it is already in the list.
+  const history = await withTenant(appPool, tenant, (c) => saftFileHistory(c, 50));
   const canEdit = can(role, 'company.edit');
   const errors = readiness?.issues.filter((i) => i.severity === 'error') ?? [];
   const annualErrors = annual.issues.filter((i) => i.severity === 'error');
@@ -278,6 +417,11 @@ export default async function SaftPage({
         <h2 id="file" className="mb-2 font-semibold">
           Файл за {monthLabel}
         </h2>
+        <p className="mb-2 text-sm text-fg-muted">
+          Месецът и годината са на избрания период: сменят се от бутона за период горе или с{' '}
+          <kbd className="rounded border border-line px-1 text-xs">Alt</kbd>+
+          <kbd className="rounded border border-line px-1 text-xs">P</kbd>.
+        </p>
         {!version ? (
           <p className="text-sm">
             За {monthLabel} няма заредена версия на SAF-T. Месечният файл се подава за периодите от
@@ -290,6 +434,7 @@ export default async function SaftPage({
             ) : (
               <p className="mb-3 text-sm text-positive">Нищо не липсва за този период.</p>
             )}
+            <LockWarning lock={locks.monthly} />
             {errors.length === 0 && eik ? (
               <p>
                 <a
@@ -331,6 +476,7 @@ export default async function SaftPage({
         ) : (
           <p className="mb-3 text-sm text-positive">Нищо не липсва за {period.year} г.</p>
         )}
+        <LockWarning lock={locks.annual} />
         {annualErrors.length === 0 && eik && annual.version ? (
           <p>
             <a
@@ -388,6 +534,7 @@ export default async function SaftPage({
             Нищо не липсва за {bgDate(odFrom)}–{bgDate(odTo)}.
           </p>
         )}
+        <LockWarning lock={locks.ondemand} />
         {onDemandErrors.length === 0 && eik && onDemand.version ? (
           <p>
             <a
@@ -411,6 +558,21 @@ export default async function SaftPage({
         <div className="mt-3">
           <CheckResult check={checkKind === 'ondemand' ? check : null} id="check-ondemand" />
         </div>
+      </section>
+
+      <section
+        aria-labelledby="history-h"
+        id="history"
+        className="mb-6 rounded border border-line p-3"
+      >
+        <h2 id="history-h" className="mb-1 font-semibold">
+          История на файловете
+        </h2>
+        <p className="mb-2 text-sm text-fg-muted">
+          Всяко изтегляне и всяка проверка: кой и кога, версията на схемата и отпечатъкът SHA-256 на
+          файла. По отпечатъка се доказва кой точно файл е подаден. Самите файлове не се пазят.
+        </p>
+        <History rows={history} />
       </section>
 
       <section aria-labelledby="company-h" id="company" className="rounded border border-line p-3">

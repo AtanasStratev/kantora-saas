@@ -170,6 +170,17 @@ test('SAF-T files (monthly, annual, on request): header data, counterparty city,
   await expect(page.locator('#check-annual')).toContainText('Проверен: отговаря на схемата на НАП');
   await expect(page.locator('#check-annual')).toContainText(/SHA-256 [0-9a-f]{12}…/);
 
+  // Nothing is locked in the new company: each section warns (ADR-0061).
+  await expect(page.getByRole('note').filter({ hasText: 'незаключен период' })).toHaveCount(3);
+  // The history: the three downloads and the three checks, each with its SHA-256.
+  const history = page.getByRole('table', { name: 'История на файловете SAF-T' });
+  await expect(history.getByRole('row')).toHaveCount(7);
+  await expect(
+    history.getByRole('row', { name: new RegExp(`изтегляне.*${eik}_\\d{4}\\.xml`) }),
+  ).toHaveCount(1);
+  await expect(history.getByRole('row', { name: /проверка без несъответствия/ })).toHaveCount(3);
+  await expect(history.getByText(/^[0-9a-f]{64}$/).first()).toBeVisible();
+
   await checkThemes(page, context, {
     'saft-monthly': '/saft',
     'saft-check': '/saft?check=monthly#file',

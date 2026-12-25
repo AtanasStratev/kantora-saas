@@ -7,7 +7,14 @@ import {
   saftOnDemandFileName,
   type SaftIssue,
 } from '@kantora/domain';
-import { withTenant, writeSaftAnnual, writeSaftMonthly, writeSaftOnDemand } from '@kantora/db';
+import { createHash } from 'node:crypto';
+import {
+  logSaftFile,
+  withTenant,
+  writeSaftAnnual,
+  writeSaftMonthly,
+  writeSaftOnDemand,
+} from '@kantora/db';
 import { z } from 'zod';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
@@ -19,6 +26,7 @@ import { SAFT_SOFTWARE } from '@/lib/saft';
  * (`kind=ondemand&from&to`, ADR-0059) SAF-T file, streamed as it is generated: one read-only snapshot
  * transaction, chunks sent as they are written, nothing cached or kept on the server.
  * Accounting view is enough to read the books; RLS checks the same in the database.
+ * A file sent to the end goes into the history with its SHA-256 (ADR-0061).
  */
 const Year = z.coerce.number().int().min(2000).max(2100);
 const Day = z.string().refine(isIsoDate);
@@ -45,6 +53,20 @@ export async function GET(req: Request) {
     return fail(403, 'Нямате достъп до счетоводството.');
   }
   const tenant = { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id };
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const q2 = q.data;
+  const span =
+    q2.kind === 'annual'
+      ? { kind: 'annual' as const, from: `${q2.year}-01-01`, to: `${q2.year}-12-31` }
+      : q2.kind === 'ondemand'
+        ? { kind: 'ondemand' as const, from: q2.from, to: q2.to }
+        : {
+            kind: 'monthly' as const,
+            from: `${q2.year}-${pad(q2.month)}-01`,
+            to: `${q2.year}-${pad(q2.month)}-${pad(new Date(Date.UTC(q2.year, q2.month, 0)).getUTCDate())}`,
+          };
+  const hash = createHash('sha256');
+  let bytes = 0;
   const encoder = new TextEncoder();
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
   const writer = writable.getWriter();
@@ -58,15 +80,23 @@ export async function GET(req: Request) {
   const generation = withTenant(
     appPool,
     tenant,
-    (c): Promise<{ ok: true } | { ok: false; issues: SaftIssue[] }> => {
+    (
+      c,
+    ): Promise<
+      | { ok: true; summary: { version: string; fileName: string } }
+      | { ok: false; issues: SaftIssue[] }
+    > => {
       const common = {
         keys: fieldKeys(),
         companyId: tenant.companyId,
         software: SAFT_SOFTWARE,
         write: async (s: string) => {
           started();
+          const chunk = encoder.encode(s);
+          hash.update(chunk);
+          bytes += chunk.byteLength;
           await writer.ready;
-          await writer.write(encoder.encode(s));
+          await writer.write(chunk);
         },
       };
       if (q.data.kind === 'annual') return writeSaftAnnual(c, { ...common, year: q.data.year });
@@ -78,7 +108,26 @@ export async function GET(req: Request) {
     { snapshot: true },
   );
   generation.then(
-    (r) => (r.ok ? writer.close() : undefined),
+    async (r) => {
+      if (!r.ok) return;
+      // The history row is written before the last byte: a file that reaches the user is
+      // always in the history; if the row cannot be written, the download fails.
+      try {
+        await withTenant(appPool, tenant, (c) =>
+          logSaftFile(c, {
+            action: 'download',
+            ...span,
+            version: r.summary.version,
+            fileName: r.summary.fileName,
+            bytes,
+            sha256: hash.digest('hex'),
+          }),
+        );
+        await writer.close();
+      } catch (err: unknown) {
+        await writer.abort(err).catch(() => undefined);
+      }
+    },
     (err: unknown) => writer.abort(err),
   );
 

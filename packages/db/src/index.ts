@@ -41,4 +41,5 @@ export * from './saft-monthly';
 export * from './saft-annual';
 export * from './saft-ondemand';
 export * from './saft-check';
+export * from './saft-history';
 export * from './stock';
