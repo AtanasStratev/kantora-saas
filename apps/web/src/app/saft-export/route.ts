@@ -1,24 +1,29 @@
 import {
   can,
+  isIsoDate,
   isRole,
   saftAnnualFileName,
   saftMonthlyFileName,
+  saftOnDemandFileName,
   type SaftIssue,
 } from '@kantora/domain';
-import { withTenant, writeSaftAnnual, writeSaftMonthly } from '@kantora/db';
+import { withTenant, writeSaftAnnual, writeSaftMonthly, writeSaftOnDemand } from '@kantora/db';
 import { z } from 'zod';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { fieldKeys } from '@/lib/field-keys';
 
 /**
- * The monthly (ADR-0057) or the annual (`kind=annual`, ADR-0058) SAF-T file, streamed as it is generated: one read-only snapshot
+ * The monthly (ADR-0057), the annual (`kind=annual`, ADR-0058) or the on-request
+ * (`kind=ondemand&from&to`, ADR-0059) SAF-T file, streamed as it is generated: one read-only snapshot
  * transaction, chunks sent as they are written, nothing cached or kept on the server.
  * Accounting view is enough to read the books; RLS checks the same in the database.
  */
 const Year = z.coerce.number().int().min(2000).max(2100);
+const Day = z.string().refine(isIsoDate);
 const Query = z.union([
   z.object({ kind: z.literal('annual'), year: Year }),
+  z.object({ kind: z.literal('ondemand'), from: Day, to: Day }),
   z.object({
     kind: z.undefined().optional(),
     year: Year,
@@ -65,9 +70,11 @@ export async function GET(req: Request) {
           await writer.write(encoder.encode(s));
         },
       };
-      return q.data.kind === 'annual'
-        ? writeSaftAnnual(c, { ...common, year: q.data.year })
-        : writeSaftMonthly(c, { ...common, year: q.data.year, month: q.data.month });
+      if (q.data.kind === 'annual') return writeSaftAnnual(c, { ...common, year: q.data.year });
+      if (q.data.kind === 'ondemand') {
+        return writeSaftOnDemand(c, { ...common, from: q.data.from, to: q.data.to });
+      }
+      return writeSaftMonthly(c, { ...common, year: q.data.year, month: q.data.month });
     },
     { snapshot: true },
   );
@@ -87,7 +94,9 @@ export async function GET(req: Request) {
   const name =
     q.data.kind === 'annual'
       ? saftAnnualFileName(eik, q.data.year)
-      : saftMonthlyFileName(eik, q.data.year, q.data.month);
+      : q.data.kind === 'ondemand'
+        ? saftOnDemandFileName(eik, q.data.from, q.data.to)
+        : saftMonthlyFileName(eik, q.data.year, q.data.month);
   return new Response(readable, {
     headers: {
       'Content-Type': 'application/xml; charset=utf-8',

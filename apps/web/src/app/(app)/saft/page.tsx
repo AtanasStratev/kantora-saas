@@ -1,19 +1,22 @@
 import {
   can,
+  isIsoDate,
   isRole,
   saftAnnualFileName,
   saftMonthlyFileName,
+  saftOnDemandFileName,
   type SaftIssue,
 } from '@kantora/domain';
 import {
   saftAnnualReadiness,
   saftCompanyProfile,
+  saftOnDemandReadiness,
   saftReadinessFor,
   saftVersionOn,
   withTenant,
 } from '@kantora/db';
 import Link from 'next/link';
-import { EmptyState } from '@/components/ui';
+import { Button, EmptyState, Field } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import type { SaftProfileInput } from '../saft-actions';
@@ -54,7 +57,14 @@ function Issues({ issues }: { issues: SaftIssue[] }) {
  * The SAF-T files of the selected period: the monthly file (phase 8 step 5, ADR-0057) and
  * the annual file with the fixed assets of the period's year (step 6, ADR-0058).
  */
-export default async function SaftPage() {
+const bgDate = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
+
+export default async function SaftPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ from?: string; to?: string }>;
+}) {
+  const query = await searchParams;
   const ctx = await getAppContext();
   const role = ctx.office?.role;
   if (!ctx.office || !ctx.company || !ctx.period) {
@@ -73,6 +83,9 @@ export default async function SaftPage() {
   const period = ctx.period;
   const from = `${period.year}-${pad(period.month)}-01`;
   const to = `${period.year}-${pad(period.month)}-${pad(new Date(Date.UTC(period.year, period.month, 0)).getUTCDate())}`;
+  // The file on request: the period asked by the revenue authority; the selected month by default.
+  const odFrom = query.from && isIsoDate(query.from) ? query.from : from;
+  const odTo = query.to && isIsoDate(query.to) ? query.to : to;
 
   const data = await withTenant(
     appPool,
@@ -110,14 +123,16 @@ export default async function SaftPage() {
         .map((r) => ({ code: r.code, name: `${r.code} ${r.name}` }));
       const readiness = version ? await saftReadinessFor(c, from, to) : null;
       const annual = await saftAnnualReadiness(c, period.year);
-      return { version, profile, eik, regions, countries, readiness, annual };
+      const onDemand = await saftOnDemandReadiness(c, odFrom, odTo);
+      return { version, profile, eik, regions, countries, readiness, annual, onDemand };
     },
   );
 
-  const { version, profile, eik, regions, countries, readiness, annual } = data;
+  const { version, profile, eik, regions, countries, readiness, annual, onDemand } = data;
   const canEdit = can(role, 'company.edit');
   const errors = readiness?.issues.filter((i) => i.severity === 'error') ?? [];
   const annualErrors = annual.issues.filter((i) => i.severity === 'error');
+  const onDemandErrors = onDemand.issues.filter((i) => i.severity === 'error');
   const initial: SaftProfileInput = {
     street: profile?.street ?? '',
     number: profile?.number ?? '',
@@ -144,7 +159,8 @@ export default async function SaftPage() {
       <p className="mb-4 text-sm text-fg-muted">
         Стандартният одитен файл за данъчни цели. Месечният файл за {monthLabel}: главна книга,
         контрагенти, фактури по дневниците по ДДС и плащания; годишният файл: дълготрайните активи и
-        движенията им за годината. Кодовете на сметките се задават в{' '}
+        движенията им за годината; файлът при поискване: наличностите и движенията на стоките.
+        Кодовете на сметките се задават в{' '}
         <Link href="/accounts/saft" className="text-accent underline">
           съпоставянето със SAF-T
         </Link>
@@ -211,6 +227,56 @@ export default async function SaftPage() {
               Изтегли {saftAnnualFileName(eik, period.year)}
             </a>
             <span className="ml-2 text-sm text-fg-muted">версия {annual.version}</span>
+          </p>
+        ) : (
+          <p className="text-sm text-fg-muted">
+            Файлът може да се изтегли, след като пречките са отстранени.
+          </p>
+        )}
+      </section>
+
+      <section aria-labelledby="ondemand" className="mb-6 rounded border border-line p-3">
+        <h2 id="ondemand" className="mb-1 font-semibold">
+          Файл при поискване (склад)
+        </h2>
+        <p className="mb-2 text-sm text-fg-muted">
+          Наличностите по складове в началото и в края на периода и движенията на стоките за
+          периода, поискан от органа по приходите. Данните са от раздел{' '}
+          <Link href="/stock" className="text-accent underline">
+            Склад
+          </Link>
+          .
+        </p>
+        <form
+          method="get"
+          className="mb-2 flex flex-wrap items-end gap-3"
+          aria-label="Период на файла при поискване"
+        >
+          <Field label="От дата" id="from" type="date" defaultValue={odFrom} required />
+          <Field label="До дата" id="to" type="date" defaultValue={odTo} required />
+          <div className="mb-3">
+            <Button type="submit" variant="secondary" inline>
+              Провери периода
+            </Button>
+          </div>
+        </form>
+        {onDemand.issues.length > 0 ? (
+          <Issues issues={onDemand.issues} />
+        ) : (
+          <p className="mb-3 text-sm text-positive">
+            Нищо не липсва за {bgDate(odFrom)}–{bgDate(odTo)}.
+          </p>
+        )}
+        {onDemandErrors.length === 0 && eik && onDemand.version ? (
+          <p>
+            <a
+              href={`/saft-export?kind=ondemand&from=${odFrom}&to=${odTo}`}
+              className="inline-block rounded bg-accent px-3 py-1.5 text-accent-fg"
+              download
+            >
+              Изтегли {saftOnDemandFileName(eik, odFrom, odTo)}
+            </a>
+            <span className="ml-2 text-sm text-fg-muted">версия {onDemand.version}</span>
           </p>
         ) : (
           <p className="text-sm text-fg-muted">

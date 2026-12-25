@@ -23,7 +23,7 @@ async function addAccount(page: Page, code: string, name: string) {
   await expect(page.getByRole('cell', { name, exact: true })).toBeVisible();
 }
 
-test('SAF-T monthly and annual files: header data, counterparty city, downloads (ADR-0057/0058)', async ({
+test('SAF-T files (monthly, annual, on request): header data, counterparty city, downloads (ADR-0057–0059)', async ({
   page,
   context,
 }) => {
@@ -65,11 +65,11 @@ test('SAF-T monthly and annual files: header data, counterparty city, downloads 
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/saft$/);
   await expect(page.getByRole('heading', { name: /^SAF-T — / })).toBeVisible();
-  // In both the monthly and the annual section.
+  // In the monthly, the annual and the on-request section.
   await expect(
     page.getByText('Липсват адресът, лицето за контакт или групата на фирмата'),
-  ).toHaveCount(2);
-  await expect(page.getByText('Фирмата няма активна банкова сметка')).toHaveCount(2);
+  ).toHaveCount(3);
+  await expect(page.getByText('Фирмата няма активна банкова сметка')).toHaveCount(3);
   await expect(page.getByRole('link', { name: /Изтегли/ })).toHaveCount(0);
 
   // The header data, by keyboard; the database refuses a missing contact.
@@ -130,6 +130,29 @@ test('SAF-T monthly and annual files: header data, counterparty city, downloads 
   expect(axml).toContain('<nsSAFT:HeaderComment>A</nsSAFT:HeaderComment>');
   expect(axml).toContain('<nsSAFT:NumberOfAssetTransactions>0</nsSAFT:NumberOfAssetTransactions>');
   expect(axml).not.toContain('<nsSAFT:Asset>');
+
+  // The file on request: the period by keyboard; a reversed period is refused, then the file
+  // of a company without stock (zero records, ADR-0059).
+  const year = (await page.locator('header').innerText()).match(/20\d\d/)?.[0] ?? '2026';
+  await page.getByLabel('От дата').fill(`${year}-12-20`);
+  await page.getByLabel('До дата').fill(`${year}-12-10`);
+  await page.getByLabel('До дата').press('Enter');
+  await expect(page.getByText('Началната дата е след крайната.')).toBeVisible();
+  await page.getByLabel('От дата').fill(`${year}-12-01`);
+  await page.getByLabel('До дата').fill(`${year}-12-15`);
+  await page.getByRole('button', { name: 'Провери периода' }).click();
+  await expect(page.getByText(`Нищо не липсва за 01.12.${year}–15.12.${year}.`)).toBeVisible();
+  const odName = `${eik}_01_12_${year}_15_12_${year}.xml`;
+  const [od] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('link', { name: `Изтегли ${odName}` }).click(),
+  ]);
+  expect(od.suggestedFilename()).toBe(odName);
+  const oxml = await readFile(await od.path(), 'utf8');
+  expect(oxml).toContain('<nsSAFT:HeaderComment>D</nsSAFT:HeaderComment>');
+  expect(oxml).toContain(`<nsSAFT:SelectionEndDate>${year}-12-15</nsSAFT:SelectionEndDate>`);
+  expect(oxml).toContain('<nsSAFT:NumberOfMovementLines>0</nsSAFT:NumberOfMovementLines>');
+  expect(oxml).toContain(`<nsSAFT:OwnerID>10${eik}</nsSAFT:OwnerID>`);
 
   await checkThemes(page, context, { 'saft-monthly': '/saft' });
 });
