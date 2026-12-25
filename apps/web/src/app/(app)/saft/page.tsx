@@ -8,6 +8,7 @@ import {
   type SaftIssue,
 } from '@kantora/domain';
 import {
+  checkSaftFile,
   saftAnnualReadiness,
   saftCompanyProfile,
   saftOnDemandReadiness,
@@ -19,6 +20,8 @@ import Link from 'next/link';
 import { Button, EmptyState, Field } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
+import { fieldKeys } from '@/lib/field-keys';
+import { SAFT_SOFTWARE } from '@/lib/saft';
 import type { SaftProfileInput } from '../saft-actions';
 import { SaftProfileForm } from './forms';
 
@@ -53,6 +56,77 @@ function Issues({ issues }: { issues: SaftIssue[] }) {
   );
 }
 
+type Check = Awaited<ReturnType<typeof checkSaftFile>>;
+
+/**
+ * The result of "Провери файла" (step 8, ADR-0060): the file generated in memory and
+ * checked against the NRA schema and the business rules of the package.
+ */
+function CheckResult({ check, id }: { check: Check | null; id: string }) {
+  if (!check) return null;
+  if (!check.ok) {
+    return (
+      <div role="status" id={id} className="mb-3 text-sm">
+        <p className="mb-1 font-medium">Файлът не е генериран: първо отстранете пречките.</p>
+        <Issues issues={check.issues} />
+      </div>
+    );
+  }
+  const kb = (check.bytes / 1024).toFixed(1).replace('.', ',');
+  const facts = `${check.fileName}, ${kb} KB, SHA-256 ${check.sha256.slice(0, 12)}…`;
+  if (check.issues.length === 0) {
+    return (
+      <p role="status" id={id} className="mb-3 text-sm text-positive">
+        Проверен: отговаря на схемата на НАП (XSD, версия {check.version}) и на правилата на пакета.{' '}
+        <span className="text-fg-muted">{facts}</span>
+      </p>
+    );
+  }
+  const n = check.schemaFindings + check.ruleFindings;
+  return (
+    <div role="status" id={id} className="mb-3 text-sm">
+      <p className="mb-1">
+        <span className="font-medium text-negative">
+          {n} {n === 1 ? 'несъответствие' : 'несъответствия'}
+        </span>{' '}
+        — схема на НАП: {check.schemaFindings}, правила на пакета: {check.ruleFindings}.{' '}
+        <span className="text-fg-muted">{facts}</span>
+      </p>
+      <ul className="max-h-80 overflow-auto">
+        {check.issues.map((i, k) => (
+          <li key={k} className="flex gap-2 border-t border-line py-1">
+            <span
+              className="shrink-0 font-mono text-xs text-fg-muted"
+              title="Правило от пакета на НАП"
+            >
+              {i.code}
+            </span>
+            {i.href ? (
+              <Link href={i.href} className="underline">
+                {i.message}
+              </Link>
+            ) : (
+              <span>{i.message}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function CheckLink({ href, label }: { href: string; label: string }) {
+  return (
+    <Link
+      href={href}
+      className="ml-3 inline-block rounded border border-line-strong px-3 py-1.5 text-sm font-medium text-fg"
+      aria-label={label}
+    >
+      Провери файла
+    </Link>
+  );
+}
+
 /**
  * The SAF-T files of the selected period: the monthly file (phase 8 step 5, ADR-0057) and
  * the annual file with the fixed assets of the period's year (step 6, ADR-0058).
@@ -62,7 +136,7 @@ const bgDate = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.sl
 export default async function SaftPage({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string; to?: string }>;
+  searchParams: Promise<{ from?: string; to?: string; check?: string }>;
 }) {
   const query = await searchParams;
   const ctx = await getAppContext();
@@ -129,6 +203,38 @@ export default async function SaftPage({
   );
 
   const { version, profile, eik, regions, countries, readiness, annual, onDemand } = data;
+
+  // "Провери файла": the same snapshot generation as the download, kept in memory only.
+  const checkKind =
+    query.check === 'monthly' || query.check === 'annual' || query.check === 'ondemand'
+      ? query.check
+      : null;
+  const check = checkKind
+    ? await withTenant(
+        appPool,
+        { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id },
+        (c) => {
+          const common = {
+            keys: fieldKeys(),
+            companyId: ctx.company?.id ?? '',
+            software: SAFT_SOFTWARE,
+          };
+          if (checkKind === 'annual') {
+            return checkSaftFile(c, { ...common, kind: 'annual', year: period.year });
+          }
+          if (checkKind === 'ondemand') {
+            return checkSaftFile(c, { ...common, kind: 'ondemand', from: odFrom, to: odTo });
+          }
+          return checkSaftFile(c, {
+            ...common,
+            kind: 'monthly',
+            year: period.year,
+            month: period.month,
+          });
+        },
+        { snapshot: true },
+      )
+    : null;
   const canEdit = can(role, 'company.edit');
   const errors = readiness?.issues.filter((i) => i.severity === 'error') ?? [];
   const annualErrors = annual.issues.filter((i) => i.severity === 'error');
@@ -164,7 +270,8 @@ export default async function SaftPage({
         <Link href="/accounts/saft" className="text-accent underline">
           съпоставянето със SAF-T
         </Link>
-        . Файлът се проверява срещу схемата на НАП преди подаване в портала на НАП.
+        . „Провери файла“ го генерира и го проверява срещу схемата на НАП и правилата на пакета;
+        всяко несъответствие води към документа, сметката или контрагента, които да се поправят.
       </p>
 
       <section aria-labelledby="file" className="mb-6 rounded border border-line p-3">
@@ -193,12 +300,19 @@ export default async function SaftPage({
                   Изтегли {saftMonthlyFileName(eik, period.year, period.month)}
                 </a>
                 <span className="ml-2 text-sm text-fg-muted">версия {version}</span>
+                <CheckLink
+                  href="/saft?check=monthly#file"
+                  label={`Провери файла за ${monthLabel}`}
+                />
               </p>
             ) : (
               <p className="text-sm text-fg-muted">
                 Файлът може да се изтегли, след като пречките са отстранени.
               </p>
             )}
+            <div className="mt-3">
+              <CheckResult check={checkKind === 'monthly' ? check : null} id="check-monthly" />
+            </div>
           </>
         )}
       </section>
@@ -227,12 +341,19 @@ export default async function SaftPage({
               Изтегли {saftAnnualFileName(eik, period.year)}
             </a>
             <span className="ml-2 text-sm text-fg-muted">версия {annual.version}</span>
+            <CheckLink
+              href="/saft?check=annual#annual"
+              label={`Провери файла — годишен за ${period.year}`}
+            />
           </p>
         ) : (
           <p className="text-sm text-fg-muted">
             Файлът може да се изтегли, след като пречките са отстранени.
           </p>
         )}
+        <div className="mt-3">
+          <CheckResult check={checkKind === 'annual' ? check : null} id="check-annual" />
+        </div>
       </section>
 
       <section aria-labelledby="ondemand" className="mb-6 rounded border border-line p-3">
@@ -277,12 +398,19 @@ export default async function SaftPage({
               Изтегли {saftOnDemandFileName(eik, odFrom, odTo)}
             </a>
             <span className="ml-2 text-sm text-fg-muted">версия {onDemand.version}</span>
+            <CheckLink
+              href={`/saft?check=ondemand&from=${odFrom}&to=${odTo}#ondemand`}
+              label="Провери файла — при поискване"
+            />
           </p>
         ) : (
           <p className="text-sm text-fg-muted">
             Файлът може да се изтегли, след като пречките са отстранени.
           </p>
         )}
+        <div className="mt-3">
+          <CheckResult check={checkKind === 'ondemand' ? check : null} id="check-ondemand" />
+        </div>
       </section>
 
       <section aria-labelledby="company-h" id="company" className="rounded border border-line p-3">

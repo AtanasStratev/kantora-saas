@@ -19,8 +19,9 @@ const securityHeaders = [
 
 const config: NextConfig = {
   transpilePackages: ['@kantora/db', '@kantora/domain'],
-  // pdfkit reads its own data files and fonts from disk at run time.
-  serverExternalPackages: ['@node-rs/argon2', 'pg', 'pdfkit'],
+  // pdfkit reads its own data files and fonts from disk at run time; xmllint-wasm loads
+  // its .wasm file next to itself and runs it in a worker thread (ADR-0060).
+  serverExternalPackages: ['@node-rs/argon2', 'pg', 'pdfkit', 'xmllint-wasm'],
   poweredByHeader: false,
   // Project rules for AI assistants live in the root CLAUDE.md, not in a generated file.
   agentRules: false,

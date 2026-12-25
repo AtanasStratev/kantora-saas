@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createBankAccount } from './bank-accounts';
 import { parseFieldKeys } from './field-crypto';
 import { writeSaftOnDemand } from './saft-ondemand';
+import { checkSaftFile } from './saft-check';
 import { setAccountSaft } from './saft-mapping';
 import { saveSaftCompanyProfile } from './saft-monthly';
 import {
@@ -408,6 +409,30 @@ describe('the SAF-T file on request (ADR-0059)', () => {
     // Only the purchase of 02.11 moved; the opening stock of 01.11 is the opening balance.
     expect(r.summary).toMatchObject({ movements: 1, lines: 1, received: '10', issued: '0' });
     expect(all(xml, 'OpeningStockQuantity')).toEqual(['10', '2.5']);
+  });
+
+  it('passes the XSD and the business rules in the program (ADR-0060)', async () => {
+    for (const [from, to] of [
+      [day(11, 1), day(11, 30)],
+      [day(11, 3), day(11, 4)],
+    ] as const) {
+      const r = await withTenant(
+        app,
+        owner,
+        (c) =>
+          checkSaftFile(c, {
+            kind: 'ondemand',
+            from,
+            to,
+            keys,
+            companyId: owner.companyId,
+            software: SOFTWARE,
+          }),
+        { snapshot: true },
+      );
+      if (!r.ok) throw new Error(r.issues.map((i) => i.message).join(' '));
+      expect(r.issues, `${from}–${to}`).toEqual([]);
+    }
   });
 
   it('days without movements: count 0 and the zero record; isolation', async () => {

@@ -23,7 +23,7 @@ async function addAccount(page: Page, code: string, name: string) {
   await expect(page.getByRole('cell', { name, exact: true })).toBeVisible();
 }
 
-test('SAF-T files (monthly, annual, on request): header data, counterparty city, downloads (ADR-0057–0059)', async ({
+test('SAF-T files (monthly, annual, on request): header data, counterparty city, downloads, check (ADR-0057–0060)', async ({
   page,
   context,
 }) => {
@@ -154,5 +154,24 @@ test('SAF-T files (monthly, annual, on request): header data, counterparty city,
   expect(oxml).toContain('<nsSAFT:NumberOfMovementLines>0</nsSAFT:NumberOfMovementLines>');
   expect(oxml).toContain(`<nsSAFT:OwnerID>10${eik}</nsSAFT:OwnerID>`);
 
-  await checkThemes(page, context, { 'saft-monthly': '/saft' });
+  // The check in the program (ADR-0060): each file generated in memory, against the NRA XSD
+  // and the business rules. The on-request check keeps the period; all by keyboard.
+  await page.getByRole('link', { name: 'Провери файла — при поискване' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#check-ondemand')).toContainText(
+    'Проверен: отговаря на схемата на НАП',
+  );
+  await expect(page.locator('#check-ondemand')).toContainText(odName);
+  await page.getByRole('link', { name: /^Провери файла за \d{2}\.\d{4}$/ }).click();
+  await expect(page.locator('#check-monthly')).toContainText(
+    'Проверен: отговаря на схемата на НАП (XSD, версия 1.0.3) и на правилата на пакета.',
+  );
+  await page.getByRole('link', { name: /^Провери файла — годишен за \d{4}$/ }).click();
+  await expect(page.locator('#check-annual')).toContainText('Проверен: отговаря на схемата на НАП');
+  await expect(page.locator('#check-annual')).toContainText(/SHA-256 [0-9a-f]{12}…/);
+
+  await checkThemes(page, context, {
+    'saft-monthly': '/saft',
+    'saft-check': '/saft?check=monthly#file',
+  });
 });

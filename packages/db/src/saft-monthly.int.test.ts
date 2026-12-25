@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createBankAccount } from './bank-accounts';
 import { parseFieldKeys } from './field-crypto';
 import { trialBalance } from './reports';
+import { checkSaftFile, checkSaftXml } from './saft-check';
 import { setAccountSaft } from './saft-mapping';
 import {
   saftCompanyProfile,
@@ -464,5 +465,62 @@ describe('SAF-T monthly file', () => {
     expect(section(xml, 'SalesInvoices')).toContain('<nsSAFT:CustomerID>0</nsSAFT:CustomerID>');
     expect(section(xml, 'Customers')).toContain('<nsSAFT:AccountID>998</nsSAFT:AccountID>');
     expect(section(xml, 'Suppliers')).toContain('<nsSAFT:AccountID>998</nsSAFT:AccountID>');
+  });
+
+  it('passes the check in the program; a tampered copy is caught, with links (ADR-0060)', async () => {
+    const software = { company: 'Кантора', id: 'Кантора', version: 'test' };
+    for (const month of [M, 11]) {
+      const r = await withTenant(
+        app,
+        owner,
+        (c) =>
+          checkSaftFile(c, {
+            kind: 'monthly',
+            year: YEAR,
+            month,
+            keys,
+            companyId: owner.companyId,
+            software,
+          }),
+        { snapshot: true },
+      );
+      if (!r.ok) throw new Error(r.issues.map((i) => i.message).join(' '));
+      expect(r.issues, `month ${month}`).toEqual([]);
+      expect(r.sha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(r.fileName).toBe(`${EIK}_${month}_${YEAR}.xml`);
+    }
+
+    const { r, xml } = await file();
+    if (!r.ok) throw new Error(r.issues.map((i) => i.message).join(' '));
+    const gl = xml.indexOf('<nsSAFT:GeneralLedgerEntries>');
+    // Three faults: the entry count, an unknown NRA account on a line, a missing date.
+    let bad = xml.slice(0, gl) + xml.slice(gl).replace('>60101<', '>60199<');
+    bad = bad.replace(
+      /(<nsSAFT:GeneralLedgerEntries><nsSAFT:NumberOfEntries>)(\d+)/,
+      (_, open: string, n: string) => `${open}${Number(n) + 1}`,
+    );
+    const firstTx = bad.indexOf('<nsSAFT:TransactionDate>', gl);
+    const end =
+      bad.indexOf('</nsSAFT:TransactionDate>', firstTx) + '</nsSAFT:TransactionDate>'.length;
+    bad = bad.slice(0, firstTx) + bad.slice(end);
+    const found = await withTenant(app, owner, (c) =>
+      checkSaftXml(c, { xml: bad, version: r.summary.version, kind: 'M' }),
+    );
+    const byCode = (code: string) => found.issues.filter((i) => i.code === code);
+    expect(byCode('GL.1')[0]?.message).toMatch(
+      /^Записи в главната книга: обявени са \d+, а във файла има \d+\.$/,
+    );
+    const account = byCode('MF.GLA.2')[0];
+    expect(account?.message).toBe('Непозната сметка „60199“: няма я в номенклатурата на НАП.');
+    expect(account?.href).toBe('/accounts/saft');
+    const schema = byCode('XSD');
+    expect(schema.length).toBeGreaterThan(0);
+    expect(schema[0]?.message).toMatch(/^Запис № \d+: .*„TransactionDate“/);
+    expect(schema[0]?.href).toMatch(/^\/journal\/[0-9a-f-]{36}$/);
+    // The kind of file is checked too: a monthly file is not an annual one.
+    const asAnnual = await withTenant(app, owner, (c) =>
+      checkSaftXml(c, { xml, version: r.summary.version, kind: 'A' }),
+    );
+    expect(asAnnual.issues.map((i) => i.code)).toContain('S.H.11');
   });
 });

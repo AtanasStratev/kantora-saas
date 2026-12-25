@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { fieldKeys } from '@/lib/field-keys';
+import { SAFT_SOFTWARE } from '@/lib/saft';
 
 /**
  * The monthly (ADR-0057), the annual (`kind=annual`, ADR-0058) or the on-request
@@ -30,8 +31,6 @@ const Query = z.union([
     month: z.coerce.number().int().min(1).max(12),
   }),
 ]);
-/** SoftwareCompanyName / SoftwareID / SoftwareVersion (H.5–H.7). */
-const SOFTWARE = { company: 'Кантора', id: 'Кантора — счетоводство за кантори', version: '1.0' };
 
 const fail = (status: number, message: string) =>
   new Response(message, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
@@ -63,7 +62,7 @@ export async function GET(req: Request) {
       const common = {
         keys: fieldKeys(),
         companyId: tenant.companyId,
-        software: SOFTWARE,
+        software: SAFT_SOFTWARE,
         write: async (s: string) => {
           started();
           await writer.ready;

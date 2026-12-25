@@ -19,6 +19,7 @@ import { disposeAsset } from './disposals';
 import { parseFieldKeys } from './field-crypto';
 import { createFixedAsset } from './fixed-assets';
 import { writeSaftAnnual } from './saft-annual';
+import { checkSaftFile } from './saft-check';
 import { setAccountSaft } from './saft-mapping';
 import { saveSaftCompanyProfile } from './saft-monthly';
 import { withTenant, withUser, type TenantContext } from './tenant';
@@ -393,6 +394,24 @@ describe('the SAF-T annual file (ADR-0058)', () => {
     // The acquisitions point at their purchase entries (SD.AT.9), found by date and amount.
     const ids = all(xml, 'TransactionID');
     expect(types.map((t, i) => (t === '10' ? ids[i] : null)).filter((x) => x === '0')).toEqual([]);
+  });
+
+  it('passes the XSD and the business rules in the program (ADR-0060)', async () => {
+    const r = await withTenant(
+      app,
+      owner,
+      (c) =>
+        checkSaftFile(c, {
+          kind: 'annual',
+          year: 2026,
+          keys,
+          companyId: owner.companyId,
+          software: SOFTWARE,
+        }),
+      { snapshot: true },
+    );
+    if (!r.ok) throw new Error(r.issues.map((i) => i.message).join(' '));
+    expect(r.issues).toEqual([]);
   });
 
   it('is isolated: another company sees no assets of this one', async () => {
