@@ -40,6 +40,7 @@ export * from './saft-mapping';
 export * from './saft-monthly';
 export * from './saft-annual';
 export * from './saft-ondemand';
+export * from './saft-books';
 export * from './saft-check';
 export * from './saft-history';
 export * from './stock';

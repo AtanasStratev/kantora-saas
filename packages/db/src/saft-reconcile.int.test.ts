@@ -16,16 +16,15 @@ import pg from 'pg';
 import {
   parseXml,
   saftFigures,
-  saftPartyId,
   saftReconcileMonthly,
   type SaftBooks,
   type SaftFigures,
 } from '@kantora/domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { analyticReport } from './analytic-reports';
 import { createBankAccount } from './bank-accounts';
 import { parseFieldKeys } from './field-crypto';
-import { journalList, trialBalance } from './reports';
+import { trialBalance } from './reports';
+import { saftMonthlyBooks } from './saft-books';
 import { checkSaftXml } from './saft-check';
 import { setAccountSaft } from './saft-mapping';
 import {
@@ -35,7 +34,7 @@ import {
   type SaftCompanyProfile,
 } from './saft-monthly';
 import { withTenant, withUser, type TenantContext } from './tenant';
-import { postVatDocument, saveCompanyVatNumber, saveVatSettings, vatLedger } from './vat';
+import { postVatDocument, saveCompanyVatNumber, saveVatSettings } from './vat';
 
 const admin = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const app = new pg.Pool({ connectionString: process.env.APP_DATABASE_URL });
@@ -205,57 +204,8 @@ async function monthFile(month: number) {
 }
 
 /** The same month as the REPORTS show it: trial balance, analytic report, VAT ledgers. */
-async function booksOf(month: number): Promise<SaftBooks> {
-  const p = periods[month]!;
-  const meta = await withTenant(app, owner, async (c) => ({
-    accounts: (
-      await c.query<{ id: string; code: string; saft: string | null; by_cp: boolean }>(
-        `SELECT id, code, saft_account_code AS saft,
-                (needs_counterparty OR coalesce(saft_account_code, '') ~ '^4[01]') AS by_cp
-         FROM app.account`,
-      )
-    ).rows,
-    parties: (
-      await c.query<{ id: string; eik: string | null; vat_number: string | null; country: string }>(
-        'SELECT id, eik, vat_number, country FROM app.counterparty',
-      )
-    ).rows,
-  }));
-  const saftOf = new Map(meta.accounts.map((a) => [a.id, a.saft]));
-  const partyId = new Map(
-    meta.parties.map((x) => [
-      x.id,
-      saftPartyId({ id: x.id, eik: x.eik, vatNumber: x.vat_number, country: x.country.trim() })
-        .value,
-    ]),
-  );
-  const tb = await trialBalance(app, owner, p, month, month);
-  const parties: SaftBooks['parties'] = [];
-  for (const a of meta.accounts.filter((x) => x.by_cp)) {
-    const r = await analyticReport(app, owner, a.id, 'counterparty', p, month, month);
-    expect(r.reconciled, `analytic ${a.code}`).toBe(true);
-    for (const row of r.rows) {
-      if (!row.counterparty_id) continue;
-      parties.push({ key: `${partyId.get(row.counterparty_id)}|${a.saft}`, ...row });
-    }
-  }
-  const sl = await vatLedger(app, owner, p, 'sales');
-  const pl = await vatLedger(app, owner, p, 'purchases');
-  return {
-    entries: (await journalList(app, owner, p)).length,
-    accounts: tb.rows.map((r) => ({
-      code: r.code,
-      saftCode: saftOf.get(r.account_id) ?? null,
-      opening: new Decimal(r.od).minus(r.oc).toFixed(2),
-      debit: r.td,
-      credit: r.tc,
-      closing: new Decimal(r.cd).minus(r.cc).toFixed(2),
-    })),
-    parties,
-    sales: { records: sl.records.length, totals: sl.totals },
-    purchases: { records: pl.records.length, totals: pl.totals },
-  };
-}
+const booksOf = (month: number): Promise<SaftBooks> =>
+  saftMonthlyBooks(app, owner, periods[month]!, month);
 
 beforeAll(async () => {
   owner = await company('SAF-T равняване');
