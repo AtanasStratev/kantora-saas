@@ -1,121 +1,125 @@
 /**
- * The SAF-T demo company (phase 8 step 11): a small trading company with VAT, a bank account,
- * a cash desk, fixed assets and a stock of goods, loaded into the demo office of `pnpm db:seed`
- * through the same functions and RLS as the app. Then its four files are written to
- * docs/saft-demo/ (monthly for November and December 2026, annual 2026, on request for
- * November-December), each checked in the program (XSD and rules) and the monthly ones
- * reconciled with the books (ADR-0062). The owner uploads them to the NRA check (decision 3).
+ * The SAF-T demo companies (phase 8 steps 11 and 12, ADR-0063), loaded into the demo office of
+ * `pnpm db:seed` through the same functions and RLS as the app:
+ * - „Демо Търговия ООД“: trade in goods with VAT at 20 % and an ICD, a bank account and a cash
+ *   desk, two fixed assets, two warehouses of goods at weighted average;
+ * - „Демо Хотел ЕООД“: a hotel with a restaurant: accommodation at 9 %, partial and no credit,
+ *   an invoice in the ledger of a later month, debit and credit notes, a USD account and a
+ *   customer outside the EU, a fixed asset sold and another bought, materials at FIFO used up
+ *   in two warehouses.
+ * For each, its four files are written to docs/saft-demo/ (November, December, annual 2026, on
+ * request for November–December), checked in the program and the monthly ones reconciled
+ * with the books (ADR-0062). The owner uploads them to the NRA check (decision 3).
  *
  *   pnpm db:seed:saft
  *
- * Idempotent: an existing company of that name is not loaded again; only its files are
- * written anew. Every name and number is invented. The EIK is fictitious ('9999…') unless
- * SAFT_DEMO_EIK is set (for example if the NRA check accepts only a real EIK).
+ * Idempotent: a company that exists is not loaded again; only its files are written anew.
+ * Every name and number is invented. The EIKs are fictitious ('9999…') unless SAFT_DEMO_EIK /
+ * SAFT_DEMO_EIK2 are set (for example if the NRA check accepts only real EIKs).
  */
-import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import Decimal from 'decimal.js';
 import pg from 'pg';
-import {
-  parseXml,
-  saftFigures,
-  saftReconcileMonthly,
-  type SaftFileKind,
-  type SaftIssue,
-} from '@kantora/domain';
-import { expect, it } from 'vitest';
+import { it } from 'vitest';
 import { createAssetGroup, saveAssetSettings } from './assets';
 import { createBankAccount } from './bank-accounts';
-import { createCashDesk, postCashOrder, type CashOrderInput } from './cash';
+import { createCashDesk } from './cash';
 import { postDepreciation } from './depreciation';
-import { parseFieldKeys } from './field-crypto';
+import { disposeAsset } from './disposals';
+import { parseFieldKeys, type FieldKeys } from './field-crypto';
 import { createFixedAsset } from './fixed-assets';
-import { writeSaftAnnual } from './saft-annual';
-import { saftMonthlyBooks } from './saft-books';
-import { checkSaftXml } from './saft-check';
-import { logSaftFile, type SaftLogKind } from './saft-history';
-import { setAccountSaft } from './saft-mapping';
 import {
-  saveSaftCompanyProfile,
-  setCounterpartySaft,
-  writeSaftMonthly,
-  type SaftSoftware,
-} from './saft-monthly';
-import { writeSaftOnDemand } from './saft-ondemand';
-import {
-  postStockMovement,
-  saveStockItem,
-  saveWarehouse,
-  setStockMethod,
-  type StockMovementInput,
-} from './stock';
-import { withTenant, type TenantContext } from './tenant';
-import { postVatDocument, saveCompanyVatNumber, saveVatSettings } from './vat';
+  day,
+  DEMO_OFFICE,
+  demoOffice,
+  existingCompany,
+  iban,
+  must,
+  newDemoCompany,
+  writeDemoFiles,
+  type DemoCompany,
+  type DemoCompanySpec,
+  type DemoOffice,
+} from './saft-demo-kit';
+import { saveStockItem, saveWarehouse, setStockMethod } from './stock';
+import { saveVatSettings } from './vat';
 
-const NAME = 'Демо Търговия ООД';
-const YEAR = 2026;
-const EIK = process.env.SAFT_DEMO_EIK ?? '999900100';
 const OUT = join(process.cwd(), 'docs/saft-demo');
-const SOFTWARE: SaftSoftware = {
-  company: 'Кантора',
-  id: 'Кантора — счетоводство за кантори',
-  version: '1.0',
-};
-const TAG = (process.env.DEMO_TAG ?? '').replace(/[^a-z0-9]/gi, '').toLowerCase();
-const mail = (local: string) => `${local}${TAG ? `-${TAG}` : ''}@kantora.test`;
-const OFFICE = `Демо кантора${TAG ? ` ${TAG}` : ''}`;
 
-type Ctx = TenantContext & { companyId: string };
-const day = (m: number, d: number) =>
-  `${YEAR}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-const iban = (bban: string) => {
-  let r = 0;
-  for (const ch of `${bban}BG00`) {
-    const n = ch >= 'A' ? String(ch.charCodeAt(0) - 55) : ch;
-    for (const d of n) r = (r * 10 + Number(d)) % 97;
-  }
-  return `BG${String(98 - r).padStart(2, '0')}${bban}`;
-};
-const none = (): never => {
-  throw new Error('row expected');
-};
-const must = <T extends { ok: boolean }>(what: string, r: T): T => {
-  if (!r.ok) throw new Error(`${what}: ${JSON.stringify(r)}`);
-  return r;
+const TRADE: DemoCompanySpec = {
+  name: 'Демо Търговия ООД',
+  eik: process.env.SAFT_DEMO_EIK ?? '999900100',
+  address: { street: 'ул. Демо', number: '11', city: 'София', postalCode: '1000', region: 'BG-22' },
+  accounts: [
+    ['101', 'Основен капитал', '101', 'Passive', false],
+    ['205', 'Машини и оборудване', '205', 'Active', false],
+    ['241', 'Амортизация на ДМА', '241', 'Passive', false],
+    ['304', 'Стоки', '304', 'Active', false],
+    ['401', 'Доставчици', '401', 'Bifunctional', true],
+    ['411', 'Клиенти', '411', 'Bifunctional', true],
+    ['4531', 'ДДС за покупките', '4531', 'Bifunctional', false],
+    ['4532', 'ДДС за продажбите', '4532', 'Bifunctional', false],
+    ['501', 'Каса', '501', 'Active', false],
+    ['503', 'Разплащателна сметка', '503', 'Active', false],
+    ['601', 'Канцеларски материали', '60104', 'Active', false],
+    ['602', 'Наем', '60202', 'Active', false],
+    ['603', 'Разходи за амортизации', '603', 'Active', false],
+    ['702', 'Приходи от продажби на стоки', '702', 'Passive', false],
+    ['703', 'Приходи от продажби на услуги', '703', 'Passive', false],
+  ],
+  parties: [
+    ['office', 'Офис Снабдяване ЕООД', '999900101', 'BG999900101', 'BG', 'Пловдив'],
+    ['landlord', 'Имоти Наем ООД', '999900102', 'BG999900102', 'BG', 'София'],
+    ['retail', 'Книжарница Буква ЕООД', '999900103', 'BG999900103', 'BG', 'Варна'],
+    ['eu', 'Papier Handel GmbH', null, 'DE999999997', 'DE', 'Berlin'],
+    ['shop', 'Магазин Квартал ЕТ', '999900104', null, 'BG', 'София'],
+  ],
 };
 
-// [code, name, NRA code, type, kept by counterparty]
-const ACCOUNTS = [
-  ['101', 'Основен капитал', '101', 'Passive', false],
-  ['205', 'Машини и оборудване', '205', 'Active', false],
-  ['241', 'Амортизация на ДМА', '241', 'Passive', false],
-  ['304', 'Стоки', '304', 'Active', false],
-  ['401', 'Доставчици', '401', 'Bifunctional', true],
-  ['411', 'Клиенти', '411', 'Bifunctional', true],
-  ['4531', 'ДДС за покупките', '4531', 'Bifunctional', false],
-  ['4532', 'ДДС за продажбите', '4532', 'Bifunctional', false],
-  ['501', 'Каса', '501', 'Active', false],
-  ['503', 'Разплащателна сметка', '503', 'Active', false],
-  ['601', 'Канцеларски материали', '60104', 'Active', false],
-  ['602', 'Наем', '60202', 'Active', false],
-  ['603', 'Разходи за амортизации', '603', 'Active', false],
-  ['702', 'Приходи от продажби на стоки', '702', 'Passive', false],
-  ['703', 'Приходи от продажби на услуги', '703', 'Passive', false],
-] as const;
-type Code = (typeof ACCOUNTS)[number][0];
+const HOTEL: DemoCompanySpec = {
+  name: 'Демо Хотел ЕООД',
+  eik: process.env.SAFT_DEMO_EIK2 ?? '999900200',
+  address: {
+    street: 'ул. Крайбрежна',
+    number: '7',
+    city: 'Варна',
+    postalCode: '9000',
+    region: 'BG-03',
+  },
+  accounts: [
+    ['101', 'Основен капитал', '101', 'Passive', false],
+    ['205', 'Машини и оборудване', '205', 'Active', false],
+    ['207', 'Стопански инвентар', '207', 'Active', false],
+    ['241', 'Амортизация на ДМА', '241', 'Passive', false],
+    ['302', 'Материали', '302', 'Active', false],
+    ['401', 'Доставчици', '401', 'Bifunctional', true],
+    ['411', 'Клиенти', '411', 'Bifunctional', true],
+    ['4531', 'ДДС за покупките', '4531', 'Bifunctional', false],
+    ['4532', 'ДДС за продажбите', '4532', 'Bifunctional', false],
+    ['501', 'Каса', '501', 'Active', false],
+    ['503', 'Разплащателна сметка', '503', 'Active', false],
+    ['504', 'Валутна сметка', '504', 'Active', false],
+    ['601', 'Разходи за материали', '60105', 'Active', false],
+    ['6012', 'Разходи за горива', '60102', 'Active', false],
+    ['6022', 'Разходи за реклама', '60210', 'Active', false],
+    ['603', 'Разходи за амортизации', '603', 'Active', false],
+    ['609', 'Балансова стойност на отписани активи', '60908', 'Active', false],
+    ['6092', 'Представителни разходи', '60909', 'Active', false],
+    ['703', 'Приходи от услуги', '703', 'Passive', false],
+    ['705', 'Приходи от продажба на активи', '705', 'Passive', false],
+  ],
+  parties: [
+    ['equip', 'Хотелско Оборудване ООД', '999900201', 'BG999900201', 'BG', 'Пловдив'],
+    ['food', 'Хранителни Доставки ООД', '999900202', 'BG999900202', 'BG', 'Варна'],
+    ['fuel', 'Горива Път ЕООД', '999900203', 'BG999900203', 'BG', 'Варна'],
+    ['ads', 'Реклама Онлайн ООД', '999900204', 'BG999900204', 'BG', 'София'],
+    ['buyer', 'Кухни Втора Ръка ЕООД', '999900205', 'BG999900205', 'BG', 'Шумен'],
+    ['event', 'Събития Морско ЕООД', '999900206', 'BG999900206', 'BG', 'Варна'],
+    ['agency', 'Reisen Demo GmbH', null, 'DE999999996', 'DE', 'Köln'],
+    ['us', 'Demo Travel Inc.', null, null, 'US', 'New York'],
+  ],
+};
 
-// [key, name, EIK, VAT number, country, city]
-const PARTIES = [
-  ['office', 'Офис Снабдяване ЕООД', '999900101', 'BG999900101', 'BG', 'Пловдив'],
-  ['landlord', 'Имоти Наем ООД', '999900102', 'BG999900102', 'BG', 'София'],
-  ['retail', 'Книжарница Буква ЕООД', '999900103', 'BG999900103', 'BG', 'Варна'],
-  ['eu', 'Papier Handel GmbH', null, 'DE999999997', 'DE', 'Berlin'],
-  ['shop', 'Магазин Квартал ЕТ', '999900104', null, 'BG', 'София'],
-] as const;
-type Party = (typeof PARTIES)[number][0];
-
-it('loads the SAF-T demo company and writes its files', async () => {
+it('loads the SAF-T demo companies and writes their files', async () => {
   const admin = new pg.Pool({ connectionString: process.env.DATABASE_URL });
   const app = new pg.Pool({ connectionString: process.env.APP_DATABASE_URL });
   const keys = parseFieldKeys(
@@ -124,233 +128,131 @@ it('loads the SAF-T demo company and writes its files', async () => {
     process.env.FIELD_INDEX_KEY ?? '',
   );
   try {
-    const users = await admin.query<{ email: string; id: string }>(
-      `SELECT email, id FROM auth."user" WHERE email = ANY($1)`,
-      [[mail('demo-owner'), mail('demo-chief'), mail('demo-accountant')]],
-    );
-    const id = (local: string) => users.rows.find((u) => u.email === mail(local))?.id;
-    const ownerId = id('demo-owner');
-    const officeId = (
-      await admin.query<{ id: string }>(
-        `SELECT o.id FROM app.office o JOIN app.office_membership m ON m.office_id = o.id
-          WHERE o.name = $1 AND m.user_id = $2`,
-        [OFFICE, ownerId],
-      )
-    ).rows[0]?.id;
-    if (!ownerId || !officeId)
-      throw new Error('Първо пуснете pnpm db:seed (демо кантората липсва).');
-    const existing = (
-      await admin.query<{ id: string }>(
-        `SELECT id FROM app.company WHERE office_id = $1 AND name = $2`,
-        [officeId, NAME],
-      )
-    ).rows[0]?.id;
-    const owner: Ctx = {
-      userId: ownerId,
-      officeId,
-      companyId: existing ?? (await load(app, { userId: ownerId, officeId }, keys, id)),
-    };
-    if (existing) console.log(`${NAME} вече е заредена в ${OFFICE}; пиша файловете наново.`);
-    await writeFiles(app, owner, keys);
+    const office = await demoOffice(admin);
+    for (const [spec, load] of [
+      [TRADE, loadTrade],
+      [HOTEL, loadHotel],
+    ] as const) {
+      let owner = await existingCompany(admin, office, spec.name);
+      if (owner) {
+        console.log(`${spec.name} вече е заредена в ${DEMO_OFFICE}; пиша файловете наново.`);
+      } else {
+        owner = await load(app, office, keys);
+        console.log(`${spec.name}: заредена в ${DEMO_OFFICE} (ЕИК ${spec.eik}).`);
+      }
+      const report = await writeDemoFiles(app, owner, keys, OUT);
+      console.log(`${spec.name}: файловете са проверени, без несъответствия:`);
+      for (const line of report) console.log(`  ${line}`);
+    }
   } finally {
     await Promise.all([admin.end(), app.end()]);
   }
 }, 300_000);
 
-/** The business of the year; returns the new company's id. */
-async function load(
-  app: pg.Pool,
-  base: TenantContext,
-  keys: ReturnType<typeof parseFieldKeys>,
-  userOf: (local: string) => string | undefined,
+/** VAT accounts, the bank and the cash desk the two companies share in shape. */
+async function setUp(
+  d: DemoCompany,
+  keys: FieldKeys,
+  banks: { name: string; bban: string; currency: string; code: string }[],
 ): Promise<string> {
-  const acc = {} as Record<Code, string>;
-  const cp = {} as Record<Party, string>;
-  const companyId = await withTenant(app, base, async (c) => {
-    const co = (await c.query<{ id: string }>('SELECT app.create_company($1) AS id', [NAME]))
-      .rows[0];
-    if (!co) throw new Error('create_company');
-    for (const who of ['demo-chief', 'demo-accountant']) {
-      const u = userOf(who);
-      if (u) {
-        await c.query('INSERT INTO app.company_access VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [
-          base.officeId,
-          u,
-          co.id,
-        ]);
-      }
-    }
-    return co.id;
-  });
-  const owner: Ctx = { ...base, companyId };
-
-  await withTenant(app, owner, async (c) => {
-    await c.query('UPDATE app.company SET eik = $2 WHERE id = $1', [companyId, EIK]);
-    for (const [code, name, saft, type, byParty] of ACCOUNTS) {
-      acc[code] =
-        (
-          await c.query<{ id: string }>(
-            `INSERT INTO app.account (office_id, company_id, code, name, needs_counterparty, needs_document)
-           VALUES ($1, $2, $3, $4, $5, $5) RETURNING id`,
-            [owner.officeId, companyId, code, name, byParty],
-          )
-        ).rows[0]?.id ?? none();
-      await setAccountSaft(c, acc[code], saft, type);
-    }
-    for (const [k, name, eik, vat, country, city] of PARTIES) {
-      cp[k] =
-        (
-          await c.query<{ id: string }>(
-            `INSERT INTO app.counterparty (office_id, company_id, name, eik, vat_number, country, address)
-           VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-            [
-              owner.officeId,
-              companyId,
-              name,
-              eik,
-              vat,
-              country,
-              `ул. Примерна ${PARTIES.findIndex((p) => p[0] === k) + 1}`,
-            ],
-          )
-        ).rows[0]?.id ?? none();
-      await setCounterpartySaft(c, cp[k], city, false);
-    }
-    await saveSaftCompanyProfile(c, {
-      street: 'ул. Демо',
-      number: '11',
-      city: 'София',
-      postalCode: '1000',
-      region: 'BG-22',
-      contactFirstName: 'Демо',
-      contactLastName: 'Управител',
-      contactPhone: '0888000000',
-      contactEmail: 'demo-owner@kantora.test',
-      groupStatus: '5',
-      parentNameBg: null,
-      parentEikBg: null,
-      parentNameForeign: null,
-      parentNameForeignLatin: null,
-      parentCountry: null,
-    });
-  });
-  await saveCompanyVatNumber(app, owner, `BG${EIK}`);
+  const { app, owner } = d;
   await saveVatSettings(app, owner, {
-    inputVatAccountId: acc['4531'],
-    outputVatAccountId: acc['4532'],
-    supplierAccountId: acc['401'],
-    customerAccountId: acc['411'],
+    inputVatAccountId: d.acc('4531'),
+    outputVatAccountId: d.acc('4532'),
+    supplierAccountId: d.acc('401'),
+    customerAccountId: d.acc('411'),
   });
-  must(
-    'банкова сметка',
-    await createBankAccount(app, owner, keys, {
-      name: 'Основна',
-      bankName: 'Демо банка',
-      iban: iban('DEMO00000000000011'),
-      currency: 'EUR',
-      accountId: acc['503'],
-    }),
-  );
-  const desk = must(
-    'каса',
-    await createCashDesk(app, owner, { name: 'Основна каса', accountId: acc['501'] }),
-  );
-  if (!desk.ok) throw new Error('каса');
-
-  // --- Helpers ----------------------------------------------------------------------------
-  type L = { code: Code; side: 'D' | 'C'; amount: string; cp?: Party; doc?: string };
-  const entry = (date: string, description: string, lines: L[]) =>
-    withTenant(app, owner, async (c) => {
-      const p =
-        (
-          await c.query<{ id: string }>(
-            'SELECT id FROM app.period WHERE $1::date BETWEEN start_date AND end_date',
-            [date],
-          )
-        ).rows[0]?.id ?? none();
-      const e =
-        (
-          await c.query<{ id: string }>(
-            `INSERT INTO app.journal_entry (office_id, company_id, period_id, entry_date, description, created_by)
-           VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-            [owner.officeId, companyId, p, date, description, owner.userId],
-          )
-        ).rows[0]?.id ?? none();
-      let n = 0;
-      for (const l of lines) {
-        await c.query(
-          `INSERT INTO app.journal_line (office_id, company_id, entry_id, line_no, account_id, side, amount,
-                                         counterparty_id, document_number, document_date)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-          [
-            owner.officeId,
-            companyId,
-            e,
-            ++n,
-            acc[l.code],
-            l.side,
-            l.amount,
-            l.cp ? cp[l.cp] : null,
-            l.doc ?? null,
-            l.doc ? date : null,
-          ],
-        );
-      }
-      await c.query(`UPDATE app.journal_entry SET status = 'posted' WHERE id = $1`, [e]);
-    });
-  type Line = {
-    code: Code;
-    text: string;
-    net: string;
-    vat: string;
-    how: 'domestic_20' | 'zero_icd' | 'full_credit';
-  };
-  const doc = async (d: {
-    direction: 'sale' | 'purchase';
-    kind?: 'invoice' | 'credit_note';
-    number: string;
-    party: Party;
-    date: string;
-    related?: string;
-    lines: Line[];
-  }) => {
-    const r = await postVatDocument(app, owner, {
-      direction: d.direction,
-      kind: d.kind ?? 'invoice',
-      number: d.number,
-      counterpartyId: cp[d.party],
-      issueDate: d.date,
-      taxEventDate: d.date,
-      relatedId: d.related ?? null,
-      lines: d.lines.map((l) => ({
-        accountId: acc[l.code],
-        description: l.text,
-        net: l.net,
-        treatment: l.how,
-        rateKey: l.how === 'zero_icd' ? 'vat_rate_zero' : 'vat_rate_standard',
-        vat: l.vat,
-      })),
-    });
-    if (!r.ok) throw new Error(`${d.number}: ${r.problems.join(' ')}`);
-    return r.documentId;
-  };
-  const cash = async (o: Omit<CashOrderInput, 'deskId' | 'confirmLimit' | 'documentDate'>) =>
+  for (const b of banks) {
     must(
-      'касов ордер',
-      await postCashOrder(app, owner, {
-        ...o,
-        deskId: desk.id,
-        documentDate: o.documentNumber ? o.orderDate : null,
-        confirmLimit: false,
+      'банкова сметка',
+      await createBankAccount(app, owner, keys, {
+        name: b.name,
+        bankName: 'Демо банка',
+        iban: iban(b.bban),
+        currency: b.currency,
+        accountId: d.acc(b.code),
       }),
     );
+  }
+  const desk = must(
+    'каса',
+    await createCashDesk(app, owner, { name: 'Основна каса', accountId: d.acc('501') }),
+  );
+  if (!desk.ok) throw new Error('каса');
+  return desk.id;
+}
 
-  // --- January–October: capital, the fixed assets, rent; the year before the first file ---
-  await entry(day(1, 5), 'Внасяне на капитала', [
+async function assetGroup(
+  d: DemoCompany,
+  name: string,
+  code: string,
+  taxCategory: 2 | 4 | 7,
+): Promise<string> {
+  const g = must(
+    name,
+    await createAssetGroup(d.app, d.owner, {
+      name,
+      kind: 'tangible',
+      assetAccountId: d.acc(code),
+      depreciationAccountId: d.acc('241'),
+      expenseAccountId: d.acc('603'),
+      taxCategory,
+      usefulLifeMonths: 60,
+    }),
+  );
+  if (!g.ok) throw new Error(name);
+  return g.id;
+}
+
+async function depreciate(d: DemoCompany, from: number) {
+  const periods = await d.periods();
+  for (let m = from; m <= 12; m++) {
+    must(`амортизации ${m}`, await postDepreciation(d.app, d.owner, periods.get(m) ?? ''));
+  }
+}
+
+async function warehouse(d: DemoCompany, code: string, name: string): Promise<string> {
+  const w = must(name, await saveWarehouse(d.app, d.owner, null, { code, name }));
+  if (!w.ok) throw new Error(name);
+  return w.id;
+}
+
+async function stockItem(
+  d: DemoCompany,
+  o: { code: string; name: string; type: string; uom: string; group: string; account: string },
+): Promise<string> {
+  const r = must(
+    o.name,
+    await saveStockItem(d.app, d.owner, null, {
+      code: o.code,
+      name: o.name,
+      inventoryType: o.type,
+      uomCode: o.uom,
+      commodityCode: '0',
+      productGroup: o.group,
+      accountId: d.acc(o.account),
+    }),
+  );
+  if (!r.ok) throw new Error(o.name);
+  return r.id;
+}
+
+// ---------------------------------------------------------------------------------------------
+// „Демо Търговия ООД“ (step 11)
+// ---------------------------------------------------------------------------------------------
+async function loadTrade(app: pg.Pool, office: DemoOffice, keys: FieldKeys) {
+  const d = await newDemoCompany(app, office, TRADE);
+  const { owner } = d;
+  const desk = await setUp(d, keys, [
+    { name: 'Основна', bban: 'DEMO00000000000011', currency: 'EUR', code: '503' },
+  ]);
+
+  // --- January–October: capital, the fixed assets; the year before the first file ---------
+  await d.entry(day(1, 5), 'Внасяне на капитала', [
     { code: '503', side: 'D', amount: '20000.00' },
     { code: '101', side: 'C', amount: '20000.00' },
   ]);
-  await entry(day(1, 6), 'Изтегляне на пари в касата', [
+  await d.entry(day(1, 6), 'Изтегляне на пари в касата', [
     { code: '501', side: 'D', amount: '1500.00' },
     { code: '503', side: 'C', amount: '1500.00' },
   ]);
@@ -359,9 +261,9 @@ async function load(
     await createAssetGroup(app, owner, {
       name: 'Компютри и техника',
       kind: 'tangible',
-      assetAccountId: acc['205'],
-      depreciationAccountId: acc['241'],
-      expenseAccountId: acc['603'],
+      assetAccountId: d.acc('205'),
+      depreciationAccountId: d.acc('241'),
+      expenseAccountId: d.acc('603'),
       taxCategory: 4,
       usefulLifeMonths: 36,
     }),
@@ -381,9 +283,9 @@ async function load(
     taxCategory: 4 as const,
     taxBasis: 'standard' as const,
     taxRate: null,
-    counterpartyId: cp.office,
+    counterpartyId: d.cp('office'),
   };
-  await doc({
+  await d.doc({
     direction: 'purchase',
     number: '0000002001',
     party: 'office',
@@ -403,11 +305,11 @@ async function load(
       document: '0000002001',
     }),
   );
-  await entry(day(2, 20), 'Плащане на компютъра', [
+  await d.entry(day(2, 20), 'Плащане на компютъра', [
     { code: '401', side: 'D', amount: '2880.00', cp: 'office', doc: '0000002001' },
     { code: '503', side: 'C', amount: '2880.00' },
   ]);
-  await doc({
+  await d.doc({
     direction: 'purchase',
     number: '0000002002',
     party: 'office',
@@ -429,71 +331,33 @@ async function load(
       document: '0000002002',
     }),
   );
-  await entry(day(6, 10), 'Плащане на касовия апарат', [
+  await d.entry(day(6, 10), 'Плащане на касовия апарат', [
     { code: '401', side: 'D', amount: '1080.00', cp: 'office', doc: '0000002002' },
     { code: '503', side: 'C', amount: '1080.00' },
   ]);
 
   // --- The stock: two warehouses, two goods, weighted average ------------------------------
   must('метод', await setStockMethod(app, owner, 'weighted_average'));
-  const w1 = must(
-    'склад',
-    await saveWarehouse(app, owner, null, { code: 'С1', name: 'Основен склад' }),
-  );
-  const w2 = must(
-    'магазин',
-    await saveWarehouse(app, owner, null, { code: 'С2', name: 'Магазин' }),
-  );
-  if (!w1.ok || !w2.ok) throw new Error('склад');
-  const item = async (code: string, name: string) => {
-    const r = must(
-      name,
-      await saveStockItem(app, owner, null, {
-        code,
-        name,
-        inventoryType: '30',
-        uomCode: 'H87',
-        commodityCode: '0',
-        productGroup: 'Канцеларски стоки',
-        accountId: acc['304'],
-      }),
-    );
-    if (!r.ok) throw new Error(name);
-    return r.id;
-  };
-  const paper = await item('Т-001', 'Хартия А4, пакет');
-  const toner = await item('Т-002', 'Тонер за принтер');
-  const move = async (
-    m: Partial<StockMovementInput> & Pick<StockMovementInput, 'date' | 'type' | 'lines'>,
-  ) =>
-    must(
-      'складово движение',
-      await postStockMovement(app, owner, {
-        warehouseId: w1.id,
-        toWarehouseId: null,
-        counterpartyId: null,
-        documentType: null,
-        documentNumber: null,
-        documentDate: null,
-        description: '',
-        contraAccountId: null,
-        ...m,
-      }),
-    );
+  const w1 = await warehouse(d, 'С1', 'Основен склад');
+  const w2 = await warehouse(d, 'С2', 'Магазин');
+  const goods = { type: '30', uom: 'H87', group: 'Канцеларски стоки', account: '304' };
+  const paper = await stockItem(d, { ...goods, code: 'Т-001', name: 'Хартия А4, пакет' });
+  const toner = await stockItem(d, { ...goods, code: 'Т-002', name: 'Тонер за принтер' });
 
   // --- November ----------------------------------------------------------------------------
   // Goods bought (the invoice posts 304; the receipt only records the stock).
-  await doc({
+  await d.doc({
     direction: 'purchase',
     number: '0000002101',
     party: 'office',
     date: day(11, 3),
     lines: [{ code: '304', text: 'Стоки', net: '1000.00', vat: '200.00', how: 'full_credit' }],
   });
-  await move({
+  await d.move({
     date: day(11, 3),
     type: '10',
-    counterpartyId: cp.office,
+    warehouseId: w1,
+    counterpartyId: d.cp('office'),
     documentType: 'Фактура',
     documentNumber: '0000002101',
     documentDate: day(11, 3),
@@ -504,18 +368,19 @@ async function load(
     ],
   });
   // Sold to a bookshop; the cost of the goods goes to 702 with the issue.
-  await doc({
+  await d.doc({
     direction: 'sale',
     number: '0000000001',
     party: 'retail',
     date: day(11, 10),
     lines: [{ code: '702', text: 'Стоки', net: '900.00', vat: '180.00', how: 'domestic_20' }],
   });
-  await move({
+  await d.move({
     date: day(11, 10),
     type: '30',
-    contraAccountId: acc['702'],
-    counterpartyId: cp.retail,
+    warehouseId: w1,
+    contraAccountId: d.acc('702'),
+    counterpartyId: d.cp('retail'),
     documentType: 'Фактура',
     documentNumber: '0000000001',
     documentDate: day(11, 10),
@@ -526,42 +391,44 @@ async function load(
     ],
   });
   // An intra-Community supply at 0 % to Germany.
-  await doc({
+  await d.doc({
     direction: 'sale',
     number: '0000000002',
     party: 'eu',
     date: day(11, 12),
     lines: [{ code: '702', text: 'Хартия А4', net: '300.00', vat: '0.00', how: 'zero_icd' }],
   });
-  await move({
+  await d.move({
     date: day(11, 12),
     type: '30',
-    contraAccountId: acc['702'],
-    counterpartyId: cp.eu,
+    warehouseId: w1,
+    contraAccountId: d.acc('702'),
+    counterpartyId: d.cp('eu'),
     documentType: 'Фактура',
     documentNumber: '0000000002',
     documentDate: day(11, 12),
     description: 'ВОД',
     lines: [{ itemId: paper, quantity: '40', value: null }],
   });
-  await move({
+  await d.move({
     date: day(11, 15),
     type: '80',
-    toWarehouseId: w2.id,
+    warehouseId: w1,
+    toWarehouseId: w2,
     description: 'Към магазина',
     lines: [{ itemId: paper, quantity: '30', value: null }],
   });
-  await cash({
+  await d.cash(desk, {
     kind: 'receipt',
     orderDate: day(11, 20),
     personName: 'Петър Купувачев',
-    counterpartyId: cp.retail,
+    party: 'retail',
     basis: 'Плащане по фактура 0000000001',
     amount: '500.00',
-    contraAccountId: acc['411'],
+    contraAccountId: d.acc('411'),
     documentNumber: '0000000001',
   });
-  await doc({
+  await d.doc({
     direction: 'purchase',
     number: '0000003011',
     party: 'landlord',
@@ -570,49 +437,51 @@ async function load(
       { code: '602', text: 'Наем за ноември', net: '500.00', vat: '100.00', how: 'full_credit' },
     ],
   });
-  await entry(day(11, 28), 'Плащане на наема', [
+  await d.entry(day(11, 28), 'Плащане на наема', [
     { code: '401', side: 'D', amount: '600.00', cp: 'landlord', doc: '0000003011' },
     { code: '503', side: 'C', amount: '600.00' },
   ]);
-  await entry(day(11, 30), 'Получено от клиент по банка', [
+  await d.entry(day(11, 30), 'Получено от клиент по банка', [
     { code: '503', side: 'D', amount: '580.00' },
     { code: '411', side: 'C', amount: '580.00', cp: 'retail', doc: '0000000001' },
   ]);
 
   // --- December ----------------------------------------------------------------------------
-  await doc({
+  await d.doc({
     direction: 'purchase',
     number: '0000002102',
     party: 'office',
     date: day(12, 2),
     lines: [{ code: '304', text: 'Тонер', net: '500.00', vat: '100.00', how: 'full_credit' }],
   });
-  await move({
+  await d.move({
     date: day(12, 2),
     type: '10',
-    counterpartyId: cp.office,
+    warehouseId: w1,
+    counterpartyId: d.cp('office'),
     documentType: 'Фактура',
     documentNumber: '0000002102',
     documentDate: day(12, 2),
     description: 'Покупка на стоки',
     lines: [{ itemId: toner, quantity: '25', value: '500.00' }],
   });
-  await entry(day(12, 5), 'Плащане на доставчик', [
+  await d.entry(day(12, 5), 'Плащане на доставчик', [
     { code: '401', side: 'D', amount: '1200.00', cp: 'office', doc: '0000002101' },
     { code: '503', side: 'C', amount: '1200.00' },
   ]);
-  const dec = await doc({
+  const dec = await d.doc({
     direction: 'sale',
     number: '0000000003',
     party: 'retail',
     date: day(12, 8),
     lines: [{ code: '702', text: 'Стоки', net: '1200.00', vat: '240.00', how: 'domestic_20' }],
   });
-  await move({
+  await d.move({
     date: day(12, 8),
     type: '30',
-    contraAccountId: acc['702'],
-    counterpartyId: cp.retail,
+    warehouseId: w1,
+    contraAccountId: d.acc('702'),
+    counterpartyId: d.cp('retail'),
     documentType: 'Фактура',
     documentNumber: '0000000003',
     documentDate: day(12, 8),
@@ -622,7 +491,7 @@ async function load(
       { itemId: toner, quantity: '25', value: null },
     ],
   });
-  await doc({
+  await d.doc({
     direction: 'sale',
     kind: 'credit_note',
     number: '0000000004',
@@ -632,36 +501,36 @@ async function load(
     lines: [{ code: '702', text: 'Отстъпка', net: '100.00', vat: '20.00', how: 'domestic_20' }],
   });
   // The shop: goods sold for cash, and office supplies bought for cash.
-  await doc({
+  await d.doc({
     direction: 'sale',
     number: '0000000005',
     party: 'shop',
     date: day(12, 12),
     lines: [{ code: '702', text: 'Хартия А4', net: '150.00', vat: '30.00', how: 'domestic_20' }],
   });
-  await move({
+  await d.move({
     date: day(12, 12),
     type: '30',
-    warehouseId: w2.id,
-    contraAccountId: acc['702'],
-    counterpartyId: cp.shop,
+    warehouseId: w2,
+    contraAccountId: d.acc('702'),
+    counterpartyId: d.cp('shop'),
     documentType: 'Фактура',
     documentNumber: '0000000005',
     documentDate: day(12, 12),
     description: 'Продажба от магазина',
     lines: [{ itemId: paper, quantity: '25', value: null }],
   });
-  await cash({
+  await d.cash(desk, {
     kind: 'receipt',
     orderDate: day(12, 12),
     personName: 'Мария Магазинова',
-    counterpartyId: cp.shop,
+    party: 'shop',
     basis: 'Плащане по фактура 0000000005',
     amount: '180.00',
-    contraAccountId: acc['411'],
+    contraAccountId: d.acc('411'),
     documentNumber: '0000000005',
   });
-  await doc({
+  await d.doc({
     direction: 'purchase',
     number: '0000002103',
     party: 'office',
@@ -676,21 +545,21 @@ async function load(
       },
     ],
   });
-  await cash({
+  await d.cash(desk, {
     kind: 'payment',
     orderDate: day(12, 15),
     personName: 'Офис Снабдяване ЕООД',
-    counterpartyId: cp.office,
+    party: 'office',
     basis: 'Плащане по фактура 0000002103',
     amount: '60.00',
-    contraAccountId: acc['401'],
+    contraAccountId: d.acc('401'),
     documentNumber: '0000002103',
   });
-  await entry(day(12, 18), 'Получено от клиент в ЕС', [
+  await d.entry(day(12, 18), 'Получено от клиент в ЕС', [
     { code: '503', side: 'D', amount: '300.00' },
     { code: '411', side: 'C', amount: '300.00', cp: 'eu', doc: '0000000002' },
   ]);
-  await doc({
+  await d.doc({
     direction: 'purchase',
     number: '0000003012',
     party: 'landlord',
@@ -699,11 +568,11 @@ async function load(
       { code: '602', text: 'Наем за декември', net: '500.00', vat: '100.00', how: 'full_credit' },
     ],
   });
-  await entry(day(12, 28), 'Плащане на наема', [
+  await d.entry(day(12, 28), 'Плащане на наема', [
     { code: '401', side: 'D', amount: '600.00', cp: 'landlord', doc: '0000003012' },
     { code: '503', side: 'C', amount: '600.00' },
   ]);
-  await doc({
+  await d.doc({
     direction: 'sale',
     number: '0000000006',
     party: 'retail',
@@ -713,131 +582,406 @@ async function load(
     ],
   });
 
-  // --- Depreciation, every month from the first asset on -----------------------------------
-  const periods = await withTenant(
-    app,
-    owner,
-    async (c) =>
-      (
-        await c.query<{ id: string; month: number }>(
-          `SELECT p.id, p.month FROM app.period p JOIN app.fiscal_year y ON y.id = p.fiscal_year_id
-         WHERE y.year = $1 ORDER BY p.month`,
-          [YEAR],
-        )
-      ).rows,
-  );
-  for (const p of periods.filter((x) => x.month >= 3)) {
-    must(`амортизации ${p.month}`, await postDepreciation(app, owner, p.id));
-  }
-  console.log(`${NAME}: заредена в ${OFFICE} (ЕИК ${EIK}).`);
-  return companyId;
+  await depreciate(d, 3);
+  return owner;
 }
 
-/** The four files: written, checked in the program, the monthly ones reconciled. */
-async function writeFiles(app: pg.Pool, owner: Ctx, keys: ReturnType<typeof parseFieldKeys>) {
-  mkdirSync(OUT, { recursive: true });
-  const common = { keys, companyId: owner.companyId, software: SOFTWARE };
-  const files: {
-    kind: SaftLogKind;
-    code: SaftFileKind;
-    from: string;
-    to: string;
-    month?: number;
-    gen: (
-      write: (s: string) => void,
-    ) => Promise<
-      | { ok: true; summary: { fileName: string; version: string } }
-      | { ok: false; issues: SaftIssue[] }
-    >;
-  }[] = [
-    ...[11, 12].map((month) => ({
-      kind: 'monthly' as const,
-      code: 'M' as const,
-      from: day(month, 1),
-      to: day(month, month === 11 ? 30 : 31),
-      month,
-      gen: (write: (s: string) => void) =>
-        withTenant(
-          app,
-          owner,
-          (c) => writeSaftMonthly(c, { ...common, year: YEAR, month, write }),
-          {
-            snapshot: true,
-          },
-        ),
-    })),
-    {
-      kind: 'annual',
-      code: 'A',
-      from: day(1, 1),
-      to: day(12, 31),
-      gen: (write) =>
-        withTenant(app, owner, (c) => writeSaftAnnual(c, { ...common, year: YEAR, write }), {
-          snapshot: true,
-        }),
-    },
-    {
-      kind: 'ondemand',
-      code: 'D',
-      from: day(11, 1),
-      to: day(12, 31),
-      gen: (write) =>
-        withTenant(
-          app,
-          owner,
-          (c) => writeSaftOnDemand(c, { ...common, from: day(11, 1), to: day(12, 31), write }),
-          { snapshot: true },
-        ),
-    },
-  ];
-  const report: string[] = [];
-  for (const f of files) {
-    let xml = '';
-    const r = await f.gen((s) => {
-      xml += s;
-    });
-    if (!r.ok) throw new Error(r.issues.map((i) => i.message).join(' '));
-    const { fileName, version } = r.summary;
-    const sha256 = createHash('sha256').update(xml, 'utf8').digest('hex');
-    const found = await withTenant(app, owner, (c) =>
-      checkSaftXml(c, { xml, version, kind: f.code }),
-    );
-    expect(found.issues, fileName).toEqual([]);
-    if (f.month) {
-      const parsed = parseXml(xml);
-      if (!parsed.ok) throw new Error(parsed.error);
-      const periodId = await withTenant(
-        app,
-        owner,
-        async (c) =>
-          (
-            await c.query<{ id: string }>(
-              'SELECT id FROM app.period WHERE $1::date BETWEEN start_date AND end_date',
-              [f.from],
-            )
-          ).rows[0]?.id ?? none(),
-      );
-      const books = await saftMonthlyBooks(app, owner, periodId, f.month);
-      expect(saftReconcileMonthly(saftFigures(parsed.root), books), fileName).toEqual([]);
-    }
-    writeFileSync(join(OUT, fileName), xml, 'utf8');
-    await withTenant(app, owner, (c) =>
-      logSaftFile(c, {
-        action: 'check',
-        kind: f.kind,
-        from: f.from,
-        to: f.to,
-        version,
-        fileName,
-        bytes: Buffer.byteLength(xml, 'utf8'),
-        sha256,
-        findings: 0,
+// ---------------------------------------------------------------------------------------------
+// „Демо Хотел ЕООД“ (step 12)
+// ---------------------------------------------------------------------------------------------
+async function loadHotel(app: pg.Pool, office: DemoOffice, keys: FieldKeys) {
+  const d = await newDemoCompany(app, office, HOTEL);
+  const { owner } = d;
+  const desk = await setUp(d, keys, [
+    { name: 'Основна', bban: 'DEMO00000000000021', currency: 'EUR', code: '503' },
+    { name: 'Валутна', bban: 'DEMO00000000000022', currency: 'USD', code: '504' },
+  ]);
+
+  // --- January–October: capital, the furniture and the kitchen ------------------------------
+  await d.entry(day(1, 4), 'Внасяне на капитала', [
+    { code: '503', side: 'D', amount: '30000.00' },
+    { code: '101', side: 'C', amount: '30000.00' },
+  ]);
+  await d.entry(day(1, 5), 'Изтегляне на пари в касата', [
+    { code: '501', side: 'D', amount: '2000.00' },
+    { code: '503', side: 'C', amount: '2000.00' },
+  ]);
+  const machines = await assetGroup(d, 'Кухненско оборудване', '205', 2);
+  const furniture = await assetGroup(d, 'Обзавеждане', '207', 7);
+  must(
+    'настройки ДМА',
+    await saveAssetSettings(app, owner, {
+      materialityThreshold: null,
+      taxStart: 'next_month',
+      disposalAccountId: d.acc('609'),
+    }),
+  );
+  const asset = async (o: {
+    no: string;
+    name: string;
+    group: string;
+    cat: 2 | 7;
+    date: string;
+    inUse: string;
+    cost: string;
+    doc: string;
+  }) => {
+    const r = must(
+      o.name,
+      await createFixedAsset(app, owner, {
+        groupId: o.group,
+        inventoryNo: o.no,
+        name: o.name,
+        acquisitionDate: o.date,
+        putInUseDate: o.inUse,
+        cost: o.cost,
+        residualValue: '0',
+        usefulLifeMonths: 60,
+        taxCategory: o.cat,
+        taxBasis: 'standard',
+        taxRate: null,
+        document: o.doc,
+        counterpartyId: d.cp('equip'),
       }),
     );
-    report.push(
-      `${fileName}  ${new Decimal(Buffer.byteLength(xml, 'utf8')).div(1024).toFixed(1)} KB  SHA-256 ${sha256}`,
-    );
+    if (!r.ok) throw new Error(o.name);
+    return r.id;
+  };
+  await d.doc({
+    direction: 'purchase',
+    number: '0000005001',
+    party: 'equip',
+    date: day(2, 1),
+    lines: [
+      {
+        code: '207',
+        text: 'Обзавеждане на стаи',
+        net: '8000.00',
+        vat: '1600.00',
+        how: 'full_credit',
+      },
+      { code: '205', text: 'Кухненска печка', net: '3000.00', vat: '600.00', how: 'full_credit' },
+    ],
+  });
+  await asset({
+    no: '1',
+    name: 'Обзавеждане на стаи',
+    group: furniture,
+    cat: 7,
+    date: day(2, 1),
+    inUse: day(2, 5),
+    cost: '8000.00',
+    doc: '0000005001',
+  });
+  const stove = await asset({
+    no: '2',
+    name: 'Кухненска печка',
+    group: machines,
+    cat: 2,
+    date: day(2, 1),
+    inUse: day(2, 5),
+    cost: '3000.00',
+    doc: '0000005001',
+  });
+  await d.entry(day(2, 10), 'Плащане на оборудването', [
+    { code: '401', side: 'D', amount: '13200.00', cp: 'equip', doc: '0000005001' },
+    { code: '503', side: 'C', amount: '13200.00' },
+  ]);
+  // Depreciation up to October, before the stove is sold.
+  const periods = await d.periods();
+  for (let m = 3; m <= 10; m++) {
+    must(`амортизации ${m}`, await postDepreciation(app, owner, periods.get(m) ?? ''));
   }
-  console.log(`Файловете (проверени в програмата, без несъответствия) са в ${OUT}:`);
-  for (const line of report) console.log(`  ${line}`);
+
+  // --- Materials at FIFO: the kitchen and the bar ------------------------------------------
+  must('метод', await setStockMethod(app, owner, 'fifo'));
+  const kitchen = await warehouse(d, 'К1', 'Кухня');
+  const bar = await warehouse(d, 'Б1', 'Бар');
+  const mat = { type: '10', group: 'Храни и напитки', account: '302' };
+  const flour = await stockItem(d, { ...mat, code: 'Х-001', name: 'Брашно', uom: 'KGM' });
+  const water = await stockItem(d, { ...mat, code: 'Н-001', name: 'Минерална вода', uom: 'LTR' });
+
+  // --- November ----------------------------------------------------------------------------
+  await d.doc({
+    direction: 'purchase',
+    number: '0000006001',
+    party: 'food',
+    date: day(11, 2),
+    lines: [
+      { code: '302', text: 'Храни и напитки', net: '800.00', vat: '160.00', how: 'full_credit' },
+    ],
+  });
+  await d.move({
+    date: day(11, 2),
+    type: '10',
+    warehouseId: kitchen,
+    counterpartyId: d.cp('food'),
+    documentType: 'Фактура',
+    documentNumber: '0000006001',
+    documentDate: day(11, 2),
+    description: 'Покупка на материали',
+    lines: [
+      { itemId: flour, quantity: '200', value: '300.00' },
+      { itemId: water, quantity: '500', value: '500.00' },
+    ],
+  });
+  // Accommodation at 9 % for a German tour operator and a US company; the restaurant at 20 %.
+  const stay = await d.doc({
+    direction: 'sale',
+    number: '0000000001',
+    party: 'agency',
+    date: day(11, 3),
+    lines: [{ code: '703', text: 'Нощувки', net: '4000.00', vat: '360.00', how: 'domestic_9' }],
+  });
+  await d.doc({
+    direction: 'sale',
+    number: '0000000002',
+    party: 'us',
+    date: day(11, 5),
+    lines: [
+      { code: '703', text: 'Нощувки', net: '2000.00', vat: '180.00', how: 'domestic_9' },
+      { code: '703', text: 'Ресторант', net: '500.00', vat: '100.00', how: 'domestic_20' },
+    ],
+  });
+  await d.move({
+    date: day(11, 9),
+    type: '80',
+    warehouseId: kitchen,
+    toWarehouseId: bar,
+    description: 'Към бара',
+    lines: [{ itemId: water, quantity: '200', value: null }],
+  });
+  // Fuel with partial credit, representation without credit (paid in cash).
+  const fuelInvoice = await d.doc({
+    direction: 'purchase',
+    number: '0000007001',
+    party: 'fuel',
+    date: day(11, 15),
+    lines: [{ code: '6012', text: 'Гориво', net: '200.00', vat: '40.00', how: 'partial_credit' }],
+  });
+  await d.doc({
+    direction: 'purchase',
+    number: '0000006002',
+    party: 'food',
+    date: day(11, 18),
+    lines: [
+      { code: '6092', text: 'Представителни', net: '100.00', vat: '20.00', how: 'no_credit' },
+    ],
+  });
+  await d.entry(day(11, 20), 'Получено от клиент в САЩ (USD)', [
+    { code: '504', side: 'D', amount: '2780.00', cur: ['USD', '3030.20'] },
+    { code: '411', side: 'C', amount: '2780.00', cp: 'us', doc: '0000000002' },
+  ]);
+  // The old stove sold and written off.
+  await d.doc({
+    direction: 'sale',
+    number: '0000000003',
+    party: 'buyer',
+    date: day(11, 20),
+    lines: [
+      { code: '705', text: 'Кухненска печка', net: '1500.00', vat: '300.00', how: 'domestic_20' },
+    ],
+  });
+  must(
+    'продажба на печката',
+    await disposeAsset(app, owner, stove, {
+      kind: 'sale',
+      date: day(11, 20),
+      accountId: null,
+      document: '0000000003',
+    }),
+  );
+  // Advertising invoiced in November, received late: in the December ledger.
+  await d.doc({
+    direction: 'purchase',
+    number: '0000008001',
+    party: 'ads',
+    date: day(11, 25),
+    ledgerMonth: day(12, 1),
+    lines: [{ code: '6022', text: 'Реклама', net: '300.00', vat: '60.00', how: 'full_credit' }],
+  });
+  await d.entry(day(11, 28), 'Получено от туроператора', [
+    { code: '503', side: 'D', amount: '4360.00' },
+    { code: '411', side: 'C', amount: '4360.00', cp: 'agency', doc: '0000000001' },
+  ]);
+  await d.cash(desk, {
+    kind: 'payment',
+    orderDate: day(11, 29),
+    personName: 'Горива Път ЕООД',
+    party: 'fuel',
+    basis: 'Плащане по фактура 0000007001',
+    amount: '240.00',
+    contraAccountId: d.acc('401'),
+    documentNumber: '0000007001',
+  });
+  await d.cash(desk, {
+    kind: 'payment',
+    orderDate: day(11, 29),
+    personName: 'Хранителни Доставки ООД',
+    party: 'food',
+    basis: 'Плащане по фактура 0000006002',
+    amount: '120.00',
+    contraAccountId: d.acc('401'),
+    documentNumber: '0000006002',
+  });
+  await d.entry(day(11, 30), 'Плащане на доставчик', [
+    { code: '401', side: 'D', amount: '960.00', cp: 'food', doc: '0000006001' },
+    { code: '503', side: 'C', amount: '960.00' },
+  ]);
+  await d.entry(day(11, 30), 'Получено от купувача на печката', [
+    { code: '503', side: 'D', amount: '1800.00' },
+    { code: '411', side: 'C', amount: '1800.00', cp: 'buyer', doc: '0000000003' },
+  ]);
+  await d.move({
+    date: day(11, 30),
+    type: '70',
+    warehouseId: kitchen,
+    contraAccountId: d.acc('601'),
+    description: 'Вложени в кухнята',
+    lines: [
+      { itemId: flour, quantity: '120', value: null },
+      { itemId: water, quantity: '150', value: null },
+    ],
+  });
+  await d.move({
+    date: day(11, 30),
+    type: '70',
+    warehouseId: bar,
+    contraAccountId: d.acc('601'),
+    description: 'Вложени в бара',
+    lines: [{ itemId: water, quantity: '100', value: null }],
+  });
+  must('амортизации 11', await postDepreciation(app, owner, periods.get(11) ?? ''));
+
+  // --- December ----------------------------------------------------------------------------
+  await d.doc({
+    direction: 'purchase',
+    number: '0000006003',
+    party: 'food',
+    date: day(12, 1),
+    lines: [
+      { code: '302', text: 'Храни и напитки', net: '430.00', vat: '86.00', how: 'full_credit' },
+    ],
+  });
+  await d.move({
+    date: day(12, 1),
+    type: '10',
+    warehouseId: kitchen,
+    counterpartyId: d.cp('food'),
+    documentType: 'Фактура',
+    documentNumber: '0000006003',
+    documentDate: day(12, 1),
+    description: 'Покупка на материали',
+    lines: [
+      { itemId: flour, quantity: '100', value: '160.00' },
+      { itemId: water, quantity: '300', value: '270.00' },
+    ],
+  });
+  await d.doc({
+    direction: 'sale',
+    kind: 'debit_note',
+    number: '0000000004',
+    party: 'agency',
+    date: day(12, 2),
+    related: stay,
+    lines: [
+      { code: '703', text: 'Допълнителни нощувки', net: '500.00', vat: '45.00', how: 'domestic_9' },
+    ],
+  });
+  await d.doc({
+    direction: 'purchase',
+    number: '0000005002',
+    party: 'equip',
+    date: day(12, 3),
+    lines: [
+      {
+        code: '205',
+        text: 'Нова кухненска печка',
+        net: '3500.00',
+        vat: '700.00',
+        how: 'full_credit',
+      },
+    ],
+  });
+  await asset({
+    no: '3',
+    name: 'Нова кухненска печка',
+    group: machines,
+    cat: 2,
+    date: day(12, 3),
+    inUse: day(12, 5),
+    cost: '3500.00',
+    doc: '0000005002',
+  });
+  await d.doc({
+    direction: 'purchase',
+    kind: 'credit_note',
+    number: '0000007002',
+    party: 'fuel',
+    date: day(12, 4),
+    related: fuelInvoice,
+    lines: [{ code: '6012', text: 'Отстъпка', net: '40.00', vat: '8.00', how: 'partial_credit' }],
+  });
+  await d.entry(day(12, 5), 'Изтегляне на пари в касата', [
+    { code: '501', side: 'D', amount: '1000.00' },
+    { code: '503', side: 'C', amount: '1000.00' },
+  ]);
+  await d.doc({
+    direction: 'sale',
+    number: '0000000005',
+    party: 'event',
+    date: day(12, 10),
+    lines: [
+      { code: '703', text: 'Коледно парти', net: '800.00', vat: '160.00', how: 'domestic_20' },
+    ],
+  });
+  await d.cash(desk, {
+    kind: 'receipt',
+    orderDate: day(12, 10),
+    personName: 'Събития Морско ЕООД',
+    party: 'event',
+    basis: 'Плащане по фактура 0000000005',
+    amount: '960.00',
+    contraAccountId: d.acc('411'),
+    documentNumber: '0000000005',
+  });
+  await d.entry(day(12, 15), 'Плащане на новата печка', [
+    { code: '401', side: 'D', amount: '4200.00', cp: 'equip', doc: '0000005002' },
+    { code: '503', side: 'C', amount: '4200.00' },
+  ]);
+  await d.entry(day(12, 20), 'Получено от туроператора', [
+    { code: '503', side: 'D', amount: '545.00' },
+    { code: '411', side: 'C', amount: '545.00', cp: 'agency', doc: '0000000004' },
+  ]);
+  await d.entry(day(12, 22), 'Плащания на доставчици', [
+    { code: '401', side: 'D', amount: '360.00', cp: 'ads', doc: '0000008001' },
+    { code: '401', side: 'D', amount: '516.00', cp: 'food', doc: '0000006003' },
+    { code: '503', side: 'C', amount: '876.00' },
+  ]);
+  await d.entry(day(12, 28), 'Възстановено от доставчика на гориво', [
+    { code: '503', side: 'D', amount: '48.00' },
+    { code: '401', side: 'C', amount: '48.00', cp: 'fuel', doc: '0000007002' },
+  ]);
+  // FIFO: the flour of December comes from both lots, the water of the kitchen too.
+  await d.move({
+    date: day(12, 31),
+    type: '70',
+    warehouseId: kitchen,
+    contraAccountId: d.acc('601'),
+    description: 'Вложени в кухнята',
+    lines: [
+      { itemId: flour, quantity: '150', value: null },
+      { itemId: water, quantity: '200', value: null },
+    ],
+  });
+  await d.move({
+    date: day(12, 31),
+    type: '70',
+    warehouseId: bar,
+    contraAccountId: d.acc('601'),
+    description: 'Вложени в бара',
+    lines: [{ itemId: water, quantity: '80', value: null }],
+  });
+  must('амортизации 12', await postDepreciation(app, owner, periods.get(12) ?? ''));
+  return owner;
 }
