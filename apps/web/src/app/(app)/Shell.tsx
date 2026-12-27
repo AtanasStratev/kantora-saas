@@ -61,6 +61,7 @@ const NAV = [
   { href: '/rates', label: 'Курсове', key: 'goRates' as const },
   { href: '/parameters', label: 'Параметри', key: 'goParameters' as const },
   { href: '/team', label: 'Екип', key: 'goTeam' as const, ownerOnly: true },
+  { href: '/audit', label: 'Одитен журнал', key: null, ownerOnly: true },
 ];
 
 type PaletteMode = 'all' | 'company' | 'period';

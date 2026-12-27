@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { loadAccounts } from '@/lib/ledger-data';
-import { AccountNeed } from '../counterparties/forms';
+import { AccountNeed, AccountUnit } from '../counterparties/forms';
 import { NewAccountForm } from './NewAccountForm';
 
 export default async function AccountsPage() {
@@ -40,7 +40,8 @@ export default async function AccountsPage() {
         <p className="mb-4 text-sm text-fg-muted">
           Шаблонът и вносът на сметкоплана идват с данните от пилотната кантора. Засега сметките се
           добавят ръчно. Отметнатата аналитичност е задължителна при осчетоводяване по сметката (за
-          статиите оттук нататък).
+          статиите оттук нататък). За количества впишете мярка, напр. „кг“: редовете по сметката
+          приемат и количество.
         </p>
         <p className="mb-4 text-sm">
           <Link href="/accounts/saft" className="text-accent underline">
@@ -107,6 +108,7 @@ export default async function AccountsPage() {
                           label="валутна"
                           checked={a.isCurrency}
                         />
+                        <AccountUnit accountId={a.id} code={a.code} unit={a.quantityUnit} />
                       </span>
                     ) : (
                       [
@@ -114,6 +116,7 @@ export default async function AccountsPage() {
                         a.needs.document && 'документ',
                         a.needs.costObject && 'обект',
                         a.isCurrency && 'валутна',
+                        a.quantityUnit && `количество в ${a.quantityUnit}`,
                       ]
                         .filter(Boolean)
                         .join(', ')

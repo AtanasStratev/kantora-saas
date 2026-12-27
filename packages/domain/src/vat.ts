@@ -45,6 +45,8 @@ export type VatLine = {
   ratePercent: string;
   /** The VAT of the line: computed, or (purchases) as on the supplier's document. */
   vat: string;
+  /** In the unit of the account, when it keeps quantities (ADR-0066). */
+  quantity?: string | null;
 };
 
 export type VatSettings = {
@@ -61,6 +63,7 @@ export type VatPostingLine = {
   description: string;
   /** Lines on the counterparty account carry the counterparty and the document. */
   withDocument: boolean;
+  quantity?: string | null;
 };
 
 const sum = (xs: readonly string[]) => xs.reduce((s, x) => s.plus(x), new D(0));
@@ -149,6 +152,7 @@ export function vatPostingLines(
         amount: new D(l.net).toFixed(2),
         description: l.description,
         withDocument: false,
+        quantity: l.quantity ?? null,
       });
     }
     if (!new D(t.vat).isZero() && settings.inputVatAccountId) {
@@ -186,6 +190,7 @@ export function vatPostingLines(
         amount: new D(l.net).toFixed(2),
         description: l.description,
         withDocument: false,
+        quantity: l.quantity ?? null,
       });
     }
     if (!new D(t.vat).isZero() && settings.outputVatAccountId) {

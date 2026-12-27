@@ -97,7 +97,7 @@ export function toXlsx(t: ReportTable): Uint8Array {
   const headerRow = r;
   row(
     t.columns
-      .map((c, i) => textCell(i, c.header, c.kind === 'amount' ? S.headerAmount : S.header))
+      .map((c, i) => textCell(i, c.header, c.kind !== 'text' ? S.headerAmount : S.header))
       .join(''),
   );
   const strong = new Set(t.strong);
@@ -109,7 +109,9 @@ export function toXlsx(t: ReportTable): Uint8Array {
         .map((v, i) =>
           t.columns[i]?.kind === 'amount'
             ? numCell(i, v, b ? S.boldAmount : S.amount)
-            : textCell(i, v, b ? S.bold : S.text),
+            : t.columns[i]?.kind === 'quantity'
+              ? numCell(i, v, b ? S.bold : S.text) // the "General" format: decimals as they are
+              : textCell(i, v, b ? S.bold : S.text),
         )
         .join(''),
     );
@@ -119,7 +121,11 @@ export function toXlsx(t: ReportTable): Uint8Array {
     row(
       t.total
         .map((v, i) =>
-          t.columns[i]?.kind === 'amount' ? numCell(i, v, S.boldAmount) : textCell(i, v, S.bold),
+          t.columns[i]?.kind === 'amount'
+            ? numCell(i, v, S.boldAmount)
+            : t.columns[i]?.kind === 'quantity'
+              ? numCell(i, v, S.bold)
+              : textCell(i, v, S.bold),
         )
         .join(''),
     );

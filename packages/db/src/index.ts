@@ -1,5 +1,6 @@
 export * from './tenant';
 export * from './reports';
+export * from './audit';
 export * from './analytic-reports';
 export * from './revaluation';
 export * from './euro-conversion';

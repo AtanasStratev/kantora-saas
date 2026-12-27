@@ -173,6 +173,7 @@ export type ProtocolPostingLine = {
   description: string;
   /** Which document the line names: the supplier's invoice, the protocol, or none. */
   document: 'supplier' | 'protocol' | null;
+  quantity?: string | null;
 };
 
 /**
@@ -194,6 +195,7 @@ export function protocolPostingLines(
     amount: new D(l.net).toFixed(2),
     description: l.description,
     document: null,
+    quantity: l.quantity ?? null,
   }));
   supply.push({
     accountId: settings.supplierAccountId ?? '',

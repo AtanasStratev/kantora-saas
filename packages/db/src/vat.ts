@@ -108,6 +108,8 @@ export type VatDocumentInput = {
     /** null for the treatments without tax. */
     rateKey: string | null;
     vat: string;
+    /** In the unit of the account; only for accounts that keep quantities (ADR-0066). */
+    quantity?: string | null;
   }[];
 };
 
@@ -133,11 +135,11 @@ export async function postVatDocument(
       const rates = new Map((await vatRates(c, input.taxEventDate)).map((r) => [r.key, r.percent]));
       const accounts = new Map(
         (
-          await c.query<{ id: string; code: string }>(
-            'SELECT id, code FROM app.account WHERE id = ANY($1)',
+          await c.query<{ id: string; code: string; quantity_unit: string | null }>(
+            'SELECT id, code, quantity_unit FROM app.account WHERE id = ANY($1)',
             [input.lines.map((l) => l.accountId)],
           )
-        ).rows.map((a) => [a.id, a.code]),
+        ).rows.map((a) => [a.id, a]),
       );
       const problems: string[] = [];
       const lines: (VatLine & { treatment: VatTreatment; rateKeyOrNull: string | null })[] =
@@ -160,16 +162,21 @@ export async function postVatDocument(
               );
             }
           }
-          if (!accounts.has(l.accountId)) problems.push(`Ред ${i + 1}: изберете сметка.`);
+          const account = accounts.get(l.accountId);
+          if (!account) problems.push(`Ред ${i + 1}: изберете сметка.`);
+          else if (l.quantity && !account.quantity_unit) {
+            problems.push(`Ред ${i + 1}: сметка ${account.code} не води количества.`);
+          }
           return {
             accountId: l.accountId,
-            accountCode: accounts.get(l.accountId) ?? '',
+            accountCode: account?.code ?? '',
             description: l.description,
             net: l.net,
             rateKey: l.rateKey ?? '',
             ratePercent: percent ?? '0',
             vat: l.vat,
             treatment: l.treatment,
+            quantity: l.quantity ?? null,
             rateKeyOrNull: l.rateKey,
           };
         });
@@ -210,8 +217,8 @@ export async function postVatDocument(
       for (const l of lines) {
         await c.query(
           `INSERT INTO app.vat_document_line (office_id, company_id, document_id, line_no, account_id, description,
-                                              net_amount, treatment, rate_key, rate_percent, vat_amount)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+                                              net_amount, treatment, rate_key, rate_percent, vat_amount, quantity, unit)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
           [
             tenant.officeId,
             tenant.companyId,
@@ -224,6 +231,8 @@ export async function postVatDocument(
             l.rateKeyOrNull,
             l.rateKeyOrNull === null ? null : l.ratePercent,
             l.vat,
+            l.quantity ?? null,
+            l.quantity ? accounts.get(l.accountId)?.quantity_unit : null,
           ],
         );
       }
@@ -246,8 +255,8 @@ export async function postVatDocument(
       for (const p of vatPostingLines(input.direction, input.kind, lines, settings)) {
         await c.query(
           `INSERT INTO app.journal_line (office_id, company_id, entry_id, line_no, account_id, side, amount, description,
-                                         counterparty_id, document_number, document_date)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+                                         counterparty_id, document_number, document_date, quantity)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
           [
             tenant.officeId,
             tenant.companyId,
@@ -260,6 +269,7 @@ export async function postVatDocument(
             p.withDocument ? input.counterpartyId : null,
             p.withDocument ? input.number.trim() : null,
             p.withDocument ? input.issueDate : null,
+            p.quantity ?? null,
           ],
         );
       }

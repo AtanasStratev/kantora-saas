@@ -95,8 +95,8 @@ async function postEntry(
       l.document === 'supplier' ? e.supplier : l.document === 'protocol' ? e.protocol : null;
     await c.query(
       `INSERT INTO app.journal_line (office_id, company_id, entry_id, line_no, account_id, side, amount, description,
-                                     counterparty_id, document_number, document_date)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+                                     counterparty_id, document_number, document_date, quantity)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
       [
         tenant.officeId,
         tenant.companyId,
@@ -109,6 +109,7 @@ async function postEntry(
         doc ? e.counterpartyId : null,
         doc?.number ?? null,
         doc?.date ?? null,
+        l.quantity ?? null,
       ],
     );
   }
@@ -131,11 +132,11 @@ export async function postVatProtocol(
       const rates = new Map((await vatRates(c, input.taxEventDate)).map((r) => [r.key, r.percent]));
       const accounts = new Map(
         (
-          await c.query<{ id: string; code: string }>(
-            'SELECT id, code FROM app.account WHERE id = ANY($1)',
+          await c.query<{ id: string; code: string; quantity_unit: string | null }>(
+            'SELECT id, code, quantity_unit FROM app.account WHERE id = ANY($1)',
             [input.lines.map((l) => l.accountId)],
           )
-        ).rows.map((a) => [a.id, a.code]),
+        ).rows.map((a) => [a.id, a]),
       );
       const problems: string[] = [];
       if (!(await loadCompanyVatNumber(c, tenant.companyId))) {
@@ -183,7 +184,8 @@ export async function postVatProtocol(
             `Ред ${i + 1}: няма проверена ставка към ${input.taxEventDate.split('-').reverse().join('.')}.`,
           );
         }
-        if (!accounts.has(l.accountId)) problems.push(`Ред ${i + 1}: изберете сметка.`);
+        const account = accounts.get(l.accountId);
+        if (!account) problems.push(`Ред ${i + 1}: изберете сметка.`);
         if (!l.description.trim())
           problems.push(`Ред ${i + 1}: опишете стоката или услугата (чл. 117, ал. 2, т. 3).`);
         const quantity = l.quantity?.trim() || null;
@@ -195,9 +197,15 @@ export async function postVatProtocol(
             `Ред ${i + 1}: за стоки протоколът съдържа количество (чл. 117, ал. 2, т. 3).`,
           );
         }
+        // The account's quantities are in one unit (ADR-0066).
+        if (account?.quantity_unit && unit && unit !== account.quantity_unit) {
+          problems.push(
+            `Ред ${i + 1}: сметка ${account.code} води количества в „${account.quantity_unit}“, а мярката е „${unit}“.`,
+          );
+        }
         return {
           accountId: l.accountId,
-          accountCode: accounts.get(l.accountId) ?? '',
+          accountCode: account?.code ?? '',
           description: l.description.trim(),
           net: l.net,
           rateKey: l.rateKey,
@@ -306,7 +314,14 @@ export async function postVatProtocol(
         input.supplierDocNumber && input.supplierDocDate
           ? { number: input.supplierDocNumber.trim(), date: input.supplierDocDate }
           : protocol;
-      const posting = protocolPostingLines(input.change?.decrease ?? false, lines, settings);
+      const posting = protocolPostingLines(
+        input.change?.decrease ?? false,
+        lines.map((l) => ({
+          ...l,
+          quantity: accounts.get(l.accountId)?.quantity_unit ? l.quantity : null,
+        })),
+        settings,
+      );
       const common = { counterpartyId: input.counterpartyId, protocol, supplier: supplierDoc };
       const supply = await postEntry(c, tenant, {
         ...common,

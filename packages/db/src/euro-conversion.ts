@@ -1,4 +1,9 @@
-import { euroConversion, type EuroConversion, type EuroConversionClass } from '@kantora/domain';
+import {
+  euroConversion,
+  lineQuantity,
+  type EuroConversion,
+  type EuroConversionClass,
+} from '@kantora/domain';
 import Decimal from 'decimal.js';
 import type { Pool, PoolClient } from 'pg';
 import type { ReportTenant } from './reports';
@@ -26,6 +31,8 @@ export type ConversionPosition = ConversionKey & {
   bgn: string;
   /** Signed, in the currency (currency positions). */
   currencyBalance: string;
+  /** Signed, in the unit of the account (ADR-0066). */
+  quantity: string;
 };
 
 type Year = { id: string; year: number; startDate: string };
@@ -59,6 +66,8 @@ const sourceOf = (ps: readonly ConversionPosition[]) =>
       p.currency,
       new Decimal(p.bgn).toFixed(2),
       new Decimal(p.currencyBalance).toFixed(2),
+      // Only when there is one, so conversions made before quantities stay valid.
+      ...(new Decimal(p.quantity).isZero() ? [] : [new Decimal(p.quantity).toFixed()]),
     ])
     .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 
@@ -101,12 +110,14 @@ async function readState(c: PoolClient): Promise<ConversionState | ConversionUna
     currency: string | null;
     bgn: string;
     cur: string;
+    qty: string;
   }>(
     `SELECT a.id AS account_id, a.code, a.name, a.euro_conversion AS cls, a.is_currency,
             l.counterparty_id, l.document_number, to_char(min(l.document_date), 'YYYY-MM-DD') AS document_date,
             l.cost_object_id, l.doc_currency AS currency,
             sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::text AS bgn,
-            coalesce(sum(CASE l.side WHEN 'D' THEN l.doc_amount ELSE -l.doc_amount END), 0)::text AS cur
+            coalesce(sum(CASE l.side WHEN 'D' THEN l.doc_amount ELSE -l.doc_amount END), 0)::text AS cur,
+            coalesce(sum(CASE l.side WHEN 'D' THEN l.quantity ELSE -l.quantity END), 0)::text AS qty
      FROM app.journal_line l
      JOIN app.journal_entry e ON e.id = l.entry_id AND e.status = 'posted'
      JOIN app.period p ON p.id = e.period_id AND p.fiscal_year_id = $1
@@ -130,6 +141,7 @@ async function readState(c: PoolClient): Promise<ConversionState | ConversionUna
       currency: r.currency,
       bgn: r.bgn,
       currencyBalance: r.cur,
+      quantity: r.qty,
     }))
     .sort(
       (a, b) =>
@@ -287,8 +299,8 @@ export async function runEuroConversion(
       return c.query(
         `INSERT INTO app.journal_line (office_id, company_id, entry_id, line_no, account_id, side, amount,
                                        description, doc_currency, doc_amount, counterparty_id,
-                                       document_number, document_date, cost_object_id, is_opening)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+                                       document_number, document_date, cost_object_id, is_opening, quantity)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
         [
           tenant.officeId,
           tenant.companyId,
@@ -305,6 +317,7 @@ export async function runEuroConversion(
           p?.documentDate ?? null,
           p?.costObjectId ?? null,
           opening,
+          p ? lineQuantity(p.quantity, signed.isNegative() ? 'C' : 'D') : null,
         ],
       );
     };

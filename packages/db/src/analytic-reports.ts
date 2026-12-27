@@ -11,6 +11,25 @@ import { withTenant } from './tenant';
 
 type Sums = { opening: string; debit: string; credit: string; closing: string };
 const ZERO = '0.00';
+/** The same four figures in the unit of the account (ADR-0066), exact, e.g. "12.5". */
+export type Quantities = {
+  qty_opening: string;
+  qty_debit: string;
+  qty_credit: string;
+  qty_closing: string;
+};
+type RawQuantities = Omit<Quantities, 'qty_closing'>;
+const fixQty = (s: RawQuantities): Quantities => {
+  const o = new Decimal(s.qty_opening);
+  return {
+    qty_opening: o.toFixed(),
+    qty_debit: new Decimal(s.qty_debit).toFixed(),
+    qty_credit: new Decimal(s.qty_credit).toFixed(),
+    qty_closing: o.plus(s.qty_debit).minus(s.qty_credit).toFixed(),
+  };
+};
+const nonZeroQty = (s: Quantities) =>
+  [s.qty_opening, s.qty_debit, s.qty_credit, s.qty_closing].some((v) => v !== '0');
 const fix = (s: { opening: string; debit: string; credit: string }): Sums => {
   const o = new Decimal(s.opening);
   return {
@@ -26,6 +45,9 @@ const nonZero = (s: Sums) => [s.opening, s.debit, s.credit, s.closing].some((v) 
 const SUMS = `coalesce(sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END) FILTER (WHERE p.month < $3 OR l.is_opening), 0)::text AS opening,
   coalesce(sum(l.amount) FILTER (WHERE l.side = 'D' AND p.month >= $3 AND NOT l.is_opening), 0)::text AS debit,
   coalesce(sum(l.amount) FILTER (WHERE l.side = 'C' AND p.month >= $3 AND NOT l.is_opening), 0)::text AS credit`;
+const QUANTITIES = `coalesce(sum(CASE l.side WHEN 'D' THEN l.quantity ELSE -l.quantity END) FILTER (WHERE p.month < $3 OR l.is_opening), 0)::text AS qty_opening,
+  coalesce(sum(l.quantity) FILTER (WHERE l.side = 'D' AND p.month >= $3 AND NOT l.is_opening), 0)::text AS qty_debit,
+  coalesce(sum(l.quantity) FILTER (WHERE l.side = 'C' AND p.month >= $3 AND NOT l.is_opening), 0)::text AS qty_credit`;
 const LINES_IN_YEAR = `FROM app.journal_line l
   JOIN app.journal_entry e ON e.id = l.entry_id AND e.status = 'posted'
   JOIN app.period p ON p.id = e.period_id
@@ -36,32 +58,42 @@ const LINES_IN_YEAR = `FROM app.journal_line l
 // per cost object. Lines without that analytic form their own row, so the rows always add
 // up to the account; the account as a whole is read in the same transaction.
 // ---------------------------------------------------------------------------
-export type AnalyticBy = 'counterparty' | 'document' | 'cost_object';
-export const ANALYTIC_BY: readonly AnalyticBy[] = ['counterparty', 'document', 'cost_object'];
+/** `total`: the whole account in one row, for accounts that keep only quantities. */
+export type AnalyticBy = 'counterparty' | 'document' | 'cost_object' | 'total';
+export const ANALYTIC_BY: readonly AnalyticBy[] = [
+  'counterparty',
+  'document',
+  'cost_object',
+  'total',
+];
 
-export type AnalyticReportRow = Sums & {
-  counterparty_id: string | null;
-  counterparty_name: string | null;
-  eik: string | null;
-  document_number: string | null;
-  document_date: string | null;
-  cost_object_id: string | null;
-  cost_object_code: string | null;
-  cost_object_name: string | null;
-};
+export type AnalyticReportRow = Sums &
+  Quantities & {
+    counterparty_id: string | null;
+    counterparty_name: string | null;
+    eik: string | null;
+    document_number: string | null;
+    document_date: string | null;
+    cost_object_id: string | null;
+    cost_object_code: string | null;
+    cost_object_name: string | null;
+  };
 export type AnalyticAccount = {
   code: string;
   name: string;
   needs_counterparty: boolean;
   needs_document: boolean;
   needs_cost_object: boolean;
+  quantity_unit: string | null;
 };
 export type AnalyticReport = {
   account: AnalyticAccount | undefined;
   rows: AnalyticReportRow[];
-  totals: Sums;
+  totals: Sums & Quantities;
   /** The account as a whole (same transaction), for the on-screen reconciliation. */
-  ledger: Sums;
+  ledger: Sums & Quantities;
+  /** Lines of the range that change the value without a quantity. */
+  withoutQuantity: number;
   reconciled: boolean;
 };
 
@@ -84,6 +116,11 @@ const GROUPING: Record<AnalyticBy, { select: string; group: string }> = {
              NULL::text AS document_date, l.cost_object_id`,
     group: 'l.cost_object_id',
   },
+  total: {
+    select: `NULL::uuid AS counterparty_id, NULL::text AS document_number,
+             NULL::text AS document_date, NULL::uuid AS cost_object_id`,
+    group: '()',
+  },
 };
 
 export async function analyticReport(
@@ -98,26 +135,32 @@ export async function analyticReport(
   const g = GROUPING[by];
   return withTenant(pool, tenant, async (c) => {
     const acc = await c.query<AnalyticAccount>(
-      `SELECT code, name, needs_counterparty, needs_document, needs_cost_object
+      `SELECT code, name, needs_counterparty, needs_document, needs_cost_object, quantity_unit
        FROM app.account WHERE id = $1`,
       [accountId],
     );
-    const raw = await c.query<{
-      counterparty_id: string | null;
-      document_number: string | null;
-      document_date: string | null;
-      cost_object_id: string | null;
-      opening: string;
-      debit: string;
-      credit: string;
-    }>(
-      `SELECT ${g.select}, ${SUMS}
+    const raw = await c.query<
+      RawQuantities & {
+        counterparty_id: string | null;
+        document_number: string | null;
+        document_date: string | null;
+        cost_object_id: string | null;
+        opening: string;
+        debit: string;
+        credit: string;
+      }
+    >(
+      `SELECT ${g.select}, ${SUMS}, ${QUANTITIES}
        ${LINES_IN_YEAR} AND l.account_id = $2
        GROUP BY ${g.group}`,
       [periodId, accountId, from, to],
     );
-    const whole = await c.query<{ opening: string; debit: string; credit: string }>(
-      `SELECT ${SUMS} ${LINES_IN_YEAR} AND l.account_id = $2`,
+    const whole = await c.query<
+      RawQuantities & { opening: string; debit: string; credit: string; without: number }
+    >(
+      `SELECT ${SUMS}, ${QUANTITIES},
+              (count(*) FILTER (WHERE l.quantity IS NULL AND p.month >= $3))::int AS without
+       ${LINES_IN_YEAR} AND l.account_id = $2`,
       [periodId, accountId, from, to],
     );
     const cpIds = [...new Set(raw.rows.flatMap((r) => r.counterparty_id ?? []))];
@@ -153,22 +196,40 @@ export async function analyticReport(
           cost_object_code: obj?.code ?? null,
           cost_object_name: obj?.name ?? null,
           ...fix(r),
+          ...fixQty(r),
         };
       })
-      .filter(nonZero)
+      .filter((r) => nonZero(r) || nonZeroQty(r))
       .sort(compareRows(by));
-    const total = (k: keyof Sums) => rows.reduce((s, r) => s.plus(r[k]), new Decimal(0)).toFixed(2);
-    const totals: Sums = {
+    const sum = (k: keyof (Sums & Quantities)) =>
+      rows.reduce((s, r) => s.plus(r[k]), new Decimal(0));
+    const total = (k: keyof Sums) => sum(k).toFixed(2);
+    const totals: Sums & Quantities = {
       opening: total('opening'),
       debit: total('debit'),
       credit: total('credit'),
       closing: total('closing'),
+      qty_opening: sum('qty_opening').toFixed(),
+      qty_debit: sum('qty_debit').toFixed(),
+      qty_credit: sum('qty_credit').toFixed(),
+      qty_closing: sum('qty_closing').toFixed(),
     };
-    const ledger = fix(whole.rows[0] ?? { opening: '0', debit: '0', credit: '0' });
-    const reconciled = (Object.keys(totals) as (keyof Sums)[]).every(
+    const w = whole.rows[0];
+    const ledger = {
+      ...fix(w ?? { opening: '0', debit: '0', credit: '0' }),
+      ...fixQty(w ?? { qty_opening: '0', qty_debit: '0', qty_credit: '0' }),
+    };
+    const reconciled = (Object.keys(totals) as (keyof (Sums & Quantities))[]).every(
       (k) => totals[k] === ledger[k],
     );
-    return { account: acc.rows[0], rows, totals, ledger, reconciled };
+    return {
+      account: acc.rows[0],
+      rows,
+      totals,
+      ledger,
+      withoutQuantity: w?.without ?? 0,
+      reconciled,
+    };
   });
 }
 

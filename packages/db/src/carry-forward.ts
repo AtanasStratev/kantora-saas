@@ -3,7 +3,7 @@
  * the year, per position, become the opening lines of the next year. Same ledger currency
  * in both years; BGN 2025 → EUR 2026 is the conversion (euro-conversion.ts).
  */
-import { carryForward, type CarryForward } from '@kantora/domain';
+import { carryForward, lineQuantity, type CarryForward } from '@kantora/domain';
 import Decimal from 'decimal.js';
 import { DatabaseError, type Pool, type PoolClient } from 'pg';
 import type { ReportTenant } from './reports';
@@ -30,6 +30,10 @@ export type CarryForwardState = {
   /** The next year, if it is open in the system. */
   to: (Year & { januaryId: string; januaryLocked: boolean }) | null;
   preview: CarryForward<CarryKey>;
+  /** Signed quantity of the positions of accounts with a unit (ADR-0066). */
+  quantities: Map<CarryKey, string>;
+  /** Accounts with a quantity but no value: an opening line needs a value. */
+  quantityOnly: string[];
   /** Why the carry-forward cannot be made now. */
   blockers: string[];
   /** Draft entries of the old year: not in the books, not carried. */
@@ -41,7 +45,9 @@ export type CarryForwardState = {
 };
 
 /** The old year's positions with a balance: a later difference means the year was corrected. */
-const fingerprint = (ps: { key: CarryKey; balance: string; currencyBalance: string }[]) =>
+const fingerprint = (
+  ps: { key: CarryKey; balance: string; currencyBalance: string; quantity: string }[],
+) =>
   ps
     .filter((p) => !new Decimal(p.balance).isZero() || !new Decimal(p.currencyBalance).isZero())
     .map((p) =>
@@ -53,6 +59,8 @@ const fingerprint = (ps: { key: CarryKey; balance: string; currencyBalance: stri
         p.key.currency,
         new Decimal(p.balance).toFixed(2),
         new Decimal(p.currencyBalance).toFixed(2),
+        // Only when there is one, so carry-forwards made before quantities stay valid.
+        ...(new Decimal(p.quantity).isZero() ? [] : [new Decimal(p.quantity).toFixed()]),
       ].join('|'),
     )
     .sort();
@@ -97,13 +105,15 @@ async function readState(c: PoolClient, periodId: string): Promise<CarryForwardS
       currency: string | null;
       balance: string;
       cur: string;
+      qty: string;
     }>(
       `SELECT a.id AS account_id, a.code, a.name, a.is_currency, a.closes_at_year_end AS closes,
               l.counterparty_id, cp.name AS counterparty_name, l.document_number,
               min(l.document_date)::text AS document_date, l.cost_object_id,
               CASE WHEN a.is_currency THEN l.doc_currency END AS currency,
               sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::text AS balance,
-              coalesce(sum(CASE l.side WHEN 'D' THEN l.doc_amount ELSE -l.doc_amount END), 0)::text AS cur
+              coalesce(sum(CASE l.side WHEN 'D' THEN l.doc_amount ELSE -l.doc_amount END), 0)::text AS cur,
+              coalesce(sum(CASE l.side WHEN 'D' THEN l.quantity ELSE -l.quantity END), 0)::text AS qty
        FROM app.journal_line l
        JOIN app.journal_entry e ON e.id = l.entry_id AND e.status = 'posted'
        JOIN app.period p ON p.id = e.period_id AND p.fiscal_year_id = $1
@@ -138,11 +148,13 @@ async function readState(c: PoolClient, periodId: string): Promise<CarryForwardS
       balance: r.balance,
       currency: foreign,
       currencyBalance: foreign ? r.cur : '0',
+      quantity: r.qty,
       closes: r.closes,
     };
   });
   const preview = carryForward(positions);
   const source = fingerprint(positions);
+  const withQuantity = positions.filter((p) => !new Decimal(p.quantity).isZero());
 
   const blockers: string[] = [];
   if (!toRow) blockers.push(`${from.year + 1} г. не е открита.`);
@@ -236,6 +248,14 @@ async function readState(c: PoolClient, periodId: string): Promise<CarryForwardS
         }
       : null,
     preview,
+    quantities: new Map(withQuantity.map((p) => [p.key, p.quantity])),
+    quantityOnly: [
+      ...new Set(
+        withQuantity
+          .filter((p) => !p.closes && new Decimal(p.balance).isZero())
+          .map((p) => p.key.code),
+      ),
+    ],
     blockers,
     drafts,
     run,
@@ -338,8 +358,8 @@ export async function runCarryForward(
         await c.query(
           `INSERT INTO app.journal_line (office_id, company_id, entry_id, line_no, account_id, side, amount,
                                          description, doc_currency, doc_amount, counterparty_id,
-                                         document_number, document_date, cost_object_id, is_opening)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, 'Начално салдо', $8, $9, $10, $11, $12, $13, true)`,
+                                         document_number, document_date, cost_object_id, is_opening, quantity)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, 'Начално салдо', $8, $9, $10, $11, $12, $13, true, $14)`,
           [
             tenant.officeId,
             tenant.companyId,
@@ -354,6 +374,7 @@ export async function runCarryForward(
             l.key.documentNumber,
             l.key.documentDate,
             l.key.costObjectId,
+            lineQuantity(st.quantities.get(l.key) ?? '0', l.side),
           ],
         );
       }

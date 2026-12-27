@@ -8,6 +8,7 @@
 import { parseEik, parseVatNumber, type AnalyticNeeds } from './analytics';
 import { postingProblems, type Side } from './journal';
 import { parseAmount } from './input-format';
+import { parseQuantity } from './quantity';
 import { excelNumberToMoney } from './rounding';
 
 export type ImportCell = { type: 'text' | 'number' | 'bool' | 'error'; value: string };
@@ -21,6 +22,7 @@ export type ImportAccount = {
   isPostable: boolean;
   needs: AnalyticNeeds;
   isCurrency: boolean;
+  quantityUnit: string | null;
   conversion: 'standard' | 'equity' | 'wages';
 };
 export type ImportCounterparty = {
@@ -45,6 +47,7 @@ export type ImportLine = {
   costObject: string | null;
   currency: string | null;
   currencyAmount: string | null;
+  quantity: string | null;
   description: string;
 };
 export type ImportEntry = {
@@ -78,6 +81,7 @@ export const IMPORT_TEMPLATE = {
       'Обект',
       'Валутна',
       'Превалутиране',
+      'Мярка',
     ],
     required: ['Код', 'Наименование'],
   },
@@ -103,6 +107,7 @@ export const IMPORT_TEMPLATE = {
       'Обект',
       'Валута',
       'Сума във валута',
+      'Количество',
     ],
     required: ['Сметка'],
   },
@@ -121,6 +126,7 @@ export const IMPORT_TEMPLATE = {
       'Обект',
       'Валута',
       'Сума във валута',
+      'Количество',
       'Пояснение',
     ],
     required: ['Статия', 'Дата', 'Сметка'],
@@ -161,6 +167,14 @@ function money(
   }
   const r = parseAmount(c.value);
   return r.ok ? { ok: true, value: r.value } : { ok: false, error: r.error };
+}
+
+/** A quantity cell. Excel keeps 0.1 + 0.2 as 0.30000000000000004: too precise to be typed. */
+function quantity(c: ImportCell | undefined) {
+  if (c?.type === 'number' && !/^-?\d+(\.\d+)?$/.test(c.value)) {
+    return { ok: false as const, error: 'Количеството е число с до 4 знака след запетаята.' };
+  }
+  return parseQuantity(text(c));
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -289,6 +303,11 @@ export function parseImportWorkbook(
           continue;
         }
         const [group, cp, doc, obj, cur] = flags as boolean[];
+        const unit = text(at(r, 'Мярка')) || null;
+        if (unit && (group || unit.length > 20)) {
+          issue(rowNo, group ? 'Групова сметка не води количества.' : 'Мярката е до 20 знака.');
+          continue;
+        }
         out.accounts.push({
           row: rowNo,
           code,
@@ -296,6 +315,7 @@ export function parseImportWorkbook(
           isPostable: !group,
           needs: { counterparty: !!cp, document: !!doc, costObject: !!obj },
           isCurrency: !!cur,
+          quantityUnit: unit,
           conversion,
         });
       } else if (kind === 'counterparties') {
@@ -333,7 +353,9 @@ export function parseImportWorkbook(
         const c = money(at(r, 'Кредит'));
         const dd = date(at(r, 'Дата на документа'), date1904);
         const ca = money(at(r, 'Сума във валута'));
+        const qty = quantity(at(r, 'Количество'));
         const errs: string[] = [];
+        if (!qty.ok) errs.push(qty.error.replace(/\.$/, '').toLowerCase());
         if (!d.ok) errs.push(`Дебит: ${d.error}`);
         if (!c.ok) errs.push(`Кредит: ${c.error}`);
         if (!dd.ok) errs.push(`Дата на документа: ${dd.error}`);
@@ -375,6 +397,7 @@ export function parseImportWorkbook(
           costObject: text(at(r, 'Обект')) || null,
           currency,
           currencyAmount: ca.ok ? ca.value : null,
+          quantity: qty.ok ? qty.value : null,
           description: text(at(r, 'Пояснение')),
         };
         if (kind === 'opening') {

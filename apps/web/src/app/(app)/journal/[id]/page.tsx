@@ -1,4 +1,4 @@
-import { can, formatAmount, formatDate, isRole } from '@kantora/domain';
+import { can, formatAmount, formatDate, formatQuantity, isRole } from '@kantora/domain';
 import { withTenant } from '@kantora/db';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -49,8 +49,11 @@ export default async function EntryPage({ params }: { params: Promise<{ id: stri
       side: 'D' | 'C';
       amount: string;
       description: string;
+      quantity: string | null;
+      quantity_unit: string | null;
     }>(
-      `SELECT l.line_no, a.code, a.name, l.side, l.amount::text, l.description
+      `SELECT l.line_no, a.code, a.name, l.side, l.amount::text, l.description,
+              l.quantity::text, a.quantity_unit
        FROM app.journal_line l JOIN app.account a ON a.id = l.account_id
        WHERE l.entry_id = $1 ORDER BY l.line_no`,
       [id],
@@ -60,6 +63,7 @@ export default async function EntryPage({ params }: { params: Promise<{ id: stri
   // RLS returns nothing for entries of other companies/offices: same answer as "not found".
   if (!data.entry) notFound();
   const e = data.entry;
+  const hasQuantity = data.lines.some((l) => l.quantity !== null);
   const canReverse = can(role, 'accounting.post') && !e.reverses_entry_id && !e.reversed_by;
 
   return (
@@ -109,6 +113,9 @@ export default async function EntryPage({ params }: { params: Promise<{ id: stri
           <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
             <th className="w-8 px-2 py-1 text-right font-normal">№</th>
             <th className="px-2 py-1 font-normal">Сметка</th>
+            {hasQuantity ? (
+              <th className="w-32 px-2 py-1 text-right font-normal">Количество</th>
+            ) : null}
             <th className="w-36 px-2 py-1 text-right font-normal">Дебит</th>
             <th className="w-36 px-2 py-1 text-right font-normal">Кредит</th>
             <th className="px-2 py-1 font-normal">Пояснение</th>
@@ -121,6 +128,11 @@ export default async function EntryPage({ params }: { params: Promise<{ id: stri
               <td className="px-2 py-1">
                 <span className="tabular-nums">{l.code}</span> {l.name}
               </td>
+              {hasQuantity ? (
+                <td className="px-2 py-1 text-right tabular-nums">
+                  {l.quantity ? `${formatQuantity(l.quantity)} ${l.quantity_unit ?? ''}` : ''}
+                </td>
+              ) : null}
               <td className="px-2 py-1 text-right tabular-nums">
                 {l.side === 'D' ? formatAmount(l.amount) : ''}
               </td>
@@ -132,6 +144,13 @@ export default async function EntryPage({ params }: { params: Promise<{ id: stri
           ))}
         </tbody>
       </table>
+      {can(role, 'audit.view') ? (
+        <p className="mb-3 text-sm">
+          <Link className="text-accent underline" href={`/audit?table=journal_entry&record=${id}`}>
+            История на статията
+          </Link>
+        </p>
+      ) : null}
       {canReverse ? (
         <ReverseButton entryId={id} number={e.number} defaultDate={e.entry_date} />
       ) : null}

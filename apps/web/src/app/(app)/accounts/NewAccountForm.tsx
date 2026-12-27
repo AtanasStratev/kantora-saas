@@ -26,6 +26,7 @@ export function NewAccountForm() {
       isPostable: !isGroup,
       needs: isGroup ? { counterparty: false, document: false, costObject: false } : needs,
       isCurrency: !isGroup && isCurrency,
+      quantityUnit: isGroup ? '' : String(data.get('account-unit') ?? ''),
     });
     setBusy(false);
     if (r.error) {
@@ -67,6 +68,12 @@ export function NewAccountForm() {
             <Checkbox
               label="Валутна (парична позиция в чуждестранна валута)"
               onCheckedChange={setIsCurrency}
+            />
+            <Field
+              label="Мярка (само ако води и количества)"
+              id="account-unit"
+              autoComplete="off"
+              hint="Напр. кг, л, бр."
             />
           </fieldset>
         )}

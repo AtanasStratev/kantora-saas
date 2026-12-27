@@ -1,4 +1,4 @@
-import { can, formatAmount, isRole } from '@kantora/domain';
+import { can, formatAmount, formatQuantity, isRole } from '@kantora/domain';
 import Decimal from 'decimal.js';
 import Link from 'next/link';
 import { z } from 'zod';
@@ -62,7 +62,7 @@ export default async function AnalyticPage({
   const { from, to } = monthRange(sp, period.month);
   const tenant = { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id };
   const accounts = (await loadAccounts(tenant)).filter(
-    (a) => a.needs.counterparty || a.needs.document || a.needs.costObject,
+    (a) => a.needs.counterparty || a.needs.document || a.needs.costObject || a.quantityUnit,
   );
   const accountId = z.uuid().safeParse(sp.account).success ? sp.account : undefined;
   const account = accounts.find((a) => a.id === accountId);
@@ -78,7 +78,7 @@ export default async function AnalyticPage({
         {accounts.length === 0 ? (
           <EmptyState
             title="Няма сметки с аналитичност"
-            next="В сметкоплана (g s) отбележете кои сметки водят контрагент, документ или обект."
+            next="В сметкоплана (g s) отбележете кои сметки водят контрагент, документ, обект или количество."
           />
         ) : (
           <>
@@ -89,7 +89,9 @@ export default async function AnalyticPage({
                   ? 'document'
                   : a.needs.counterparty
                     ? 'counterparty'
-                    : 'cost_object';
+                    : a.needs.costObject
+                      ? 'cost_object'
+                      : 'total';
                 return (
                   <li key={a.id}>
                     <Link
@@ -108,19 +110,27 @@ export default async function AnalyticPage({
     );
   }
 
+  const unit = account.quantityUnit;
   const allowed = ANALYTIC_BY.filter((b) =>
     b === 'cost_object'
       ? account.needs.costObject
-      : account.needs.counterparty || account.needs.document,
+      : b === 'total'
+        ? unit !== null
+        : account.needs.counterparty || account.needs.document,
   );
   const by: AnalyticBy = allowed.find((b) => b === sp.by) ?? allowed[0] ?? 'counterparty';
   const rep = await analyticReport(tenant, account.id, by, period.id, from, to);
   const onlyOpen = sp.open === '1';
-  const rows = (onlyOpen ? rep.rows.filter((r) => r.closing !== '0.00') : rep.rows).slice(
-    0,
-    SCREEN_ROW_LIMIT,
-  );
-  const total = onlyOpen ? rep.rows.filter((r) => r.closing !== '0.00').length : rep.rows.length;
+  const isOpen = (r: (typeof rep.rows)[number]) => r.closing !== '0.00' || r.qty_closing !== '0';
+  const rows = (onlyOpen ? rep.rows.filter(isOpen) : rep.rows).slice(0, SCREEN_ROW_LIMIT);
+  const total = onlyOpen ? rep.rows.filter(isOpen).length : rep.rows.length;
+  /** The quantity under its amount; nothing for accounts without a unit. */
+  const qty = (v: string) =>
+    unit ? (
+      <span className="block text-xs font-normal text-fg-muted">
+        {formatQuantity(v)} {unit}
+      </span>
+    ) : null;
   const base = `/reports/analytic?account=${account.id}&${range}`;
 
   return (
@@ -182,11 +192,13 @@ export default async function AnalyticPage({
             <thead>
               <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
                 <th className="px-2 py-1 font-normal">
-                  {by === 'cost_object'
-                    ? 'Обект'
-                    : by === 'document'
-                      ? 'Контрагент · документ'
-                      : 'Контрагент'}
+                  {by === 'total'
+                    ? 'Сметка'
+                    : by === 'cost_object'
+                      ? 'Обект'
+                      : by === 'document'
+                        ? 'Контрагент · документ'
+                        : 'Контрагент'}
                 </th>
                 <th className="w-36 px-2 py-1 text-right font-normal">Начално салдо</th>
                 <th className="w-32 px-2 py-1 text-right font-normal">Дебит</th>
@@ -197,7 +209,8 @@ export default async function AnalyticPage({
             <tbody>
               {rows.map((r) => {
                 const label = analyticRowLabel(r, by);
-                const missing = by === 'cost_object' ? !r.cost_object_id : !r.counterparty_id;
+                const missing =
+                  by !== 'total' && (by === 'cost_object' ? !r.cost_object_id : !r.counterparty_id);
                 return (
                   <tr
                     key={`${r.counterparty_id}-${r.document_number}-${r.document_date}-${r.cost_object_id}`}
@@ -216,10 +229,22 @@ export default async function AnalyticPage({
                         label
                       )}
                     </td>
-                    <td className="px-2 py-1 text-right tabular-nums">{bal(r.opening)}</td>
-                    <td className="px-2 py-1 text-right tabular-nums">{formatAmount(r.debit)}</td>
-                    <td className="px-2 py-1 text-right tabular-nums">{formatAmount(r.credit)}</td>
-                    <td className="px-2 py-1 text-right tabular-nums">{bal(r.closing)}</td>
+                    <td className="px-2 py-1 text-right tabular-nums">
+                      {bal(r.opening)}
+                      {qty(r.qty_opening)}
+                    </td>
+                    <td className="px-2 py-1 text-right tabular-nums">
+                      {formatAmount(r.debit)}
+                      {qty(r.qty_debit)}
+                    </td>
+                    <td className="px-2 py-1 text-right tabular-nums">
+                      {formatAmount(r.credit)}
+                      {qty(r.qty_credit)}
+                    </td>
+                    <td className="px-2 py-1 text-right tabular-nums">
+                      {bal(r.closing)}
+                      {qty(r.qty_closing)}
+                    </td>
                   </tr>
                 );
               })}
@@ -229,15 +254,19 @@ export default async function AnalyticPage({
                 <td className="px-2 py-1">Общо по сметката</td>
                 <td className="px-2 py-1 text-right tabular-nums" data-testid="an-total-opening">
                   {bal(rep.totals.opening)}
+                  {qty(rep.totals.qty_opening)}
                 </td>
                 <td className="px-2 py-1 text-right tabular-nums" data-testid="an-total-d">
                   {formatAmount(rep.totals.debit)}
+                  {qty(rep.totals.qty_debit)}
                 </td>
                 <td className="px-2 py-1 text-right tabular-nums" data-testid="an-total-c">
                   {formatAmount(rep.totals.credit)}
+                  {qty(rep.totals.qty_credit)}
                 </td>
                 <td className="px-2 py-1 text-right tabular-nums" data-testid="an-total-closing">
                   {bal(rep.totals.closing)}
+                  {qty(rep.totals.qty_closing)}
                 </td>
               </tr>
             </tfoot>
@@ -248,6 +277,19 @@ export default async function AnalyticPage({
           >
             {rep.reconciled ? ANALYTIC_RECONCILED : NOT_RECONCILED}
           </p>
+          {unit && rep.withoutQuantity > 0 ? (
+            <p role="note" className="mt-1 text-sm text-warning">
+              Редове без количество в периода: {rep.withoutQuantity}. Те променят само стойността;
+              вижте ги в{' '}
+              <Link
+                className="text-accent underline"
+                href={`/reports/account/${account.id}?${range}`}
+              >
+                картона на сметката
+              </Link>
+              .
+            </p>
+          ) : null}
           {onlyOpen ? (
             <p className="mt-1 text-xs text-fg-muted">
               Общият ред е за цялата сметка, включително редовете без остатък.

@@ -12,6 +12,8 @@ export type AccountRow = {
   needs: AnalyticNeeds;
   /** Monetary item in a foreign currency (ADR-0015): lines carry currency and amount. */
   isCurrency: boolean;
+  /** The unit of the quantities the account keeps, e.g. "кг" (ADR-0066). */
+  quantityUnit: string | null;
 };
 
 export async function loadAccounts(tenant: {
@@ -30,9 +32,10 @@ export async function loadAccounts(tenant: {
       needs_document: boolean;
       needs_cost_object: boolean;
       is_currency: boolean;
+      quantity_unit: string | null;
     }>(
       `SELECT id, code, name, is_postable, is_active, needs_counterparty, needs_document,
-              needs_cost_object, is_currency FROM app.account`,
+              needs_cost_object, is_currency, quantity_unit FROM app.account`,
     );
     return r.rows
       .map((a) => ({
@@ -42,6 +45,7 @@ export async function loadAccounts(tenant: {
         isPostable: a.is_postable,
         isActive: a.is_active,
         isCurrency: a.is_currency,
+        quantityUnit: a.quantity_unit,
         needs: {
           counterparty: a.needs_counterparty,
           document: a.needs_document,

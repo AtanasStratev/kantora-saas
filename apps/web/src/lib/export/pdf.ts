@@ -1,7 +1,7 @@
 import 'server-only';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { formatAmount } from '@kantora/domain';
+import { formatAmount, formatQuantity } from '@kantora/domain';
 import PDFDocument from 'pdfkit';
 import { assertTable, type ReportTable } from './table';
 
@@ -48,8 +48,11 @@ export async function toPdf(t: ReportTable, generatedAt: Date): Promise<Uint8Arr
   const widths = t.columns.map((c) => (c.width / weight) * usable);
   const xs = widths.map((_, i) => MARGIN + widths.slice(0, i).reduce((s, w) => s + w, 0));
   const bottom = () => doc.page.height - MARGIN - 18; // room for the footer
-  const cellText = (v: string, i: number) =>
-    t.columns[i]?.kind === 'amount' && v !== '' ? formatAmount(v) : v;
+  const cellText = (v: string, i: number) => {
+    const kind = t.columns[i]?.kind;
+    if (v === '' || kind === 'text') return v;
+    return kind === 'quantity' ? formatQuantity(v) : formatAmount(v);
+  };
 
   let y = MARGIN;
   const line = (yy: number, width = 0.5) =>
@@ -62,7 +65,7 @@ export async function toPdf(t: ReportTable, generatedAt: Date): Promise<Uint8Arr
   function drawRow(cells: string[], font: 'R' | 'B', header = false) {
     doc.font(font).fontSize(SIZE);
     cells.forEach((v, i) => {
-      const amount = t.columns[i]?.kind === 'amount';
+      const amount = t.columns[i]?.kind !== 'text';
       doc.text(header ? v : cellText(v, i), (xs[i] ?? 0) + 2, y + 3, {
         width: (widths[i] ?? 0) - 4,
         height: ROW_H,

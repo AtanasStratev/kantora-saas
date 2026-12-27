@@ -4,6 +4,7 @@ import {
   formatDate,
   lineVat,
   parseAmount,
+  parseQuantity,
   parseQuickDate,
   defaultTreatment,
   PURCHASE_TREATMENTS,
@@ -25,10 +26,13 @@ import { monthLabel, monthsFrom } from '@/lib/months';
 import { saveVatDocument } from '../../vat-actions';
 
 type Option = { id: string; label: string };
+type AccountOption = Option & { unit: string | null };
 type Rate = { key: string; percent: string; from: string; to: string | null; source: string };
 type Row = {
   accountId: string;
   description: string;
+  /** Only for accounts that keep quantities (ADR-0066). */
+  quantity: string;
   net: string;
   treatment: VatTreatment;
   rateKey: string;
@@ -39,6 +43,7 @@ const STANDARD = 'vat_rate_standard';
 const emptyRow = (direction: 'purchase' | 'sale', rateKey = STANDARD): Row => ({
   accountId: '',
   description: '',
+  quantity: '',
   net: '',
   treatment: defaultTreatment(direction, rateKey),
   rateKey,
@@ -52,6 +57,11 @@ const ledgerMonths = (taxDate: string) => monthsFrom(taxDate, 13);
 const money = (t: string) => {
   const r = parseAmount(t);
   return r.ok ? r.value : null;
+};
+
+const quantityValue = (text: string, unit: string | null) => {
+  const q = parseQuantity(text);
+  return unit && q.ok ? (q.value ?? '') : '';
 };
 
 /**
@@ -68,7 +78,7 @@ export function VatDocumentForm({
   period,
   defaultDate,
 }: {
-  accounts: Option[];
+  accounts: AccountOption[];
   counterparties: (Option & { foreign: boolean })[];
   rates: Rate[];
   invoices: { id: string; direction: string; counterpartyId: string; number: string }[];
@@ -125,6 +135,8 @@ export function VatDocumentForm({
     .filter((r) => r.accountId || r.net)
     .map((r) => ({ ...r, netV: money(r.net), vatV: money(r.vat) }));
   // The base adds up even before a rate is chosen; a missing VAT counts as 0 here.
+  const unitOf = (r: Row) => accounts.find((a) => a.id === r.accountId)?.unit ?? null;
+  const showQuantity = rows.some((r) => unitOf(r));
   const totals = vatTotals(
     normalized.filter((r) => r.netV).map((r) => ({ net: r.netV as string, vat: r.vatV ?? '0.00' })),
   );
@@ -145,6 +157,10 @@ export function VatDocumentForm({
     }
     const bad = normalized.findIndex((r) => !r.netV || !r.vatV);
     if (bad >= 0) return setError(`Ред ${bad + 1}: невалидна сума.`);
+    const badQty = normalized.findIndex((r) => unitOf(r) && !parseQuantity(r.quantity).ok);
+    if (badQty >= 0) {
+      return setError(`Ред ${badQty + 1}: невалидно количество (до 4 знака след запетаята).`);
+    }
     setBusy(true);
     const r = await saveVatDocument({
       direction,
@@ -163,6 +179,7 @@ export function VatDocumentForm({
         treatment: x.treatment,
         rateKey: treatmentRate(x.treatment) === null ? null : x.rateKey,
         vat: x.vatV as string,
+        quantity: quantityValue(x.quantity, unitOf(x)),
       })),
     });
     setBusy(false);
@@ -347,6 +364,9 @@ export function VatDocumentForm({
               {direction === 'purchase' ? 'Разход или актив' : 'Приход'}
             </th>
             <th className="px-1 py-1 font-normal">Описание</th>
+            {showQuantity ? (
+              <th className="w-32 px-1 py-1 text-right font-normal">Количество</th>
+            ) : null}
             <th className="w-32 px-1 py-1 text-right font-normal">Данъчна основа</th>
             <th className="w-64 px-1 py-1 font-normal">Вид облагане</th>
             <th className="w-28 px-1 py-1 font-normal">Ставка</th>
@@ -380,6 +400,25 @@ export function VatDocumentForm({
                   onChange={(e) => update(i, { description: e.target.value })}
                 />
               </td>
+              {showQuantity ? (
+                <td className="px-1 py-1">
+                  {unitOf(r) ? (
+                    <span className="flex items-center gap-1">
+                      <input
+                        aria-label={`Ред ${i + 1}, количество в ${unitOf(r)}`}
+                        inputMode="decimal"
+                        className={`${inputClass} w-full text-right tabular-nums`}
+                        value={r.quantity}
+                        aria-invalid={parseQuantity(r.quantity).ok ? undefined : true}
+                        onChange={(e) => update(i, { quantity: e.target.value })}
+                      />
+                      <span className="w-8 shrink-0 truncate text-xs text-fg-muted">
+                        {unitOf(r)}
+                      </span>
+                    </span>
+                  ) : null}
+                </td>
+              ) : null}
               <td className="px-1 py-1">
                 <input
                   aria-label={`Ред ${i + 1}, данъчна основа`}
@@ -446,7 +485,7 @@ export function VatDocumentForm({
         </tbody>
         <tfoot>
           <tr className="font-semibold">
-            <td colSpan={3} className="px-1 py-2 text-right">
+            <td colSpan={showQuantity ? 4 : 3} className="px-1 py-2 text-right">
               Общо
             </td>
             <td className="px-2 py-2 text-right tabular-nums" data-testid="vat-net">
@@ -459,7 +498,7 @@ export function VatDocumentForm({
             </td>
           </tr>
           <tr className="font-semibold">
-            <td colSpan={6} className="px-1 py-1 text-right">
+            <td colSpan={showQuantity ? 7 : 6} className="px-1 py-1 text-right">
               Сума за плащане
             </td>
             <td className="px-2 py-1 text-right tabular-nums" data-testid="vat-gross">
@@ -469,6 +508,11 @@ export function VatDocumentForm({
         </tfoot>
       </table>
 
+      {rows.some((r) => unitOf(r) && r.net && !r.quantity.trim()) ? (
+        <p role="note" className="mt-2 text-xs text-warning">
+          Ред без количество променя само стойността по сметката, която води и количества.
+        </p>
+      ) : null}
       <div className="mt-4 flex flex-wrap items-center gap-4">
         <Button inline disabled={busy || valid.length === 0} onClick={() => void submit()}>
           {busy ? 'Осчетоводяване…' : 'Осчетоводи'} <Kbd>Ctrl</Kbd>+<Kbd>Enter</Kbd>

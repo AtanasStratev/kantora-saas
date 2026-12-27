@@ -93,11 +93,16 @@ export type AccountCardLine = {
   side: 'D' | 'C';
   amount: string;
   running: string;
+  /** In the unit of the account; null = the line changes the value only (ADR-0066). */
+  quantity: string | null;
+  running_quantity: string;
 };
 export type AccountCard = {
-  account: { code: string; name: string } | undefined;
+  account: { code: string; name: string; quantity_unit: string | null } | undefined;
   opening: string;
   closing: string;
+  openingQuantity: string;
+  closingQuantity: string;
   lines: AccountCardLine[];
 };
 
@@ -110,27 +115,34 @@ export async function accountCard(
   to: number,
 ): Promise<AccountCard> {
   return withTenant(pool, tenant, async (c) => {
-    const acc = await c.query<{ code: string; name: string }>(
-      'SELECT code, name FROM app.account WHERE id = $1',
+    const acc = await c.query<NonNullable<AccountCard['account']>>(
+      'SELECT code, name, quantity_unit FROM app.account WHERE id = $1',
       [accountId],
     );
-    const opening = await c.query<{ v: string }>(
-      `SELECT coalesce(sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END), 0)::text AS v
+    const opening = await c.query<{ v: string; q: string }>(
+      `SELECT coalesce(sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END), 0)::text AS v,
+              coalesce(sum(CASE l.side WHEN 'D' THEN l.quantity ELSE -l.quantity END), 0)::text AS q
        ${POSTED_IN_YEAR} AND l.account_id = $2 AND (p.month < $3 OR l.is_opening)`,
       [periodId, accountId, from],
     );
     const open = opening.rows[0]?.v ?? '0';
+    const openQty = opening.rows[0]?.q ?? '0';
     const lines = await c.query<AccountCardLine>(
       `SELECT e.id AS entry_id, e.number, to_char(e.entry_date, 'YYYY-MM-DD') AS entry_date,
               coalesce(nullif(l.description, ''), e.description) AS description, l.side, l.amount::text,
               ($5::numeric + sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)
-                 OVER (ORDER BY e.entry_date, e.number, l.line_no))::text AS running
+                 OVER (ORDER BY e.entry_date, e.number, l.line_no))::text AS running,
+              l.quantity::text,
+              ($6::numeric + coalesce(sum(CASE l.side WHEN 'D' THEN l.quantity ELSE -l.quantity END)
+                 OVER (ORDER BY e.entry_date, e.number, l.line_no), 0))::text AS running_quantity
        ${POSTED_IN_YEAR} AND l.account_id = $2 AND p.month BETWEEN $3 AND $4 AND NOT l.is_opening
        ORDER BY e.entry_date, e.number, l.line_no`,
-      [periodId, accountId, from, to, open],
+      [periodId, accountId, from, to, open, openQty],
     );
     return {
       account: acc.rows[0],
+      openingQuantity: openQty,
+      closingQuantity: lines.rows.at(-1)?.running_quantity ?? openQty,
       opening: open,
       closing: lines.rows.at(-1)?.running ?? open,
       lines: lines.rows,

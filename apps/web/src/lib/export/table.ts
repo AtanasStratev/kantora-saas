@@ -7,7 +7,8 @@ export type Column = {
   header: string;
   /** Header shown above a run of adjacent columns with the same group (e.g. "Обороти"). */
   group?: string;
-  kind: 'text' | 'amount';
+  /** `quantity`: up to 4 decimals, shown without trailing zeros (ADR-0066). */
+  kind: 'text' | 'amount' | 'quantity';
   /** Relative width (Excel characters; scaled to the page in PDF). */
   width: number;
 };
@@ -36,7 +37,7 @@ export function assertTable(t: ReportTable): void {
   for (const [i, r] of [...t.rows, ...(t.total ? [t.total] : [])].entries()) {
     if (r.length !== n) throw new Error(`report row ${i} has ${r.length} cells, expected ${n}`);
     r.forEach((v, j) => {
-      if (t.columns[j]?.kind === 'amount' && v !== '' && !DECIMAL.test(v)) {
+      if (t.columns[j]?.kind !== 'text' && v !== '' && !DECIMAL.test(v)) {
         throw new Error(`report row ${i} column ${j}: "${v}" is not a decimal amount`);
       }
     });

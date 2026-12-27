@@ -1,4 +1,4 @@
-import { can, formatAmount, formatDate, isRole } from '@kantora/domain';
+import { can, formatAmount, formatDate, formatQuantity, isRole } from '@kantora/domain';
 import Decimal from 'decimal.js';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -47,6 +47,7 @@ export default async function AccountCardPage({
     return `${formatAmount(d.abs())} ${d.isPositive() ? 'Дт' : 'Кт'}`;
   };
   const closing = data.closing;
+  const unit = data.account.quantity_unit;
 
   return (
     <div className="max-w-5xl">
@@ -66,6 +67,13 @@ export default async function AccountCardPage({
         <p className="text-sm text-fg-muted">
           Начално салдо: {bal(data.opening)} · крайно салдо: {bal(closing)} ·{' '}
           {period.ledgerCurrency}
+          {unit ? (
+            <>
+              {' '}
+              · количество: начално {formatQuantity(data.openingQuantity)}, крайно{' '}
+              <span data-testid="card-qty">{formatQuantity(data.closingQuantity)}</span> {unit}
+            </>
+          ) : null}
         </p>
         {data.lines.length > 0 ? (
           <span className="ml-auto">
@@ -88,6 +96,12 @@ export default async function AccountCardPage({
               <th className="w-32 px-2 py-1 text-right font-normal">Дебит</th>
               <th className="w-32 px-2 py-1 text-right font-normal">Кредит</th>
               <th className="w-36 px-2 py-1 text-right font-normal">Салдо</th>
+              {unit ? (
+                <>
+                  <th className="w-28 px-2 py-1 text-right font-normal">Кол-во, {unit}</th>
+                  <th className="w-28 px-2 py-1 text-right font-normal">Остатък, {unit}</th>
+                </>
+              ) : null}
             </tr>
           </thead>
           <tbody>
@@ -107,6 +121,18 @@ export default async function AccountCardPage({
                   {l.side === 'C' ? formatAmount(l.amount) : ''}
                 </td>
                 <td className="px-2 py-1 text-right tabular-nums">{bal(l.running)}</td>
+                {unit ? (
+                  <>
+                    <td className="px-2 py-1 text-right tabular-nums">
+                      {l.quantity === null
+                        ? '—'
+                        : formatQuantity(new Decimal(l.quantity).times(l.side === 'D' ? 1 : -1))}
+                    </td>
+                    <td className="px-2 py-1 text-right tabular-nums">
+                      {formatQuantity(l.running_quantity)}
+                    </td>
+                  </>
+                ) : null}
               </tr>
             ))}
           </tbody>

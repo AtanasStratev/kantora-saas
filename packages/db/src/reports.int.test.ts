@@ -312,6 +312,7 @@ describe.each(RANGES)('months %i–%i', (from, to) => {
       counterparty: (l: RawLine) => `${l.cp ?? '-'}`,
       document: (l: RawLine) => `${l.cp ?? '-'}|${l.doc ?? '-'}`,
       cost_object: (l: RawLine) => `${l.obj ?? '-'}`,
+      total: () => 'all',
     } as const;
     for (const r of tb.rows) {
       for (const by of ANALYTIC_BY) {
@@ -333,11 +334,13 @@ describe.each(RANGES)('months %i–%i', (from, to) => {
         const got = rep.rows
           .map((x) => ({
             key:
-              by === 'cost_object'
-                ? `${x.cost_object_id ?? '-'}`
-                : by === 'document'
-                  ? `${x.counterparty_id ?? '-'}|${x.document_number ?? '-'}`
-                  : `${x.counterparty_id ?? '-'}`,
+              by === 'total'
+                ? 'all'
+                : by === 'cost_object'
+                  ? `${x.cost_object_id ?? '-'}`
+                  : by === 'document'
+                    ? `${x.counterparty_id ?? '-'}|${x.document_number ?? '-'}`
+                    : `${x.counterparty_id ?? '-'}`,
             opening: x.opening,
             debit: x.debit,
             credit: x.credit,

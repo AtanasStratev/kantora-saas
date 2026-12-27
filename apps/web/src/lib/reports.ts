@@ -130,6 +130,7 @@ export function trialBalanceTable(tb: TrialBalance, meta: RangeMeta): ReportTabl
 // ---------------------------------------------------------------------------
 export function accountCardTable(card: AccountCard, meta: RangeMeta): ReportTable {
   const code = card.account?.code ?? '';
+  const unit = card.account?.quantity_unit;
   const [oAmt, oSide] = balanceParts(card.opening);
   const [cAmt, cSide] = balanceParts(card.closing);
   return {
@@ -146,6 +147,12 @@ export function accountCardTable(card: AccountCard, meta: RangeMeta): ReportTabl
       { header: 'Кредит', kind: 'amount', width: 16 },
       { header: 'Салдо', kind: 'amount', width: 16 },
       { header: '', kind: 'text', width: 5 },
+      ...(unit
+        ? [
+            { header: `Кол-во, ${unit}`, kind: 'quantity' as const, width: 13 },
+            { header: 'Остатък', kind: 'quantity' as const, width: 13 },
+          ]
+        : []),
     ],
     rows: card.lines.map((l) => {
       const [amt, side] = balanceParts(l.running);
@@ -157,9 +164,26 @@ export function accountCardTable(card: AccountCard, meta: RangeMeta): ReportTabl
         l.side === 'C' ? l.amount : '',
         amt,
         side,
+        ...(unit
+          ? [
+              l.quantity === null
+                ? ''
+                : new Decimal(l.quantity).times(l.side === 'D' ? 1 : -1).toFixed(),
+              l.running_quantity,
+            ]
+          : []),
       ];
     }),
-    total: ['Крайно салдо', '', '', '', '', cAmt, cSide],
+    total: [
+      'Крайно салдо',
+      '',
+      '',
+      '',
+      '',
+      cAmt,
+      cSide,
+      ...(unit ? ['', card.closingQuantity] : []),
+    ],
   };
 }
 
@@ -320,12 +344,14 @@ export const ANALYTIC_LABEL: Record<q.AnalyticBy, string> = {
   counterparty: 'по контрагенти',
   document: 'по документи',
   cost_object: 'по обекти',
+  total: 'общо',
 };
 export const ANALYTIC_RECONCILED =
   'Равнява се: сборът на редовете е равен на сметката в оборотната ведомост.';
 
 /** What a row of the analytic report is about, in words. */
 export function analyticRowLabel(r: q.AnalyticReportRow, by: q.AnalyticBy): string {
+  if (by === 'total') return 'Цялата сметка';
   if (by === 'cost_object') {
     return r.cost_object_id ? `${r.cost_object_code} ${r.cost_object_name}` : 'Без обект';
   }
@@ -350,10 +376,18 @@ export function analyticTable(
   meta: RangeMeta,
 ): ReportTable {
   const code = rep.account?.code ?? '';
+  const unit = rep.account?.quantity_unit;
   const row = (
     label: string,
-    s: Pick<q.AnalyticReportRow, 'opening' | 'debit' | 'credit' | 'closing'>,
-  ) => [label, ...balanceParts(s.opening), nz(s.debit), nz(s.credit), ...balanceParts(s.closing)];
+    s: Pick<q.AnalyticReportRow, 'opening' | 'debit' | 'credit' | 'closing'> & q.Quantities,
+  ) => [
+    label,
+    ...balanceParts(s.opening),
+    nz(s.debit),
+    nz(s.credit),
+    ...balanceParts(s.closing),
+    ...(unit ? [s.qty_opening, s.qty_debit, s.qty_credit, s.qty_closing] : []),
+  ];
   return {
     fileName: `analitichna-${code}-${by}-${fileDate(meta.year, meta.from, meta.to)}`,
     sheetName: `Аналитична ${code}`,
@@ -365,6 +399,14 @@ export function analyticTable(
       { header: 'Дебит', kind: 'amount', width: 16 },
       { header: 'Кредит', kind: 'amount', width: 16 },
       ...signedCols('Крайно салдо'),
+      ...(unit
+        ? ['Начално', 'Влиза (Дт)', 'Излиза (Кт)', 'Крайно'].map((header) => ({
+            header,
+            group: `Количество, ${unit}`,
+            kind: 'quantity' as const,
+            width: 13,
+          }))
+        : []),
     ],
     rows: rep.rows.map((r) => row(analyticRowLabel(r, by), r)),
     total: row('Общо', rep.totals),

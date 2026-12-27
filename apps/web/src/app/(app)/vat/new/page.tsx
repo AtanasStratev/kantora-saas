@@ -71,7 +71,7 @@ export default async function NewVatDocumentPage() {
       <VatDocumentForm
         accounts={accounts
           .filter((a) => a.isPostable && a.isActive)
-          .map((a) => ({ id: a.id, label: `${a.code} ${a.name}` }))}
+          .map((a) => ({ id: a.id, label: `${a.code} ${a.name}`, unit: a.quantityUnit }))}
         counterparties={counterparties
           .filter((c) => c.isActive)
           .map((c) => ({

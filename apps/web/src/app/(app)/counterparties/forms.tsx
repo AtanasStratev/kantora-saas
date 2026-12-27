@@ -2,12 +2,13 @@
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent } from 'react';
 import { Checkbox } from '@/components/Checkbox';
-import { Button, ErrorText, Field } from '@/components/ui';
+import { Button, ErrorText, Field, inputClass } from '@/components/ui';
 import {
   createCostObject,
   createCounterparty,
   saveCounterpartySaft,
   setAccountNeed,
+  setAccountUnit,
   setCostObjectActive,
   setCounterpartyActive,
 } from '../analytics-actions';
@@ -161,6 +162,62 @@ export function AccountNeed({
       checked={checked}
       save={(value) => setAccountNeed({ accountId, need, value })}
     />
+  );
+}
+
+/** The unit of an account's quantities (ADR-0066): saved with Enter or when the field is left. */
+export function AccountUnit({
+  accountId,
+  code,
+  unit,
+}: {
+  accountId: string;
+  code: string;
+  unit: string | null;
+}) {
+  const router = useRouter();
+  const [text, setText] = useState(unit ?? '');
+  const [saved, setSaved] = useState(unit ?? '');
+  const [error, setError] = useState('');
+  async function save() {
+    const v = text.trim();
+    if (v === saved) return;
+    setError('');
+    const r = await setAccountUnit({ accountId, unit: v });
+    if (r.error !== undefined) {
+      setError(r.error);
+      setText(saved);
+      return;
+    }
+    setSaved(v);
+    router.refresh();
+  }
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span className="text-fg-muted" aria-hidden="true">
+        кол-во в
+      </span>
+      <input
+        aria-label={`Мярка за количествата по сметка ${code}`}
+        placeholder="—"
+        maxLength={20}
+        className={`${inputClass} h-6 w-14 px-1 text-xs`}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => void save()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            void save();
+          }
+        }}
+      />
+      {error ? (
+        <span role="alert" className="text-negative">
+          {error}
+        </span>
+      ) : null}
+    </span>
   );
 }
 

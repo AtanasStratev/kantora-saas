@@ -75,7 +75,7 @@ export function ProtocolForm({
   period,
   defaultDate,
 }: {
-  accounts: Option[];
+  accounts: (Option & { unit: string | null })[];
   suppliers: (Option & { isEu: boolean; isBg: boolean })[];
   params: Param[];
   originals: Original[];
@@ -452,7 +452,11 @@ export function ProtocolForm({
                     aria-label={`Ред ${i + 1}, сметка`}
                     className={`${inputClass} w-full`}
                     value={r.accountId}
-                    onChange={(e) => update(i, { accountId: e.target.value })}
+                    onChange={(e) => {
+                      // The account's quantities are in one unit (ADR-0066).
+                      const unit = accounts.find((a) => a.id === e.target.value)?.unit;
+                      update(i, { accountId: e.target.value, ...(unit ? { unit } : {}) });
+                    }}
                   >
                     <option value="">—</option>
                     {accounts.map((a) => (

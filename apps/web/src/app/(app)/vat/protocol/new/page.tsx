@@ -73,7 +73,7 @@ export default async function NewProtocolPage() {
       <ProtocolForm
         accounts={accounts
           .filter((a) => a.isPostable && a.isActive)
-          .map((a) => ({ id: a.id, label: `${a.code} ${a.name}` }))}
+          .map((a) => ({ id: a.id, label: `${a.code} ${a.name}`, unit: a.quantityUnit }))}
         suppliers={counterparties
           .filter((c) => c.isActive)
           .map((c) => {

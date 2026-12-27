@@ -165,6 +165,35 @@ export async function setCostObjectActive(id: string, active: boolean): Promise<
   }
 }
 
+const UnitInput = z.object({
+  accountId: z.uuid(),
+  unit: z.string().trim().max(20, 'Мярката е до 20 знака.'),
+});
+
+/** The unit of the quantities an account keeps; empty = none (ADR-0066). */
+export async function setAccountUnit(input: z.input<typeof UnitInput>): Promise<Result> {
+  const scope = await companyScope('company.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = UnitInput.safeParse(input);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? 'Невалидни данни.' };
+  try {
+    const n = await withTenant(
+      appPool,
+      scope.tenant,
+      async (c) =>
+        (
+          await c.query('UPDATE app.account SET quantity_unit = $2 WHERE id = $1', [
+            p.data.accountId,
+            p.data.unit || null,
+          ])
+        ).rowCount,
+    );
+    return n ? {} : { error: 'Сметката не е намерена.' };
+  } catch (err) {
+    return dbError(err, 'Такъв запис вече съществува.');
+  }
+}
+
 const NeedInput = z.object({
   accountId: z.uuid(),
   need: z.enum(['counterparty', 'document', 'cost_object', 'currency']),

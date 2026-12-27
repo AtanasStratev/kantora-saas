@@ -55,6 +55,11 @@ export async function saveVatAccounts(input: {
 }
 
 const Money = z.string().regex(/^\d+(\.\d{1,2})?$/, 'Сумата е с до 2 знака след запетаята.');
+const Quantity = z
+  .string()
+  .regex(/^(\d{1,15}(\.\d{1,4})?)?$/, 'Количеството е число с до 4 знака след запетаята.')
+  .transform((v) => v || null);
+
 const DocInput = z.object({
   direction: z.enum(['purchase', 'sale']),
   kind: z.enum(['invoice', 'debit_note', 'credit_note']),
@@ -91,6 +96,7 @@ const DocInput = z.object({
           .regex(/^vat_rate_[a-z0-9_]+$/, 'Изберете ставка.')
           .nullable(),
         vat: Money,
+        quantity: Quantity.default(''),
       }),
     )
     .min(1, 'Документът няма редове.')
@@ -136,10 +142,7 @@ const ProtocolInput = z.object({
       z.object({
         accountId: z.uuid('Изберете сметка.'),
         description: z.string().trim().max(500),
-        quantity: z
-          .string()
-          .regex(/^(\d{1,15}(\.\d{1,4})?)?$/, 'Количеството е число с до 4 знака след запетаята.')
-          .transform((v) => v || null),
+        quantity: Quantity,
         unit: z
           .string()
           .trim()

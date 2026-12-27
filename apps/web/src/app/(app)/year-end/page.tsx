@@ -278,6 +278,12 @@ export default async function YearEndPage() {
               както е; проверете преоценката.
             </p>
           ) : null}
+          {cf.quantityOnly.length > 0 ? (
+            <p className="mt-2 text-negative" role="note">
+              Има количество без стойност по сметки {cf.quantityOnly.join(', ')}. То не се пренася:
+              началното салдо иска стойност. Проверете картоните им.
+            </p>
+          ) : null}
           {!cf.run && cf.preview.lines.length > 0 ? (
             <>
               <table className="mt-3 mb-1 w-full" aria-label="Начални салда за пренос">

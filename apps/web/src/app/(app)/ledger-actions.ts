@@ -2,6 +2,7 @@
 import {
   analyticsProblems,
   parseAmount,
+  parseQuantity,
   postingProblems,
   toTemplateLines,
   type EntryLine,
@@ -40,6 +41,7 @@ const NewAccount = z.object({
     .object({ counterparty: z.boolean(), document: z.boolean(), costObject: z.boolean() })
     .default({ counterparty: false, document: false, costObject: false }),
   isCurrency: z.boolean().default(false),
+  quantityUnit: z.string().trim().max(20, 'Мярката е до 20 знака.').default(''),
 });
 
 export async function createAccount(input: z.input<typeof NewAccount>): Promise<Result> {
@@ -51,8 +53,9 @@ export async function createAccount(input: z.input<typeof NewAccount>): Promise<
     await withTenant(appPool, scope.tenant, (c) =>
       c.query(
         `INSERT INTO app.account (office_id, company_id, code, name, is_postable,
-                                  needs_counterparty, needs_document, needs_cost_object, is_currency)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+                                  needs_counterparty, needs_document, needs_cost_object, is_currency,
+                                  quantity_unit)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
         [
           scope.tenant.officeId,
           scope.tenant.companyId,
@@ -63,6 +66,7 @@ export async function createAccount(input: z.input<typeof NewAccount>): Promise<
           p.data.needs.document,
           p.data.needs.costObject,
           p.data.isPostable && p.data.isCurrency,
+          (p.data.isPostable && p.data.quantityUnit) || null,
         ],
       ),
     );
@@ -104,6 +108,7 @@ const EntryInput = z.object({
           ])
           .default(''),
         currencyAmount: z.string().max(40).default(''),
+        quantity: z.string().max(40).default(''),
       }),
     )
     .max(500),
@@ -132,6 +137,7 @@ export async function postEntry(
     costObjectId: string | null;
     currency: string | null;
     currencyAmount: string | null;
+    quantity: string | null;
   };
   const lines: Line[] = [];
   const problems: string[] = [];
@@ -158,6 +164,11 @@ export async function postEntry(
       }
       currencyAmount = ca.value;
     }
+    const quantity = parseQuantity(l.quantity);
+    if (!quantity.ok) {
+      problems.push(`Ред ${i + 1}: ${quantity.error}`);
+      return;
+    }
     lines.push({
       accountId: l.accountId,
       accountCode: l.accountCode,
@@ -170,6 +181,7 @@ export async function postEntry(
       costObjectId: l.costObjectId || null,
       currency: l.currency || null,
       currencyAmount,
+      quantity: quantity.value,
     });
   });
   problems.push(...postingProblems(lines).map((p) => p.message));
@@ -255,8 +267,9 @@ export async function postEntry(
         await c.query(
           `INSERT INTO app.journal_line (office_id, company_id, entry_id, line_no, account_id, side,
                                          amount, description, counterparty_id, document_number,
-                                         document_date, cost_object_id, doc_currency, doc_amount)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+                                         document_date, cost_object_id, doc_currency, doc_amount,
+                                         quantity)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
           [
             scope.tenant.officeId,
             scope.tenant.companyId,
@@ -272,6 +285,7 @@ export async function postEntry(
             l.costObjectId,
             l.currency,
             l.currencyAmount,
+            l.quantity,
           ],
         );
       }

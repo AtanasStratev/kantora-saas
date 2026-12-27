@@ -38,7 +38,7 @@ const Query = z.object({
   from: z.string().optional(),
   to: z.string().optional(),
   id: z.uuid().optional(),
-  by: z.enum(['counterparty', 'document', 'cost_object']).optional(),
+  by: z.enum(['counterparty', 'document', 'cost_object', 'total']).optional(),
   book: z.enum(['sales', 'purchases']).optional(),
   statement: z.enum(['balance', 'income']).optional(),
   form: z.enum(['full', 'small', 'micro']).optional(),

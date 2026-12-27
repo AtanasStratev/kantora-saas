@@ -2,7 +2,7 @@
  * Годишно приключване (Phase 6, steps 2–3, ADR-0038): the next fiscal year and the closing
  * of the revenue and expense accounts to the result account.
  */
-import { closingEntry, type ClosingEntry } from '@kantora/domain';
+import { closingEntry, lineQuantity, type ClosingEntry } from '@kantora/domain';
 import Decimal from 'decimal.js';
 import { DatabaseError, type Pool, type PoolClient } from 'pg';
 import type { ReportTenant } from './reports';
@@ -19,6 +19,8 @@ type Key = {
   documentNumber: string | null;
   documentDate: string | null;
   costObjectId: string | null;
+  /** Signed, in the unit of the account (ADR-0066). */
+  quantity: string;
 };
 
 export type ClosingAccount = {
@@ -98,10 +100,12 @@ async function readState(c: PoolClient, periodId: string): Promise<YearEndState 
       document_date: string | null;
       cost_object_id: string | null;
       balance: string;
+      qty: string;
     }>(
       `SELECT a.id AS account_id, a.code, a.name, l.counterparty_id, cp.name AS counterparty_name,
               l.document_number, min(l.document_date)::text AS document_date, l.cost_object_id,
-              sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::text AS balance
+              sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::text AS balance,
+              coalesce(sum(CASE l.side WHEN 'D' THEN l.quantity ELSE -l.quantity END), 0)::text AS qty
        FROM app.journal_line l
        JOIN app.journal_entry e ON e.id = l.entry_id AND e.status = 'posted'
        JOIN app.period p ON p.id = e.period_id AND p.fiscal_year_id = $1
@@ -127,6 +131,7 @@ async function readState(c: PoolClient, periodId: string): Promise<YearEndState 
         documentNumber: p.document_number,
         documentDate: p.document_date,
         costObjectId: p.cost_object_id,
+        quantity: p.qty,
       },
       balance: p.balance,
     })),
@@ -302,8 +307,8 @@ export async function closeYear(
         c.query(
           `INSERT INTO app.journal_line (office_id, company_id, entry_id, line_no, account_id, side, amount,
                                          description, counterparty_id, document_number, document_date,
-                                         cost_object_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+                                         cost_object_id, quantity)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
           [
             tenant.officeId,
             tenant.companyId,
@@ -317,6 +322,8 @@ export async function closeYear(
             k?.documentNumber ?? null,
             k?.documentDate ?? null,
             k?.costObjectId ?? null,
+            // The quantity is closed with the value.
+            k ? lineQuantity(new Decimal(k.quantity).negated().toFixed(), side) : null,
           ],
         );
       for (const l of st.preview.lines) await insert(l.key.accountId, l.side, l.amount, l.key);

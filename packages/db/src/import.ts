@@ -132,8 +132,8 @@ export async function applyImport(
         try {
           const r = await c.query<{ id: string }>(
             `INSERT INTO app.account (office_id, company_id, code, name, is_postable, needs_counterparty,
-                                      needs_document, needs_cost_object, is_currency, euro_conversion)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+                                      needs_document, needs_cost_object, is_currency, euro_conversion, quantity_unit)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
             [
               officeId,
               companyId,
@@ -145,6 +145,7 @@ export async function applyImport(
               a.needs.costObject,
               a.isPostable && a.isCurrency,
               a.conversion,
+              a.quantityUnit,
             ],
           );
           accounts.set(a.code, {
@@ -334,8 +335,8 @@ export async function applyImport(
             await c.query(
               `INSERT INTO app.journal_line (office_id, company_id, entry_id, line_no, account_id, side, amount,
                                              description, counterparty_id, document_number, document_date,
-                                             cost_object_id, doc_currency, doc_amount, is_opening)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+                                             cost_object_id, doc_currency, doc_amount, is_opening, quantity)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
               [
                 officeId,
                 companyId,
@@ -352,6 +353,7 @@ export async function applyImport(
                 l.currency,
                 l.currency ? l.currencyAmount : null,
                 entry.opening,
+                l.quantity,
               ],
             );
           }

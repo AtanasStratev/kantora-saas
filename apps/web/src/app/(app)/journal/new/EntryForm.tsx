@@ -4,6 +4,8 @@ import {
   formatDate,
   matchScore,
   parseAmount,
+  formatQuantity,
+  parseQuantity,
   parseQuickDate,
   type PeriodContext,
 } from '@kantora/domain';
@@ -34,6 +36,8 @@ type Row = {
   /** Foreign currency of the line (currency accounts) and the amount in it. */
   cur: string;
   curAmt: string;
+  /** In the unit of the account; empty = the line changes the value only (ADR-0066). */
+  qty: string;
   /** How the ledger amount was computed from the currency amount, for the screen. */
   fxNote: string;
   hint?: 'D' | 'C';
@@ -52,6 +56,7 @@ const emptyRow = (): Row => ({
   memo: '',
   cur: '',
   curAmt: '',
+  qty: '',
   fxNote: '',
 });
 
@@ -66,6 +71,7 @@ const OBJ = 6;
 const MEMO = 7;
 const CUR = 8;
 const CAMT = 9;
+const QTY = 10;
 type ComboCol = typeof ACC | typeof CP | typeof OBJ;
 type Option = { id: string; label: string; sub?: string; create?: true };
 
@@ -129,11 +135,13 @@ export function EntryForm({
     doc: postable.some((a) => a.needs.document),
     obj: postable.some((a) => a.needs.costObject),
     cur: postable.some((a) => a.isCurrency),
+    qty: postable.some((a) => a.quantityUnit),
   };
   // Display (and Enter) order: the currency comes before the amount it converts into.
   const cols = [
     ACC,
     ...(show.cur ? [CUR, CAMT] : []),
+    ...(show.qty ? [QTY] : []),
     DEB,
     CRE,
     ...(show.cp ? [CP] : []),
@@ -143,6 +151,7 @@ export function EntryForm({
   ];
 
   const needsOf = (r: Row) => byId.get(r.accountId)?.needs;
+  const unitOf = (r: Row) => byId.get(r.accountId)?.quantityUnit ?? null;
 
   const totals = useMemo(() => {
     let d = new Decimal(0);
@@ -186,7 +195,8 @@ export function EntryForm({
     !r.cpText &&
     !r.docNo &&
     !r.objText &&
-    !r.curAmt;
+    !r.curAmt &&
+    !r.qty;
 
   /** Adds the template's lines after the rows already typed; nothing typed is lost. */
   function applyTemplate(t: TemplateRow) {
@@ -285,6 +295,7 @@ export function EntryForm({
     const isCur = r ? !!byId.get(r.accountId)?.isCurrency : false;
     for (const c of cols.slice(cols.indexOf(col) + 1)) {
       if ((c === CUR || c === CAMT) && !(isCur || r?.cur)) continue;
+      if (c === QTY && !((r && unitOf(r)) || r?.qty)) continue;
       if (c === CP && !(needs?.counterparty || r?.cpText)) continue;
       if ((c === DOC || c === DDATE) && !(needs?.document || r?.docNo)) continue;
       if (c === OBJ && !(needs?.costObject || r?.objText)) continue;
@@ -315,7 +326,7 @@ export function EntryForm({
         .find((x) => x.cur)?.cur;
       const cur = a?.isCurrency ? rows[row]?.cur || prevCur || '' : (rows[row]?.cur ?? '');
       update(row, { accountId: o.id, accountText: a ? `${a.code} ${a.name}` : o.label, cur });
-      return focusCell(row, a?.isCurrency && show.cur ? CUR : DEB);
+      return focusCell(row, a?.isCurrency && show.cur ? CUR : a?.quantityUnit ? QTY : DEB);
     }
     if (col === CP) {
       const c = counterparties.find((x) => x.id === o.id);
@@ -501,6 +512,8 @@ export function EntryForm({
         CUR,
       ],
       [(r) => !!r.cur && !r.curAmt.trim(), 'въведете сумата във валута.', CAMT],
+      [(r) => !parseQuantity(r.qty).ok, 'невалидно количество (до 4 знака след запетаята).', QTY],
+      [(r) => !!r.qty.trim() && !unitOf(r), 'сметката не води количества.', QTY],
     ];
     for (const [bad, msg, col] of check) {
       const i = filled.findIndex(bad);
@@ -527,6 +540,7 @@ export function EntryForm({
         costObjectId: x.objId,
         currency: x.cur,
         currencyAmount: x.cur ? x.curAmt : '',
+        quantity: x.qty,
       })),
     });
     setBusy(false);
@@ -677,6 +691,9 @@ export function EntryForm({
                 <th className="w-32 px-1 py-1 text-right font-normal">Сума във валута</th>
               </>
             ) : null}
+            {show.qty ? (
+              <th className="w-32 px-1 py-1 text-right font-normal">Количество</th>
+            ) : null}
             <th className="w-32 px-1 py-1 text-right font-normal">Дебит</th>
             <th className="w-32 px-1 py-1 text-right font-normal">Кредит</th>
             {show.cp ? <th className="px-1 py-1 font-normal">Контрагент</th> : null}
@@ -740,6 +757,29 @@ export function EntryForm({
                       />
                     </td>
                   </>
+                ) : null}
+                {show.qty ? (
+                  <td className="px-1 py-1">
+                    <span className="flex items-center gap-1">
+                      <input
+                        ref={ref(i, QTY)}
+                        aria-label={`Ред ${i + 1}, количество${unitOf(r) ? ` в ${unitOf(r)}` : ''}`}
+                        inputMode="decimal"
+                        aria-invalid={parseQuantity(r.qty).ok ? undefined : true}
+                        className={`${inputClass} w-full text-right tabular-nums`}
+                        value={r.qty}
+                        onChange={(e) => update(i, { qty: e.target.value })}
+                        onBlur={() => {
+                          const v = parseQuantity(r.qty);
+                          if (v.ok && v.value) update(i, { qty: formatQuantity(v.value) });
+                        }}
+                        onKeyDown={(e) => onCellKey(e, i, QTY)}
+                      />
+                      <span className="w-8 shrink-0 truncate text-xs text-fg-muted">
+                        {unitOf(r) ?? ''}
+                      </span>
+                    </span>
+                  </td>
                 ) : null}
                 {(['debit', 'credit'] as const).map((f) => {
                   const col = f === 'debit' ? DEB : CRE;
@@ -832,6 +872,7 @@ export function EntryForm({
             <td />
             <td className="px-1 py-2 text-right text-fg-muted">Общо</td>
             {show.cur ? <td colSpan={2} /> : null}
+            {show.qty ? <td /> : null}
             <td
               className="px-2 py-2 text-right font-semibold tabular-nums"
               data-testid="total-debit"
@@ -848,7 +889,7 @@ export function EntryForm({
               className="px-2 py-2"
               role="status"
               data-testid="balance-status"
-              colSpan={cols.length - 3 - (show.cur ? 2 : 0)}
+              colSpan={cols.length - 3 - (show.cur ? 2 : 0) - (show.qty ? 1 : 0)}
             >
               {totals.invalid ? (
                 <span className="text-negative">Има невалидна сума</span>
@@ -877,6 +918,17 @@ export function EntryForm({
             ) : null,
           )}
         </ul>
+      ) : null}
+      {rows.some((r) => unitOf(r) && !r.qty.trim() && (r.debit || r.credit)) ? (
+        <p role="note" className="mt-2 text-xs text-warning">
+          Без количество:{' '}
+          {rows
+            .flatMap((r, i) =>
+              unitOf(r) && !r.qty.trim() && (r.debit || r.credit) ? [`ред ${i + 1}`] : [],
+            )
+            .join(', ')}
+          . Редът ще промени само стойността по сметката.
+        </p>
       ) : null}
       <div className="mt-4 flex flex-wrap items-center gap-4">
         <Button inline disabled={busy} onClick={() => void submit()}>
@@ -1016,7 +1068,7 @@ function NewCounterpartyDialog({
         >
           <RD.Title className="mb-1 font-semibold">Нов контрагент</RD.Title>
           <RD.Description className="mb-3 text-sm text-fg-muted">
-            ЕИК се проверява засега само за брой цифри (9 или 13).
+            ЕИК се проверява само за брой цифри (9 или 13).
           </RD.Description>
           <form
             className="flex flex-col gap-3"
