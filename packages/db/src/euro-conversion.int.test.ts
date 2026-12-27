@@ -59,6 +59,7 @@ type L = {
   cp?: string;
   doc?: string;
   cur?: [string, string];
+  qty?: string;
 };
 
 async function entry(date: string, lines: L[]): Promise<string> {
@@ -75,8 +76,8 @@ async function entry(date: string, lines: L[]): Promise<string> {
     for (const l of lines) {
       await c.query(
         `INSERT INTO app.journal_line (office_id, company_id, entry_id, line_no, account_id, side, amount,
-                                       counterparty_id, document_number, doc_currency, doc_amount)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+                                       counterparty_id, document_number, doc_currency, doc_amount, quantity)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
         [
           owner.officeId,
           owner.companyId,
@@ -89,6 +90,7 @@ async function entry(date: string, lines: L[]): Promise<string> {
           l.doc ?? null,
           l.cur?.[0] ?? null,
           l.cur?.[1] ?? null,
+          l.qty ?? null,
         ],
       );
     }
@@ -125,6 +127,7 @@ beforeAll(async () => {
       );
       acc[code] = r.rows[0]!.id;
     }
+    await c.query(`UPDATE app.account SET quantity_unit = 'кг' WHERE id = $1`, [acc['304']]);
     for (const r of (
       await c.query<{ id: string; month: number; year: number }>(
         `SELECT p.id, p.month, fy.year FROM app.period p JOIN app.fiscal_year fy ON fy.id = p.fiscal_year_id`,
@@ -150,7 +153,7 @@ beforeAll(async () => {
     { code: '421', side: 'C', amount: '1024.51' },
   ]);
   await entry('2025-11-05', [
-    { code: '304', side: 'D', amount: '655.12' },
+    { code: '304', side: 'D', amount: '655.12', qty: '80.25' },
     { code: '401', side: 'C', amount: '655.12', cp: cpA, doc: 'Ф-1' },
   ]);
   await entry('2025-12-10', [
@@ -266,6 +269,15 @@ describe('conversion of the 31.12.2025 balances (ЗВЕРБ чл. 48)', () => {
         ).rows,
     );
     expect(usd).toEqual([{ doc_currency: 'USD', doc_amount: '1000.00', amount: '1000.00' }]);
+  });
+
+  it('quantities are carried over as they are, not converted (ADR-0066)', async () => {
+    const old = await analyticReport(app, owner, acc['304']!, 'total', p2025[12]!, 1, 12);
+    const now = await analyticReport(app, owner, acc['304']!, 'total', p2026[1]!, 1, 1);
+    expect(old.totals.qty_closing).toBe('80.25');
+    expect(now.totals.qty_opening).toBe('80.25');
+    expect(now.totals.opening).toBe(convertBgnToEur(old.totals.closing).toFixed(2));
+    expect(now.reconciled).toBe(true);
   });
 
   it('the register lists the entry, balanced; a second run is refused', async () => {

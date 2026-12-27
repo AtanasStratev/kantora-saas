@@ -638,3 +638,39 @@ describe('locks, roles and isolation', () => {
     expect(r.rowCount).toBeGreaterThan(0);
   });
 });
+
+describe('quantities by account (ADR-0066)', () => {
+  it('go to the account with a unit, only in that unit; other accounts take none', async () => {
+    acc['305'] = await withTenant(
+      app,
+      owner,
+      async (c) =>
+        (
+          await c.query<{ id: string }>(
+            `INSERT INTO app.account (office_id, company_id, code, name, quantity_unit)
+             VALUES ($1, $2, '305', 'Сметка 305', 'кг') RETURNING id`,
+            [owner.officeId, owner.companyId],
+          )
+        ).rows[0]!.id,
+    );
+    expect(await refused({ lines: [ln('305', '1000.00', '200.00')] })).toEqual([
+      'Ред 1: сметка 305 води количества в „кг“, а мярката е „бр.“.',
+    ]);
+    const r = await post({
+      lines: [
+        ln('305', '1000.00', '200.00', 'full_credit', { quantity: '12.5', unit: 'кг' }),
+        ln('304', '100.00', '20.00'),
+      ],
+    });
+    const lines = await withTenant(app, owner, (c) =>
+      c.query<{ code: string; quantity: string }>(
+        `SELECT a.code, l.quantity::text FROM app.vat_document d
+         JOIN app.journal_line l ON l.entry_id IN (d.entry_id, d.charge_entry_id)
+         JOIN app.account a ON a.id = l.account_id
+         WHERE d.id = $1 AND l.quantity IS NOT NULL`,
+        [r.documentId],
+      ),
+    );
+    expect(lines.rows).toEqual([{ code: '305', quantity: '12.5000' }]);
+  });
+});
