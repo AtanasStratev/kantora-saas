@@ -31,9 +31,18 @@ try {
       END IF;
     END
     $$;`);
+  await client.query(`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kantora_worker') THEN
+        CREATE ROLE kantora_worker LOGIN PASSWORD 'kantora_worker_dev_only' NOBYPASSRLS;
+      END IF;
+    END
+    $$;`);
   // Re-grant every time: rolling back migrations drops the group roles and their memberships.
   await client.query('GRANT app_user TO kantora_app');
   await client.query('GRANT auth_service TO kantora_auth');
+  await client.query('GRANT worker_service TO kantora_worker');
   console.log('Application role kantora_app is ready.');
 } finally {
   await client.end();

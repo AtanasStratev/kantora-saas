@@ -5,7 +5,7 @@ process.loadEnvFile?.('.env');
 
 export default defineConfig({
   test: {
-    include: ['packages/*/src/**/*.int.test.ts'],
+    include: ['packages/*/src/**/*.int.test.ts', 'apps/worker/src/**/*.int.test.ts'],
     fileParallelism: false,
     testTimeout: 20_000,
   },

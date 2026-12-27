@@ -1,10 +1,28 @@
 import { can, isRole } from '@kantora/domain';
+import { lastAuditCheck, withTenant } from '@kantora/db';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
+import { appPool } from '@/lib/db';
 import { periodLabel } from '@/lib/period';
+import { AuditCheckAlert } from './audit/AuditCheckStatus';
 
 export default async function HomePage() {
   const ctx = await getAppContext();
+  const role = ctx.office?.role;
+  // The owner learns of a changed audit log here, without opening it (ADR-0067).
+  const check =
+    ctx.office && isRole(role) && can(role, 'audit.view')
+      ? await withTenant(appPool, { userId: ctx.user.id, officeId: ctx.office.id }, lastAuditCheck)
+      : null;
+  return (
+    <>
+      {check && check.result !== 'ok' ? <AuditCheckAlert check={check} link /> : null}
+      <Home ctx={ctx} />
+    </>
+  );
+}
+
+function Home({ ctx }: { ctx: Awaited<ReturnType<typeof getAppContext>> }) {
   const role = ctx.office?.role;
   if (ctx.companies.length === 0 && !(isRole(role) && can(role, 'company.create'))) {
     return (

@@ -27,6 +27,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm --filter @kantora/web build
+      - run: pnpm --filter @kantora/worker build
 
   integration:
     name: Database & tenant isolation

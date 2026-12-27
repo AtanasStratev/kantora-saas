@@ -12,12 +12,13 @@ import {
   isRole,
   type AuditRef,
 } from '@kantora/domain';
-import { auditLog, withTenant, type AuditFilter, type AuditRow } from '@kantora/db';
+import { auditLog, lastAuditCheck, withTenant, type AuditFilter, type AuditRow } from '@kantora/db';
 import Link from 'next/link';
 import { z } from 'zod';
 import { Button, EmptyState, inputClass } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
+import { AuditCheckStatus } from './AuditCheckStatus';
 
 /** A wrong value in the address is ignored, like an empty field of the form. */
 const Search = z.object({
@@ -80,7 +81,7 @@ export default async function AuditPage({
     ...(s.details ? { details: true } : {}),
     ...(s.before ? { before: s.before } : {}),
   };
-  const [page, users] = await Promise.all([
+  const [page, users, check] = await Promise.all([
     auditLog(appPool, tenant, filter),
     withTenant(
       appPool,
@@ -93,6 +94,7 @@ export default async function AuditPage({
           )
         ).rows,
     ),
+    withTenant(appPool, tenant, lastAuditCheck),
   ]);
   const label = (ref: AuditRef, id: string) => page.labels.get(`${ref}:${id}`) ?? null;
   const tables = Object.entries(AUDIT_TABLE_LABEL).sort((a, b) => a[1].localeCompare(b[1], 'bg'));
@@ -106,6 +108,8 @@ export default async function AuditPage({
         Кой какво е променил и кога, най-новото отгоре. Записите не могат да се променят или
         изтриват. ЕГН, IBAN и заплати не се показват.
       </p>
+
+      <AuditCheckStatus check={check} />
 
       <form action="/audit" className="mb-4 flex flex-wrap items-end gap-3" role="search">
         <div className={field}>
