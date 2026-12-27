@@ -5,13 +5,17 @@ import {
   FieldError,
   NO_CHOICES,
   parseVatNumber,
+  VAT_CHARGE_BASES,
   viesFile,
 } from '@kantora/domain';
 import {
+  annulVatProtocol,
   counterpartyVatNumber,
   postVatDocument,
+  postVatProtocol,
   recordVatNumberCheck,
   saveCompanyVatNumber,
+  saveProtocolNumber,
   saveVatSettings,
   saveViesSettings,
   vatReturnPackage,
@@ -113,6 +117,105 @@ export async function saveVatDocument(
   return r.ok
     ? { documentId: r.documentId, entryNumber: r.entryNumber }
     : { error: 'Документът не е осчетоводен.', problems: r.problems };
+}
+
+const ProtocolInput = z.object({
+  basis: z.enum(VAT_CHARGE_BASES),
+  mode: z.enum(['new', 'increase', 'decrease']),
+  originalId: id,
+  issueDate: z.iso.date('Въведете дата на протокола.'),
+  taxEventDate: z.iso.date('Въведете дата на данъчното събитие.'),
+  counterpartyId: z.uuid('Изберете доставчик.'),
+  supplierDocNumber: z.string().trim().max(50),
+  supplierDocDate: z.union([z.iso.date(), z.literal('')]),
+  supplierDocAdvance: z.boolean(),
+  ground: z.string().trim().max(300),
+  creditMonth: z.union([z.iso.date(), z.literal('')]),
+  lines: z
+    .array(
+      z.object({
+        accountId: z.uuid('Изберете сметка.'),
+        description: z.string().trim().max(500),
+        quantity: z
+          .string()
+          .regex(/^(\d{1,15}(\.\d{1,4})?)?$/, 'Количеството е число с до 4 знака след запетаята.')
+          .transform((v) => v || null),
+        unit: z
+          .string()
+          .trim()
+          .max(20)
+          .transform((v) => v || null),
+        net: Money,
+        treatment: z.enum(['full_credit', 'partial_credit', 'no_credit']),
+        rateKey: z.string().regex(/^vat_rate_[a-z0-9_]+$/, 'Изберете ставка.'),
+        vat: Money,
+      }),
+    )
+    .min(1, 'Протоколът няма редове.')
+    .max(500),
+});
+
+/** Saves and posts a protocol by чл. 117 with its two entries (ADR-0064). */
+export async function saveVatProtocol(input: z.input<typeof ProtocolInput>): Promise<
+  Result<{
+    documentId: string;
+    number: string;
+    chargeMonth: string;
+    entryNumber: number;
+    chargeEntryNumber: number | null;
+  }>
+> {
+  const scope = await companyScope('accounting.post');
+  if ('error' in scope) return { error: scope.error };
+  const p = ProtocolInput.safeParse(input);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? 'Невалидни данни.' };
+  const { mode, originalId, creditMonth, supplierDocNumber, supplierDocDate, ...rest } = p.data;
+  if (mode !== 'new' && !originalId) return { error: 'Изберете първоначалния протокол.' };
+  const r = await postVatProtocol(appPool, scope.tenant, {
+    ...rest,
+    change: mode !== 'new' && originalId ? { originalId, decrease: mode === 'decrease' } : null,
+    supplierDocNumber: supplierDocNumber || null,
+    supplierDocDate: supplierDocDate || null,
+    ...(creditMonth ? { creditMonth } : {}),
+  });
+  if (!r.ok) return { error: 'Протоколът не е осчетоводен.', problems: r.problems };
+  return {
+    documentId: r.documentId,
+    number: r.number,
+    chargeMonth: r.chargeMonth,
+    entryNumber: r.entryNumber,
+    chargeEntryNumber: r.chargeEntryNumber,
+  };
+}
+
+const AnnulInput = z.object({
+  documentId: z.uuid(),
+  annulledOn: z.iso.date('Въведете дата на анулиране.'),
+  reason: z.string().trim().min(3, 'Посочете основанието за анулирането.').max(500),
+});
+
+/** Annuls a protocol (чл. 117а ЗДДС). */
+export async function annulProtocol(input: z.input<typeof AnnulInput>): Promise<Result> {
+  const scope = await companyScope('accounting.post');
+  if ('error' in scope) return { error: scope.error };
+  const p = AnnulInput.safeParse(input);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? 'Невалидни данни.' };
+  const r = await annulVatProtocol(appPool, scope.tenant, p.data);
+  return r.ok ? {} : { error: 'Протоколът не е анулиран.', problems: r.problems };
+}
+
+/** The first protocol number (owner and chief accountant), before the first protocol. */
+export async function saveNextProtocolNumber(input: { next: string }): Promise<Result> {
+  const scope = await companyScope('company.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = z
+    .string()
+    .trim()
+    .regex(/^0*[1-9]\d{0,9}$/, 'Номерът е цяло число от 1 до 9999999999.')
+    .safeParse(input.next);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? 'Невалиден номер.' };
+  const r = await saveProtocolNumber(appPool, scope.tenant, p.data);
+  return r.ok ? {} : { error: r.problems.join(' ') };
 }
 
 /** The company's VAT number for the NAP files (owner and chief accountant). */

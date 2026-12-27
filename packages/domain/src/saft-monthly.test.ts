@@ -211,6 +211,7 @@ describe('entries and documents', () => {
         number: '0000000012',
         direction: 'sale',
         kind: 'credit_note',
+        sign: -1,
         party: { id: '10999900002', name: 'Клиент', street: '', city: 'Варна', country: 'BG' },
         saftCode: '411',
         period: 11,

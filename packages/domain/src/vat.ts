@@ -11,12 +11,25 @@ import { vatAmount } from './rounding';
 const D = Decimal.clone({ precision: 40 });
 
 export type VatDirection = 'purchase' | 'sale';
-export type VatDocumentKind = 'invoice' | 'debit_note' | 'credit_note';
+/** protocol: чл. 117, ал. 1 (and ал. 4 when the base rises); protocol_decrease: ал. 4. */
+export type VatDocumentKind =
+  'invoice' | 'debit_note' | 'credit_note' | 'protocol' | 'protocol_decrease';
+/** The kinds entered as a document of a supplier or to a customer (not protocols). */
+export type VatInvoiceKind = Exclude<VatDocumentKind, 'protocol' | 'protocol_decrease'>;
+export const VAT_INVOICE_KINDS: readonly VatInvoiceKind[] = [
+  'invoice',
+  'debit_note',
+  'credit_note',
+];
+export const isProtocol = (k: VatDocumentKind): boolean =>
+  k === 'protocol' || k === 'protocol_decrease';
 
 export const VAT_KIND_LABEL: Record<VatDocumentKind, string> = {
   invoice: 'Фактура',
   debit_note: 'Дебитно известие',
   credit_note: 'Кредитно известие',
+  protocol: 'Протокол по чл. 117',
+  protocol_decrease: 'Протокол по чл. 117, ал. 4 (намаление)',
 };
 
 export type VatLine = {
@@ -120,7 +133,7 @@ export function vatDocumentProblems(
  */
 export function vatPostingLines(
   direction: VatDirection,
-  kind: VatDocumentKind,
+  kind: VatInvoiceKind,
   lines: readonly VatLine[],
   settings: VatSettings,
 ): VatPostingLine[] {

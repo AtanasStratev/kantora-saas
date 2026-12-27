@@ -96,10 +96,15 @@ export default async function VatLedgerPage({
             </thead>
             <tbody>
               {led.records.map((r) => (
-                <tr key={r.documentId} className="border-b border-line">
+                <tr key={`${r.documentId}|${r.isAnnulment}`} className="border-b border-line">
                   <td className="px-2 py-1 text-right tabular-nums">{r.seq}</td>
                   <td className="px-2 py-1 tabular-nums">{r.kindCode}</td>
-                  <td className="px-2 py-1">{r.number}</td>
+                  <td className="px-2 py-1">
+                    {r.number}
+                    {r.isAnnulment ? (
+                      <span className="block text-xs text-fg-muted">анулиране</span>
+                    ) : null}
+                  </td>
                   <td className="px-2 py-1 tabular-nums">{formatDate(r.issueDate)}</td>
                   <td className="px-2 py-1">
                     {r.counterpartyName}
@@ -109,7 +114,12 @@ export default async function VatLedgerPage({
                       </span>
                     ) : null}
                   </td>
-                  <td className="px-2 py-1">{r.goods}</td>
+                  <td className="px-2 py-1">
+                    {r.goods}
+                    {r.supplyCode ? (
+                      <span className="block text-xs text-fg-muted">колона 8а: {r.supplyCode}</span>
+                    ) : null}
+                  </td>
                   {fields.map((f) => (
                     <td key={f.code} className="px-2 py-1 text-right tabular-nums">
                       {formatAmount(r.fields[f.code] ?? '0')}

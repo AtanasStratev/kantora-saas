@@ -13,7 +13,8 @@
  */
 import Decimal from 'decimal.js';
 import type { SaftAccountType } from './saft-mapping';
-import type { VatDocumentKind } from './vat';
+import { isProtocol, type VatDocumentKind } from './vat';
+import type { LedgerSign } from './vat-ledger';
 
 /** The namespace of the XSD (targetNamespace) and of the NRA sample files. */
 export const SAFT_NS = 'mf:nra:dgti:dxxxx:declaration:v1';
@@ -576,11 +577,13 @@ export const GL_ENTRIES_CLOSE = `</${P}Journal></${P}GeneralLedgerEntries>`;
 // SourceDocuments
 // ---------------------------------------------------------------------------
 
-/** Nom_Invoice_Types: 01 фактура, 02 дебитно известие, 03 кредитно известие. */
+/** Nom_Invoice_Types: 01 фактура, 02 дебитно известие, 03 кредитно известие, 09 протокол. */
 export const SAFT_INVOICE_TYPE: Record<VatDocumentKind, string> = {
   invoice: '01',
   debit_note: '02',
   credit_note: '03',
+  protocol: '09',
+  protocol_decrease: '09',
 };
 
 /**
@@ -588,8 +591,7 @@ export const SAFT_INVOICE_TYPE: Record<VatDocumentKind, string> = {
  * (purchases), "C" when a positive amount decreases it. Credit notes are kept with positive
  * amounts, so their lines are "C".
  */
-export const saftInvoiceIndicator = (kind: VatDocumentKind): 'D' | 'C' =>
-  kind === 'credit_note' ? 'C' : 'D';
+export const saftInvoiceIndicator = (sign: LedgerSign): 'D' | 'C' => (sign < 0 ? 'C' : 'D');
 
 export type SaftInvoiceLine = {
   lineNo: number;
@@ -605,6 +607,8 @@ export type SaftInvoice = {
   number: string;
   direction: 'sale' | 'purchase';
   kind: VatDocumentKind;
+  /** As in the VAT ledger: −1 a decrease or an annulment, 0 a protocol annulled in its month. */
+  sign: LedgerSign;
   party: { id: string; name: string; street: string; city: string; country: string };
   saftCode: string;
   period: number;
@@ -638,13 +642,16 @@ function taxInformationXml(
  * net amount as the unit price (ADR-0057).
  */
 export function invoiceXml(i: SaftInvoice): string {
-  const indicator = saftInvoiceIndicator(i.kind);
-  const partyTag = i.direction === 'sale' ? 'CustomerInfo' : 'SupplierInfo';
-  const idTag = i.direction === 'sale' ? 'CustomerID' : 'SupplierID';
+  const indicator = saftInvoiceIndicator(i.sign);
+  // A protocol is in both sections and names the supplier in both (QA v2, чл. 117).
+  const customer = i.direction === 'sale' && !isProtocol(i.kind);
+  const partyTag = customer ? 'CustomerInfo' : 'SupplierInfo';
+  const idTag = customer ? 'CustomerID' : 'SupplierID';
+  const lines = i.sign === 0 ? i.lines.map((l) => ({ ...l, net: 0, vat: 0 })) : i.lines;
   let net = new Decimal(0);
   let vat = new Decimal(0);
   const totals = new Map<string, { pct: string | null; base: Decimal; vat: Decimal }>();
-  for (const l of i.lines) {
+  for (const l of lines) {
     net = net.plus(l.net);
     vat = vat.plus(l.vat);
     const key = `${l.taxCode}|${l.ratePercent ?? ''}`;
@@ -670,7 +677,7 @@ export function invoiceXml(i: SaftInvoice): string {
     tx('SelfBillingIndicator', 'N'),
     tx('GLPostingDate', i.postingDate),
     tx('TransactionID', clip(i.transactionId, SAFT_LEN.middle2)),
-    ...i.lines.map((l) =>
+    ...lines.map((l) =>
       el('InvoiceLine', [
         tx('LineNumber', String(l.lineNo)),
         tx('AccountID', l.saftCode),

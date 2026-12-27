@@ -1,7 +1,6 @@
 import Decimal from 'decimal.js';
 import { SAFT_NO_TAX_CODE, SAFT_PLACEHOLDER_ACCOUNT } from './saft-monthly';
 import { SAFT_VAT_TAX_CODE } from './saft-mapping';
-import type { VatTreatment } from './vat-ledger';
 import { child, children, textAt, type XmlNode } from './xml-tree';
 
 /**
@@ -156,26 +155,31 @@ export function saftFigures(file: XmlNode): SaftFigures {
   };
 }
 
-/** The ledger columns a tax code's base and tax go to (vat-ledger.ts). */
-type Columns = { base: string[]; vat: string[] };
-const SALES_COLUMNS: Partial<Record<VatTreatment, Columns>> = {
-  domestic_20: { base: ['02-11'], vat: ['02-21'] },
-  domestic_9: { base: ['02-13'], vat: ['02-24'] },
-  zero_ch3: { base: ['02-14'], vat: [] },
-  zero_icd: { base: ['02-15'], vat: [] },
-  zero_140_146_173: { base: ['02-16'], vat: [] },
-  services_21_2: { base: ['02-17'], vat: [] },
-  supply_69_2: { base: ['02-18'], vat: [] },
-  exempt: { base: ['02-19'], vat: [] },
-  triangular_sale: { base: ['02-25'], vat: [] },
-};
+/** Ledger columns (vat-ledger.ts) and the tax codes whose sum they hold. */
+type Columns = { codes: string[]; base: string[]; vat: string[] };
+const T = SAFT_VAT_TAX_CODE;
+const SALES_COLUMNS: Columns[] = [
+  { codes: [T.domestic_20], base: ['02-11'], vat: ['02-21'] },
+  { codes: [T.domestic_9], base: ['02-13'], vat: ['02-24'] },
+  { codes: [T.zero_ch3], base: ['02-14'], vat: [] },
+  { codes: [T.zero_icd], base: ['02-15'], vat: [] },
+  { codes: [T.zero_140_146_173], base: ['02-16'], vat: [] },
+  { codes: [T.services_21_2], base: ['02-17'], vat: [] },
+  { codes: [T.supply_69_2], base: ['02-18'], vat: [] },
+  { codes: [T.exempt], base: ['02-19'], vat: [] },
+  { codes: [T.triangular_sale], base: ['02-25'], vat: [] },
+  // Protocols by чл. 117: two columns for the base, one for the tax of both.
+  { codes: ['100212', '100220'], base: ['02-12'], vat: [] },
+  { codes: ['100226', '100227', '100228'], base: ['02-26'], vat: [] },
+];
+const PROTOCOL_CODES = ['100212', '100220', '100226', '100227', '100228'];
 // 03-30 holds base AND tax of the purchases without credit: the code's base + tax is 03-30.
-const PURCHASE_COLUMNS: Partial<Record<VatTreatment, Columns>> = {
-  no_credit: { base: ['03-30'], vat: [] },
-  full_credit: { base: ['03-31'], vat: ['03-41'] },
-  partial_credit: { base: ['03-32'], vat: ['03-42'] },
-  triangular_purchase: { base: ['03-44'], vat: [] },
-};
+const PURCHASE_COLUMNS: Columns[] = [
+  { codes: [T.no_credit], base: ['03-30'], vat: [] },
+  { codes: [T.full_credit], base: ['03-31'], vat: ['03-41'] },
+  { codes: [T.partial_credit], base: ['03-32'], vat: ['03-42'] },
+  { codes: [T.triangular_purchase], base: ['03-44'], vat: [] },
+];
 
 export type SaftBooks = {
   /** Posted entries of the month. */
@@ -260,7 +264,7 @@ export function saftReconcileMonthly(f: SaftFigures, b: SaftBooks): SaftDifferen
     label: string,
     fig: SaftFigures['sales'],
     books: SaftBooks['sales'],
-    columns: Partial<Record<VatTreatment, Columns>>,
+    columns: Columns[],
     together: boolean,
   ) => {
     if (fig.count !== books.records) {
@@ -272,10 +276,14 @@ export function saftReconcileMonthly(f: SaftFigures, b: SaftBooks): SaftDifferen
     }
     const col = (ks: string[]) => ks.reduce((s, k) => s.plus(books.totals[k] ?? '0'), ZERO);
     const known = new Set<string>();
-    for (const [t, c] of Object.entries(columns) as [VatTreatment, Columns][]) {
-      const code = SAFT_VAT_TAX_CODE[t];
-      known.add(code);
-      const v = fig.byCode.get(code) ?? { base: ZERO, vat: ZERO };
+    for (const c of columns) {
+      const code = c.codes.join('+');
+      let v = { base: ZERO, vat: ZERO };
+      for (const k of c.codes) {
+        known.add(k);
+        const x = fig.byCode.get(k);
+        if (x) v = { base: v.base.plus(x.base), vat: v.vat.plus(x.vat) };
+      }
       if (together && c.vat.length === 0) {
         same(
           `${label}: код ${code}, основа и данък (${c.base.join('+')})`,
@@ -284,7 +292,10 @@ export function saftReconcileMonthly(f: SaftFigures, b: SaftBooks): SaftDifferen
         );
       } else {
         same(`${label}: код ${code}, основа (${c.base.join('+')})`, v.base, col(c.base));
-        same(`${label}: код ${code}, данък (${c.vat.join('+') || 'няма'})`, v.vat, col(c.vat));
+        // The tax of the protocol codes is compared together, with 02-22, below.
+        if (!c.codes.some((k) => PROTOCOL_CODES.includes(k))) {
+          same(`${label}: код ${code}, данък (${c.vat.join('+') || 'няма'})`, v.vat, col(c.vat));
+        }
       }
     }
     for (const [code, v] of fig.byCode) {
@@ -300,9 +311,22 @@ export function saftReconcileMonthly(f: SaftFigures, b: SaftBooks): SaftDifferen
   ledger('Продажби', f.sales, b.sales, SALES_COLUMNS, false);
   ledger('Покупки', f.purchases, b.purchases, PURCHASE_COLUMNS, true);
   // The totals of the sales ledger: 02-10 is the taxable bases, 02-20 the tax charged.
-  const salesTaxable = ['100211', '100213', '100214', '100215', '100216'].reduce(
+  const taxable = [
+    T.domestic_20,
+    T.domestic_9,
+    T.zero_ch3,
+    T.zero_icd,
+    T.zero_140_146_173,
+    ...PROTOCOL_CODES,
+  ];
+  const salesTaxable = taxable.reduce(
     (s, code) => s.plus(f.sales.byCode.get(code)?.base ?? ZERO),
     ZERO,
+  );
+  same(
+    'Продажби: ДДС по протоколите (02-22)',
+    PROTOCOL_CODES.reduce((s, code) => s.plus(f.sales.byCode.get(code)?.vat ?? ZERO), ZERO),
+    b.sales.totals['02-22'] ?? '0',
   );
   same('Продажби: облагаеми основи (02-10)', salesTaxable, b.sales.totals['02-10'] ?? '0');
   same(

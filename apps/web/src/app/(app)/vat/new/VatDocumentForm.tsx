@@ -10,15 +10,18 @@ import {
   SALE_TREATMENTS,
   TREATMENT_LABEL,
   treatmentRate,
+  VAT_INVOICE_KINDS,
   VAT_KIND_LABEL,
   vatTotals,
   type PeriodContext,
-  type VatDocumentKind,
+  type VatInvoiceKind,
   type VatTreatment,
 } from '@kantora/domain';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { Button, ErrorText, Kbd, inputClass } from '@/components/ui';
+import { monthLabel, monthsFrom } from '@/lib/months';
 import { saveVatDocument } from '../../vat-actions';
 
 type Option = { id: string; label: string };
@@ -43,31 +46,8 @@ const emptyRow = (direction: 'purchase' | 'sale', rateKey = STANDARD): Row => ({
   vatEdited: false,
 });
 
-/** "2026-03-01" → "март 2026". */
-const MONTHS = [
-  'януари',
-  'февруари',
-  'март',
-  'април',
-  'май',
-  'юни',
-  'юли',
-  'август',
-  'септември',
-  'октомври',
-  'ноември',
-  'декември',
-];
-const monthLabel = (iso: string) => `${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
 /** The tax event month and the 12 after it (ЗДДС чл. 72, ал. 1). */
-function ledgerMonths(taxDate: string): string[] {
-  const y = Number(taxDate.slice(0, 4));
-  const m = Number(taxDate.slice(5, 7)) - 1;
-  return Array.from({ length: 13 }, (_, k) => {
-    const d = new Date(Date.UTC(y, m + k, 1));
-    return d.toISOString().slice(0, 10);
-  });
-}
+const ledgerMonths = (taxDate: string) => monthsFrom(taxDate, 13);
 
 const money = (t: string) => {
   const r = parseAmount(t);
@@ -89,7 +69,7 @@ export function VatDocumentForm({
   defaultDate,
 }: {
   accounts: Option[];
-  counterparties: Option[];
+  counterparties: (Option & { foreign: boolean })[];
   rates: Rate[];
   invoices: { id: string; direction: string; counterpartyId: string; number: string }[];
   period: PeriodContext;
@@ -97,7 +77,7 @@ export function VatDocumentForm({
 }) {
   const router = useRouter();
   const [direction, setDirection] = useState<'purchase' | 'sale'>('purchase');
-  const [kind, setKind] = useState<VatDocumentKind>('invoice');
+  const [kind, setKind] = useState<VatInvoiceKind>('invoice');
   const [counterpartyId, setCounterpartyId] = useState('');
   const [relatedId, setRelatedId] = useState('');
   const [number, setNumber] = useState('');
@@ -237,9 +217,9 @@ export function VatDocumentForm({
             id="vatdoc-2"
             className={inputClass}
             value={kind}
-            onChange={(e) => setKind(e.target.value as VatDocumentKind)}
+            onChange={(e) => setKind(e.target.value as VatInvoiceKind)}
           >
-            {(Object.keys(VAT_KIND_LABEL) as VatDocumentKind[]).map((k) => (
+            {VAT_INVOICE_KINDS.map((k) => (
               <option key={k} value={k}>
                 {VAT_KIND_LABEL[k]}
               </option>
@@ -264,6 +244,16 @@ export function VatDocumentForm({
               </option>
             ))}
           </select>
+          {direction === 'purchase' &&
+          counterparties.find((c) => c.id === counterpartyId)?.foreign ? (
+            <span className="text-warning">
+              Доставчикът е извън България. Ако ДДС се начислява от фирмата, въведете{' '}
+              <Link className="text-accent underline" href="/vat/protocol/new">
+                протокол по чл. 117
+              </Link>{' '}
+              вместо фактура.
+            </span>
+          ) : null}
         </div>
         <label className={field}>
           Номер на документа

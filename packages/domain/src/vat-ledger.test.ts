@@ -79,6 +79,12 @@ describe('treatments', () => {
     expect(treatmentRate('full_credit')).toBe('any');
     expect(defaultTreatment('sale', 'vat_rate_reduced_9')).toBe('domestic_9');
     expect(defaultTreatment('purchase', 'vat_rate_standard')).toBe('full_credit');
-    expect(VAT_KIND_CODE).toEqual({ invoice: '01', debit_note: '02', credit_note: '03' });
+    expect(VAT_KIND_CODE).toEqual({
+      invoice: '01',
+      debit_note: '02',
+      credit_note: '03',
+      protocol: '09',
+      protocol_decrease: '09',
+    });
   });
 });

@@ -104,7 +104,7 @@ export type VatReturn = { cells: Record<ReturnCell, string>; problems: string[] 
  * The cells from the ledgers' totals, by the formulas of the DEKLAR.TXT table:
  * 01-12 = 02-12 + 02-26, 01-18 = 02-18 + 02-25, 01-30 = 03-30 + 03-44,
  * 01-40 = 01-41 + 01-42 × 01-33 + 01-43, 01-50 / 01-60 from 01-20 − 01-40.
- * Only documents of kind 01–03 exist in the program, so no record is excluded (the
+ * Only documents of kind 01–03 and 09 exist in the program, so no record is excluded (the
  * annex excludes kinds 11, 12, 13, 94, 05 and 04).
  */
 export function vatReturn(

@@ -7,7 +7,7 @@ import {
   SAFT_PAYMENT_CASH,
   SAFT_PAYMENT_NONCASH,
   SAFT_PLACEHOLDER_PRODUCT,
-  SAFT_VAT_TAX_CODE,
+  saftVatTaxCode,
   glAccountXml,
   glEntriesOpen,
   headerXml,
@@ -37,6 +37,9 @@ import {
   type SaftParty,
   type SaftPartySide,
   type SaftTaxCode,
+  type LedgerSign,
+  type VatChargeBasis,
+  type VatDirection,
   type VatDocumentKind,
   type VatTreatment,
 } from '@kantora/domain';
@@ -298,7 +301,7 @@ export async function writeSaftMonthly(
     SELECT DISTINCT ON (d.id) d.id AS document_id, d.counterparty_id, l.account_id
     FROM app.vat_document d
     JOIN app.journal_line l ON l.entry_id = d.entry_id AND l.counterparty_id = d.counterparty_id
-    WHERE d.status = 'posted' AND d.ledger_month = $1::date
+    WHERE d.id IN (SELECT r.document_id FROM app.vat_ledger_record r WHERE r.listed AND r.month = $1::date)
     ORDER BY d.id, l.amount DESC, l.line_no`;
   const pairs = await c.query<{
     counterparty_id: string;
@@ -342,8 +345,9 @@ export async function writeSaftMonthly(
     if (p.saft_code.startsWith('41')) customersInFile.add(p.counterparty_id);
   }
   const docParties = await c.query<{ id: string }>(
-    `SELECT DISTINCT counterparty_id AS id FROM app.vat_document
-     WHERE status = 'posted' AND ledger_month = $1::date`,
+    `SELECT DISTINCT d.counterparty_id AS id
+     FROM app.vat_ledger_record r JOIN app.vat_document d ON d.id = r.document_id
+     WHERE r.listed AND r.month = $1::date`,
     [from],
   );
   const partyIds = [
@@ -505,13 +509,19 @@ export async function writeSaftMonthly(
   }
 
   // Tax table: the VAT codes of the period's documents and the "not applicable" pair.
-  const treatments = await c.query<{ treatment: VatTreatment }>(
-    `SELECT DISTINCT dl.treatment FROM app.vat_document_line dl
-     JOIN app.vat_document d ON d.id = dl.document_id
-     WHERE d.status = 'posted' AND d.ledger_month = $1::date`,
+  const treatments = await c.query<{
+    book: VatDirection;
+    treatment: VatTreatment;
+    basis: VatChargeBasis | null;
+    rateKey: string | null;
+  }>(
+    `SELECT DISTINCT r.book, dl.treatment, d.charge_basis AS basis, dl.rate_key AS "rateKey"
+     FROM app.vat_ledger_record r JOIN app.vat_document d ON d.id = r.document_id
+     JOIN app.vat_document_line dl ON dl.document_id = d.id
+     WHERE r.listed AND r.month = $1::date`,
     [from],
   );
-  const vatCodes = treatments.rows.map((t) => SAFT_VAT_TAX_CODE[t.treatment]);
+  const vatCodes = [...new Set(treatments.rows.map(saftVatTaxCode))];
   const nomTax = await c.query<{ code: string; name: string; attrs: Record<string, string> }>(
     `SELECT code, name, attrs FROM app.saft_nomenclature
      WHERE version = $1 AND kind = 'tax' AND code = ANY($2)`,
@@ -692,15 +702,16 @@ export async function writeSaftMonthly(
     const tag = direction === 'sale' ? 'SalesInvoices' : 'PurchaseInvoices';
     const t = (
       await c.query<{ n: number; d: string; c: string }>(
-        `SELECT count(DISTINCT d.id)::int AS n,
-                coalesce(sum(dl.net_amount) FILTER (WHERE d.kind <> 'credit_note'), 0)::text AS d,
-                coalesce(sum(dl.net_amount) FILTER (WHERE d.kind = 'credit_note'), 0)::text AS c
-         FROM app.vat_document d JOIN app.vat_document_line dl ON dl.document_id = d.id
-         WHERE d.status = 'posted' AND d.direction = $1 AND d.ledger_month = $2::date`,
+        `SELECT count(DISTINCT (r.document_id, r.is_annulment))::int AS n,
+                coalesce(sum(dl.net_amount) FILTER (WHERE r.sign > 0), 0)::text AS d,
+                coalesce(sum(dl.net_amount) FILTER (WHERE r.sign < 0), 0)::text AS c
+         FROM app.vat_ledger_record r JOIN app.vat_document_line dl ON dl.document_id = r.document_id
+         WHERE r.listed AND r.book = $1 AND r.month = $2::date`,
         [direction, from],
       )
     ).rows[0] ?? { n: 0, d: '0', c: '0' };
     await write(sectionOpen(tag, t.n, t.d, t.c));
+    const sortKey = `to_char(d.tax_event_date, 'YYYY-MM-DD') || d.number || d.id || r.is_annulment`;
     let after = '';
     let n = 0;
     for (;;) {
@@ -709,6 +720,8 @@ export async function writeSaftMonthly(
         sort_key: string;
         number: string;
         kind: VatDocumentKind;
+        basis: VatChargeBasis | null;
+        sign: LedgerSign;
         issue_date: string;
         tax_event_date: string;
         entry_date: string;
@@ -717,19 +730,21 @@ export async function writeSaftMonthly(
         settlement_account: string | null;
         settlement_saft: string | null;
       }>(
-        `SELECT d.id, to_char(d.tax_event_date, 'YYYY-MM-DD') || d.number || d.id AS sort_key,
-                d.number, d.kind,
+        `SELECT d.id, ${sortKey} AS sort_key,
+                d.number, d.kind, d.charge_basis AS basis, r.sign,
                 to_char(d.issue_date, 'YYYY-MM-DD') AS issue_date,
                 to_char(d.tax_event_date, 'YYYY-MM-DD') AS tax_event_date,
                 to_char(e.entry_date, 'YYYY-MM-DD') AS entry_date, e.number AS entry_number,
                 d.counterparty_id, s.account_id AS settlement_account,
                 a.saft_account_code AS settlement_saft
-         FROM app.vat_document d
-         JOIN app.journal_entry e ON e.id = d.entry_id
+         FROM app.vat_ledger_record r
+         JOIN app.vat_document d ON d.id = r.document_id
+         -- A protocol in the sales: the entry of the self-charged VAT.
+         JOIN app.journal_entry e ON e.id = CASE WHEN d.charge_basis IS NOT NULL AND r.book = 'sale'
+                                                 THEN r.vat_entry_ids[1] ELSE r.entry_id END
          LEFT JOIN (${docSettlement}) s ON s.document_id = d.id
          LEFT JOIN app.account a ON a.id = s.account_id
-         WHERE d.status = 'posted' AND d.direction = $2 AND d.ledger_month = $1::date
-           AND to_char(d.tax_event_date, 'YYYY-MM-DD') || d.number || d.id > $3
+         WHERE r.listed AND r.book = $2 AND r.month = $1::date AND ${sortKey} > $3
          ORDER BY sort_key LIMIT $4`,
         [from, direction, after, PAGE],
       );
@@ -743,10 +758,11 @@ export async function writeSaftMonthly(
         net_amount: string;
         vat_amount: string;
         treatment: VatTreatment;
+        rate_key: string | null;
         rate_percent: string | null;
       }>(
         `SELECT dl.document_id, dl.line_no, a.saft_account_code AS saft_code, dl.description,
-                dl.net_amount::text, dl.vat_amount::text, dl.treatment, dl.rate_percent::text
+                dl.net_amount::text, dl.vat_amount::text, dl.treatment, dl.rate_key, dl.rate_percent::text
          FROM app.vat_document_line dl JOIN app.account a ON a.id = dl.account_id
          WHERE dl.document_id = ANY($1) ORDER BY dl.document_id, dl.line_no`,
         [docs.rows.map((d) => d.id)],
@@ -760,6 +776,7 @@ export async function writeSaftMonthly(
             number: d.number,
             direction,
             kind: d.kind,
+            sign: d.sign,
             party: { id, name: p.name, street: p.address, city: p.city ?? '', country: p.country },
             saftCode: d.settlement_saft ?? '',
             period: o.month,
@@ -776,7 +793,12 @@ export async function writeSaftMonthly(
                 description: l.description,
                 net: l.net_amount,
                 vat: l.vat_amount,
-                taxCode: SAFT_VAT_TAX_CODE[l.treatment],
+                taxCode: saftVatTaxCode({
+                  book: direction,
+                  treatment: l.treatment,
+                  basis: d.basis,
+                  rateKey: l.rate_key,
+                }),
                 ratePercent: l.rate_percent,
               })),
           }),

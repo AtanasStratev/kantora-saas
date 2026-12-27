@@ -5,6 +5,7 @@ export * from './revaluation';
 export * from './euro-conversion';
 export * from './import';
 export * from './vat';
+export * from './vat-protocol';
 export * from './vat-return';
 export * from './vies';
 export * from './vat-reconciliation';

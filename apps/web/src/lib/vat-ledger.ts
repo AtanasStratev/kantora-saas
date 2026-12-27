@@ -17,12 +17,14 @@ export const fieldsOf = (book: 'sales' | 'purchases') =>
 
 /**
  * Columns shown on screen: the totals the return takes (02-10/02-20, or 03-31/03-41) and
- * every other column with an amount this month. The export has all of them.
+ * every other column with an amount in some record this month (they may add up to zero). The export has all of them.
  */
 export function visibleFields(led: VatLedger): { code: string; label: string }[] {
   const always = led.book === 'sales' ? ['02-10', '02-20'] : ['03-31', '03-41'];
   return fieldsOf(led.book).filter(
-    (f) => always.includes(f.code) || !new Decimal(led.totals[f.code] ?? '0').isZero(),
+    (f) =>
+      always.includes(f.code) ||
+      led.records.some((r) => !new Decimal(r.fields[f.code] ?? '0').isZero()),
   );
 }
 
@@ -47,6 +49,7 @@ export function vatLedgerTable(
       { header: 'ИН на контрагента', kind: 'text', width: 16 },
       { header: 'Контрагент', kind: 'text', width: 26 },
       { header: 'Вид на стоката/услугата', kind: 'text', width: 24 },
+      { header: 'Колона 8а', kind: 'text', width: 9 },
       ...fields.map((f) => ({
         header: `${f.code} ${f.label}`,
         kind: 'amount' as const,
@@ -61,8 +64,9 @@ export function vatLedgerTable(
       r.counterpartyId,
       r.counterpartyName,
       r.goods,
+      r.supplyCode,
       ...fields.map((f) => r.fields[f.code] ?? '0.00'),
     ]),
-    total: ['Общо', '', '', '', '', '', '', ...fields.map((f) => led.totals[f.code] ?? '0.00')],
+    total: ['Общо', '', '', '', '', '', '', '', ...fields.map((f) => led.totals[f.code] ?? '0.00')],
   };
 }

@@ -3,7 +3,9 @@
  * Sources: docs/legal/saf-t/SAF-T_BG_Structure_Definition_V_1.0.3.xlsx (sheets
  * "2. MasterFiles", NRA_Nom_Accounts, TAX-IMP) and BG_SAFT_Schema_V_1.0.3.xsd.
  */
+import type { VatDirection } from './vat';
 import type { VatTreatment } from './vat-ledger';
+import type { VatChargeBasis } from './vat-protocol';
 import { VIES_COUNTRIES } from './vies-check';
 
 /** XSD BG_SAFT_Schema_V_1.0.3, element AccountType: the enumeration. */
@@ -98,6 +100,30 @@ export const SAFT_VAT_TAX_CODE: Record<VatTreatment, string> = {
   partial_credit: '100332',
   triangular_purchase: '100344',
 };
+
+/**
+ * The code of a protocol by чл. 117 in SalesInvoices: the self-charged base by its ground, as
+ * the names of the nomenclature say (100212 "ВОП", 100220 "ВОП със ставка 9%", 100226 "по
+ * чл. 82, ал. 2 - 6", 100227/100228 "при получени доставки по чл. 163а", 100219 "освободените
+ * ВОП"). There is no code of its own for ВОП at 0 %: 100212 (open question, ADR-0064).
+ */
+const CHARGE_TAX_CODE: Record<VatChargeBasis, string> = {
+  acquisition: '100212',
+  foreign_supplier: '100226',
+  annex2_part1: '100227',
+  annex2_part2: '100228',
+  acquisition_exempt: '100219',
+};
+export function saftVatTaxCode(l: {
+  book: VatDirection;
+  treatment: VatTreatment;
+  basis: VatChargeBasis | null;
+  rateKey: string | null;
+}): string {
+  if (l.book === 'purchase' || !l.basis) return SAFT_VAT_TAX_CODE[l.treatment];
+  if (l.basis === 'acquisition' && l.rateKey === 'vat_rate_reduced_9') return '100220';
+  return CHARGE_TAX_CODE[l.basis];
+}
 
 export type SaftPartyIdKind = '10' | '11' | '12' | '15';
 

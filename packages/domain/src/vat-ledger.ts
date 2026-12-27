@@ -4,7 +4,9 @@
  * and the sums of 02-10, 02-20 and 03-30 are copied from the annex, not invented.
  */
 import Decimal from 'decimal.js';
+import { VIES_COUNTRIES } from './vies-check';
 import type { VatDirection, VatDocumentKind } from './vat';
+import type { VatChargeBasis } from './vat-protocol';
 
 const D = Decimal.clone({ precision: 40 });
 
@@ -95,7 +97,27 @@ export const VAT_KIND_CODE: Record<VatDocumentKind, string> = {
   invoice: '01',
   debit_note: '02',
   credit_note: '03',
+  protocol: '09',
+  protocol_decrease: '09',
 };
+
+/**
+ * "Идентификационен номер на контрагента" (02-07, 03-08; NRA's manual v15.01): the VAT number
+ * issued in Bulgaria or another member state, else the ЕИК; a foreign person with neither gets
+ * the fixed code. Empty = a Bulgarian counterparty with missing data, which is a problem.
+ */
+export const FOREIGN_COUNTERPARTY_CODE = '999999999999999';
+export function ledgerCounterpartyId(p: {
+  vatNumber: string | null;
+  eik: string | null;
+  country: string;
+}): string {
+  const prefix = p.vatNumber?.slice(0, 2) ?? '';
+  if (p.vatNumber && (prefix === 'BG' || (VIES_COUNTRIES as readonly string[]).includes(prefix)))
+    return p.vatNumber;
+  if (p.eik) return p.eik;
+  return p.country === 'BG' ? (p.vatNumber ?? '') : FOREIGN_COUNTERPARTY_CODE;
+}
 
 export type SalesField =
   | '02-10'
@@ -149,13 +171,36 @@ export const PURCHASE_FIELDS: readonly { code: PurchaseField; label: string }[] 
 
 export type LedgerLineInput = { treatment: VatTreatment; net: string; vat: string };
 
+/** The base's column in the sales ledger for a protocol; its tax goes to 02-22. */
+const CHARGE_COLUMN: Record<VatChargeBasis, SalesField> = {
+  acquisition: '02-12',
+  foreign_supplier: '02-26',
+  annex2_part1: '02-26',
+  annex2_part2: '02-26',
+  acquisition_exempt: '02-19',
+};
+
+const kindSign = (kind: VatDocumentKind): LedgerSign =>
+  kind === 'credit_note' || kind === 'protocol_decrease' ? -1 : 1;
+/** 1, −1 (a decrease or an annulment) or 0 (annulled in its own month). */
+export type LedgerSign = -1 | 0 | 1;
+
+const signed = <K extends string>(f: Record<K, Decimal>, sign: LedgerSign) =>
+  // "+ 0" turns Decimal's −0 into 0.
+  Object.fromEntries(
+    Object.entries<Decimal>(f).map(([k, v]) => [k, v.times(sign).plus(0).toFixed(2)]),
+  ) as Record<K, string>;
+
 /**
  * The value fields of one document's ledger record. A credit note is recorded with
  * negative values; all value fields of a record have the same sign (приложение № 12).
+ * A protocol is in both ledgers: here its base and self-charged tax, by its ground.
  */
 export function salesLedgerFields(
   kind: VatDocumentKind,
   lines: readonly LedgerLineInput[],
+  basis: VatChargeBasis | null = null,
+  sign: LedgerSign = kindSign(kind),
 ): Record<SalesField, string> {
   const f = Object.fromEntries(SALES_FIELDS.map((x) => [x.code, new D(0)])) as Record<
     SalesField,
@@ -165,6 +210,11 @@ export function salesLedgerFields(
     f[k] = f[k].plus(v);
   };
   for (const l of lines) {
+    if (basis) {
+      add(CHARGE_COLUMN[basis], l.net);
+      add('02-22', l.vat);
+      continue;
+    }
     switch (l.treatment) {
       case 'domestic_20':
         add('02-11', l.net);
@@ -209,15 +259,13 @@ export function salesLedgerFields(
     (s, k) => s.plus(f[k]),
     new D(0),
   );
-  const sign = kind === 'credit_note' ? -1 : 1;
-  return Object.fromEntries(
-    Object.entries(f).map(([k, v]) => [k, v.times(sign).toFixed(2)]),
-  ) as Record<SalesField, string>;
+  return signed(f, sign);
 }
 
 export function purchaseLedgerFields(
   kind: VatDocumentKind,
   lines: readonly LedgerLineInput[],
+  sign: LedgerSign = kindSign(kind),
 ): Record<PurchaseField, string> {
   const f = Object.fromEntries(PURCHASE_FIELDS.map((x) => [x.code, new D(0)])) as Record<
     PurchaseField,
@@ -244,8 +292,5 @@ export function purchaseLedgerFields(
         throw new Error(`${l.treatment} is not a purchase treatment`);
     }
   }
-  const sign = kind === 'credit_note' ? -1 : 1;
-  return Object.fromEntries(
-    Object.entries(f).map(([k, v]) => [k, v.times(sign).toFixed(2)]),
-  ) as Record<PurchaseField, string>;
+  return signed(f, sign);
 }

@@ -13,6 +13,7 @@ export * from './euro-conversion';
 export * from './import';
 export * from './vat';
 export * from './vat-ledger';
+export * from './vat-protocol';
 export * from './cp1251';
 export * from './vat-return';
 export * from './vies';

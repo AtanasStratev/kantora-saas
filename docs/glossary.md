@@ -39,7 +39,7 @@
 | Параметър с дата на действие | `legal_parameter` | Ставки, прагове; `valid_from` / `valid_to` |
 | Фактура | `invoice` | |
 | Дебитно / кредитно известие | `debit_note` / `credit_note` | |
-| Протокол по чл. 117 ЗДДС | `self_charge_protocol` | |
+| Протокол по чл. 117 ЗДДС | `vat_document.kind = protocol` | |
 | Дневник на покупките | `purchase_ledger` | |
 | Дневник на продажбите | `sales_ledger` | |
 | Справка-декларация по ЗДДС | `vat_return` | |

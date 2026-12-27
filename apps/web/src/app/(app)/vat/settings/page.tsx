@@ -1,10 +1,11 @@
 import { can, isRole } from '@kantora/domain';
-import { loadCompanyVatNumber, loadVatSettings, withTenant } from '@kantora/db';
+import { loadCompanyVatNumber, loadVatSettings, protocolNumbering, withTenant } from '@kantora/db';
 import Link from 'next/link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { loadAccounts } from '@/lib/ledger-data';
+import { ProtocolNumberForm } from './ProtocolNumberForm';
 import { VatNumberForm } from './VatNumberForm';
 import { VatSettingsForm } from './VatSettingsForm';
 
@@ -24,10 +25,11 @@ export default async function VatSettingsPage() {
     );
   }
   const tenant = { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id };
-  const [settings, vatNumber, accounts] = await Promise.all([
+  const [settings, vatNumber, accounts, protocols] = await Promise.all([
     withTenant(appPool, tenant, loadVatSettings),
     withTenant(appPool, tenant, (c) => loadCompanyVatNumber(c, tenant.companyId)),
     loadAccounts(tenant),
+    withTenant(appPool, tenant, protocolNumbering),
   ]);
   return (
     <div className="max-w-3xl">
@@ -50,6 +52,8 @@ export default async function VatSettingsPage() {
           .filter((a) => a.isPostable && a.isActive)
           .map((a) => ({ id: a.id, label: `${a.code} ${a.name}` }))}
       />
+      <h2 className="mt-6 mb-2 text-base font-semibold">Протоколи по чл. 117</h2>
+      <ProtocolNumberForm {...protocols} canEdit={can(role, 'company.edit')} />
     </div>
   );
 }

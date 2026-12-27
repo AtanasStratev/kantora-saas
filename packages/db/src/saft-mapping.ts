@@ -155,8 +155,9 @@ export async function saftReadinessFor(
                     WHERE e.status = 'posted' AND e.entry_date BETWEEN $1::date AND $2::date
                       AND NOT l.is_opening
                     UNION
-                    SELECT d.counterparty_id FROM app.vat_document d
-                    WHERE d.status = 'posted' AND d.ledger_month = date_trunc('month', $1::date)::date)
+                    SELECT d.counterparty_id
+                    FROM app.vat_ledger_record r JOIN app.vat_document d ON d.id = r.document_id
+                    WHERE r.listed AND r.month = date_trunc('month', $1::date)::date)
      ORDER BY p.name`,
     [from, to],
   );

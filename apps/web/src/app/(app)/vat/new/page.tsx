@@ -74,7 +74,11 @@ export default async function NewVatDocumentPage() {
           .map((a) => ({ id: a.id, label: `${a.code} ${a.name}` }))}
         counterparties={counterparties
           .filter((c) => c.isActive)
-          .map((c) => ({ id: c.id, label: c.eik ? `${c.name} (${c.eik})` : c.name }))}
+          .map((c) => ({
+            id: c.id,
+            label: c.eik ? `${c.name} (${c.eik})` : c.name,
+            foreign: c.country.trim() !== 'BG',
+          }))}
         rates={rates.map((r) => ({
           key: r.key,
           percent: r.percent,

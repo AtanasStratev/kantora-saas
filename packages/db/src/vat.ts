@@ -1,12 +1,17 @@
 import {
+  ledgerCounterpartyId,
+  CHARGE_BASIS_SUPPLY_CODE,
   purchaseLedgerFields,
   salesLedgerFields,
   treatmentRate,
   VAT_KIND_CODE,
   vatDocumentProblems,
   vatPostingLines,
+  type LedgerSign,
+  type VatChargeBasis,
   type VatDirection,
   type VatDocumentKind,
+  type VatInvoiceKind,
   type VatLine,
   type VatSettings,
   type VatTreatment,
@@ -85,7 +90,7 @@ export async function saveVatSettings(
 
 export type VatDocumentInput = {
   direction: VatDirection;
-  kind: VatDocumentKind;
+  kind: VatInvoiceKind;
   number: string;
   issueDate: string;
   taxEventDate: string;
@@ -110,7 +115,7 @@ export type VatPostResult =
   | { ok: true; documentId: string; entryId: string; entryNumber: number }
   | { ok: false; problems: string[] };
 
-const KIND_WORD: Record<VatDocumentKind, string> = {
+const KIND_WORD: Record<VatInvoiceKind, string> = {
   invoice: 'Фактура',
   debit_note: 'ДИ',
   credit_note: 'КИ',
@@ -269,13 +274,17 @@ export async function postVatDocument(
       return { ok: true, documentId, entryId, entryNumber: posted.rows[0]?.number ?? 0 };
     });
   } catch (err) {
-    if (err instanceof DatabaseError) {
-      if (err.code === '23505') return { ok: false, problems: ['Документ с този номер вече има.'] };
-      if (['23514', '22023', '42501'].includes(err.code ?? ''))
-        return { ok: false, problems: [err.message] };
-    }
-    throw err;
+    return { ok: false, problems: databaseProblems(err) };
   }
+}
+
+/** What the database refused, in the user's words; anything else is a defect and is thrown. */
+export function databaseProblems(err: unknown): string[] {
+  if (err instanceof DatabaseError) {
+    if (err.code === '23505') return ['Документ с този номер вече има.'];
+    if (['23514', '22023', '42501'].includes(err.code ?? '')) return [err.message];
+  }
+  throw err;
 }
 
 export type VatDocumentRow = {
@@ -290,9 +299,10 @@ export type VatDocumentRow = {
   vat: string;
   entry_id: string | null;
   entry_number: number | null;
+  annulled: boolean;
 };
 
-/** Documents whose tax event is in the period. */
+/** Documents whose tax event is in the period; a protocol also when its tax is due for it. */
 export async function vatDocuments(
   pool: Pool,
   tenant: ReportTenant,
@@ -307,13 +317,15 @@ export async function vatDocuments(
           `SELECT d.id, d.direction, d.kind, d.number, to_char(d.issue_date, 'YYYY-MM-DD') AS issue_date,
                 to_char(d.tax_event_date, 'YYYY-MM-DD') AS tax_event_date, cp.name AS counterparty,
                 coalesce(sum(l.net_amount), 0)::text AS net, coalesce(sum(l.vat_amount), 0)::text AS vat,
-                d.entry_id, e.number AS entry_number
+                d.entry_id, e.number AS entry_number, a.document_id IS NOT NULL AS annulled
          FROM app.vat_document d
          JOIN app.counterparty cp ON cp.id = d.counterparty_id
-         JOIN app.period p ON p.id = $1 AND d.tax_event_date BETWEEN p.start_date AND p.end_date
+         JOIN app.period p ON p.id = $1
+          AND (d.tax_event_date BETWEEN p.start_date AND p.end_date OR d.charge_month = p.start_date)
+         LEFT JOIN app.vat_protocol_annulment a ON a.document_id = d.id
          LEFT JOIN app.vat_document_line l ON l.document_id = d.id
          LEFT JOIN app.journal_entry e ON e.id = d.entry_id
-         GROUP BY d.id, cp.name, e.number
+         GROUP BY d.id, cp.name, e.number, a.document_id
          ORDER BY d.direction, d.tax_event_date, d.number`,
           [periodId],
         )
@@ -328,13 +340,17 @@ export type VatLedgerRecord = {
   /** "Пореден номер на документа в дневника": 1, 2, 3 … without gaps. */
   seq: number;
   documentId: string;
-  /** "Вид на документа" code (01, 02, 03). */
+  /** The record that annuls a protocol of an earlier month (opposite sign). */
+  isAnnulment: boolean;
+  /** "Вид на документа" code (01, 02, 03, 09). */
   kindCode: string;
   number: string;
   issueDate: string;
   counterpartyId: string;
   counterpartyName: string;
   goods: string;
+  /** Column 8а "Доставка по чл. 163а" (02-27, 03-45): 01, 02 or empty. */
+  supplyCode: string;
   fields: Record<string, string>;
 };
 export type VatLedger = {
@@ -344,7 +360,7 @@ export type VatLedger = {
   totals: Record<string, string>;
 };
 
-/** The ledger of a month: the posted documents whose ledger month it is. */
+/** The ledger of a month: the records of view vat_ledger_record (ADR-0064). */
 export async function vatLedger(
   pool: Pool,
   tenant: ReportTenant,
@@ -361,19 +377,26 @@ export async function vatLedger(
     if (!month) return { book, month, records: [], totals: {} };
     const docs = await c.query<{
       id: string;
+      is_annulment: boolean;
+      sign: LedgerSign;
+      charge_basis: VatChargeBasis | null;
       kind: VatDocumentKind;
       number: string;
       issue_date: string;
+      cp_country: string;
       cp_vat: string | null;
       cp_eik: string | null;
       cp_name: string;
       goods: string;
     }>(
-      `SELECT d.id, d.kind, d.number, to_char(d.issue_date, 'YYYY-MM-DD') AS issue_date,
+      `SELECT d.id, r.is_annulment, r.sign, d.charge_basis, d.kind, d.number,
+              to_char(d.issue_date, 'YYYY-MM-DD') AS issue_date, cp.country AS cp_country,
               cp.vat_number AS cp_vat, cp.eik AS cp_eik, cp.name AS cp_name, d.goods_description AS goods
-       FROM app.vat_document d JOIN app.counterparty cp ON cp.id = d.counterparty_id
-       WHERE d.status = 'posted' AND d.direction = $1 AND d.ledger_month = $2::date
-       ORDER BY d.issue_date, d.number, d.created_at`,
+       FROM app.vat_ledger_record r
+       JOIN app.vat_document d ON d.id = r.document_id
+       JOIN app.counterparty cp ON cp.id = d.counterparty_id
+       WHERE r.listed AND r.book = $1 AND r.month = $2::date
+       ORDER BY d.issue_date, d.number, d.created_at, r.is_annulment`,
       [book === 'sales' ? 'sale' : 'purchase', month],
     );
     const lines = await c.query<{
@@ -391,16 +414,22 @@ export async function vatLedger(
     const records: VatLedgerRecord[] = docs.rows.map((d, i) => ({
       seq: i + 1,
       documentId: d.id,
+      isAnnulment: d.is_annulment,
       kindCode: VAT_KIND_CODE[d.kind],
       number: d.number,
       issueDate: d.issue_date,
-      counterpartyId: d.cp_vat ?? d.cp_eik ?? '',
+      counterpartyId: ledgerCounterpartyId({
+        vatNumber: d.cp_vat,
+        eik: d.cp_eik,
+        country: d.cp_country,
+      }),
       counterpartyName: d.cp_name,
       goods: d.goods,
+      supplyCode: d.charge_basis ? CHARGE_BASIS_SUPPLY_CODE[d.charge_basis] : '',
       fields:
         book === 'sales'
-          ? salesLedgerFields(d.kind, byDoc.get(d.id) ?? [])
-          : purchaseLedgerFields(d.kind, byDoc.get(d.id) ?? []),
+          ? salesLedgerFields(d.kind, byDoc.get(d.id) ?? [], d.charge_basis, d.sign)
+          : purchaseLedgerFields(d.kind, byDoc.get(d.id) ?? [], d.sign),
     }));
     const totals: Record<string, string> = {};
     for (const r of records) {

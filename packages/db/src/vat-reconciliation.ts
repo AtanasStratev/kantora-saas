@@ -77,6 +77,7 @@ export async function vatReconciliation(
       // Documents in this ledger or posted this month, with their entry on the account.
       const docs = await c.query<{
         id: string;
+        is_annulment: boolean;
         number: string;
         ledger_month: string;
         in_ledger: boolean;
@@ -84,25 +85,31 @@ export async function vatReconciliation(
         account_vat: string;
         no_credit_vat: string;
       }>(
-        `SELECT d.id, d.number, to_char(d.ledger_month, 'YYYY-MM-DD') AS ledger_month,
-                d.ledger_month = $3::date AS in_ledger,
-                e.period_id = $1 AS entry_in_period,
-                coalesce((SELECT sum(${signed}) FROM app.journal_line l
-                          WHERE l.entry_id = e.id AND l.account_id = $2 AND e.period_id = $1), 0)::text AS account_vat,
-                coalesce((SELECT sum(CASE WHEN d.kind = 'credit_note' THEN -x.vat_amount ELSE x.vat_amount END)
-                          FROM app.vat_document_line x
-                          WHERE x.document_id = d.id AND x.treatment = 'no_credit'), 0)::text AS no_credit_vat
-         FROM app.vat_document d JOIN app.journal_entry e ON e.id = d.entry_id
-         WHERE d.status = 'posted' AND d.direction = $4
-           AND (d.ledger_month = $3::date OR e.period_id = $1)
-         ORDER BY d.issue_date, d.number`,
+        `SELECT d.id, r.is_annulment, d.number, to_char(r.month, 'YYYY-MM-DD') AS ledger_month,
+                r.listed AND r.month = $3::date AS in_ledger,
+                x.in_period AS entry_in_period, x.vat::text AS account_vat,
+                -- A protocol books the VAT without credit as a cost, not on the VAT account.
+                CASE WHEN d.charge_basis IS NOT NULL THEN '0' ELSE
+                  coalesce((SELECT sum(r.sign * v.vat_amount) FROM app.vat_document_line v
+                            WHERE v.document_id = d.id AND v.treatment = 'no_credit'), 0)::text
+                END AS no_credit_vat
+         FROM app.vat_ledger_record r JOIN app.vat_document d ON d.id = r.document_id
+         CROSS JOIN LATERAL (
+           SELECT coalesce(bool_or(e.period_id = $1), false) AS in_period,
+                  coalesce(sum((SELECT sum(${signed}) FROM app.journal_line l
+                                WHERE l.entry_id = e.id AND l.account_id = $2)) FILTER (WHERE e.period_id = $1), 0) AS vat
+           FROM app.journal_entry e WHERE e.id = ANY(r.vat_entry_ids)) x
+         WHERE r.book = $4 AND (r.month = $3::date OR x.in_period)
+         ORDER BY d.issue_date, d.number, r.is_annulment`,
         [periodId, accountId, led.month, led.book === 'sales' ? 'sale' : 'purchase'],
       );
-      const inLedger = new Map(led.records.map((r) => [r.documentId, r.fields]));
+      const inLedger = new Map(
+        led.records.map((r) => [`${r.documentId}|${r.isAnnulment}`, r.fields]),
+      );
       const documents: ReconDocument[] = docs.rows.map((d) => {
-        const fields = inLedger.get(d.id);
+        const fields = inLedger.get(`${d.id}|${d.is_annulment}`);
         return {
-          number: d.number,
+          number: d.is_annulment ? `${d.number} (анулиране)` : d.number,
           inLedger: d.in_ledger,
           entryInPeriod: d.entry_in_period,
           ledgerMonth: d.ledger_month,
@@ -121,10 +128,14 @@ export async function vatReconciliation(
       }>(
         `SELECT e.number, to_char(e.entry_date, 'YYYY-MM-DD') AS date, e.description,
                 sum(${signed})::text AS amount,
-                (SELECT rd.number FROM app.vat_document rd WHERE rd.entry_id = e.reverses_entry_id) AS reverses_document
+                (SELECT rd.number FROM app.vat_document rd
+                 WHERE rd.entry_id = e.reverses_entry_id OR rd.charge_entry_id = e.reverses_entry_id) AS reverses_document
          FROM app.journal_line l JOIN app.journal_entry e ON e.id = l.entry_id AND e.status = 'posted'
          WHERE e.period_id = $1 AND l.account_id = $2 AND NOT l.is_opening
-           AND NOT EXISTS (SELECT 1 FROM app.vat_document d WHERE d.entry_id = e.id)
+           AND NOT EXISTS (SELECT 1 FROM app.vat_document d
+                           WHERE d.entry_id = e.id OR d.charge_entry_id = e.id)
+           AND NOT EXISTS (SELECT 1 FROM app.vat_protocol_annulment a
+                           WHERE a.reversal_id = e.id OR a.charge_reversal_id = e.id)
          GROUP BY e.id ORDER BY e.number`,
         [periodId, accountId],
       );

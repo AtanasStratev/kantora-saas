@@ -80,6 +80,13 @@ export async function vatReturnPackage(
       if (!r.counterpartyId) {
         problems.push(`${where}: контрагентът няма ДДС номер или ЕИК.`);
       }
+      // A late protocol belongs to the month the tax became chargeable (ППЗДДС чл. 81, ал. 5),
+      // but NRA's program refuses a document dated after the period (manual v15.01).
+      if (r.issueDate.slice(0, 7) > led.month.slice(0, 7)) {
+        notices.push(
+          `${where}: протоколът е издаден след срока и е с дата след месеца. Ако декларацията за месеца вече е подадена, уточнете с НАП как се поправя (ЗДДС, чл. 126).`,
+        );
+      }
       if ([...r.counterpartyName].length > 50)
         notices.push(`${where}: името на контрагента е съкратено до 50 знака.`);
       if ([...r.goods].length > 30)
@@ -96,6 +103,7 @@ export async function vatReturnPackage(
               '02-07': r.counterpartyId,
               '02-08': cut(r.counterpartyName, 50),
               '02-09': cut(r.goods, 30),
+              '02-27': r.supplyCode,
             }
           : {
               '03-02': vatNumber ?? '',
@@ -107,6 +115,7 @@ export async function vatReturnPackage(
               '03-08': r.counterpartyId,
               '03-09': cut(r.counterpartyName, 50),
               '03-10': cut(r.goods, 30),
+              '03-45': r.supplyCode,
             };
       try {
         return [record(layout, { ...head, ...r.fields })];
