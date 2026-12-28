@@ -119,6 +119,15 @@ describe('database guarantees', () => {
     expect(bad, `tables without full RLS: ${bad.join(', ')}`).toEqual([]);
   });
 
+  it('no function is open to every role: each is granted on purpose', async () => {
+    const { rows } = await admin.query<{ f: string }>(
+      `SELECT p.proname::text AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'app' AND p.prorettype <> 'trigger'::regtype
+         AND (p.proacl IS NULL OR EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0))`,
+    );
+    expect(rows).toEqual([]);
+  });
+
   it('the application login cannot bypass RLS', async () => {
     const { rows } = await app.query<{ rolbypassrls: boolean; rolsuper: boolean }>(
       'SELECT rolbypassrls, rolsuper FROM pg_roles WHERE rolname = current_user',

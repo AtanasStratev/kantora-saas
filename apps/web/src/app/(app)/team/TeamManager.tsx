@@ -11,6 +11,7 @@ import {
   createInvitation,
   endMemberSessions,
   removeMember,
+  resetProtection,
   revokeInvitation,
   setCompanyAccess,
 } from './actions';
@@ -46,11 +47,14 @@ export function TeamManager({
 }) {
   const router = useRouter();
   const [error, setError] = useState('');
+  const [done, setDone] = useState('');
 
-  async function run(action: () => Promise<{ error?: string }>) {
+  async function run(action: () => Promise<{ error?: string; done?: string }>) {
     setError('');
+    setDone('');
     const r = await action();
     if (r.error) setError(r.error);
+    if (r.done) setDone(r.done);
     router.refresh();
   }
 
@@ -59,6 +63,9 @@ export function TeamManager({
       <section>
         <h1 className="mb-4 text-xl font-semibold">Екип на {officeName}</h1>
         <ErrorText>{error}</ErrorText>
+        <p role="status" className={done ? 'mb-3 text-sm text-positive' : ''}>
+          {done}
+        </p>
         <ul className="flex flex-col gap-3">
           {members.map((m) => (
             <li key={m.userId} className="rounded border border-line bg-surface-raised p-4">
@@ -112,6 +119,18 @@ export function TeamManager({
                     description="Например при изгубен лаптоп. Излиза веднага навсякъде и може да влезе отново с паролата и кода си."
                     confirmLabel="Прекрати сесиите"
                     onConfirm={() => run(() => endMemberSessions(m.userId))}
+                  />
+                  <ConfirmDialog
+                    trigger={
+                      <Button inline variant="ghost">
+                        Нулирай защитата…
+                      </Button>
+                    }
+                    title={`Нулиране на защитата на ${m.name}`}
+                    description="Само при загубен телефон и загубени резервни кодове. Уверете се, че говорите със самия човек. Излиза отвсякъде, старата му парола спира да важи и получава имейл с връзка за нова. После настройва новия си телефон."
+                    confirmLabel="Нулирай защитата"
+                    askPassword
+                    onConfirm={(password) => run(() => resetProtection(m.userId, password))}
                   />
                   <ConfirmDialog
                     trigger={

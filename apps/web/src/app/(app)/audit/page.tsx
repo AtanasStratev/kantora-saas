@@ -294,6 +294,7 @@ type Label = (ref: AuditRef, id: string) => string | null;
 
 function who(r: AuditRow): string {
   if (r.user_id) return r.user_name ?? 'бивш потребител';
+  if (r.actor === 'system:support') return 'поддръжката на програмата';
   return `програмата (${r.actor.replace(/^system:/, '')})`;
 }
 

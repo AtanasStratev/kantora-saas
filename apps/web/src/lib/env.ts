@@ -13,6 +13,9 @@ const Env = z
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     APP_DATABASE_URL: z.string().min(1),
     AUTH_DATABASE_URL: z.string().min(1),
+    // The panel for subscriptions (ADR-0072). Set only for the process behind its own address:
+    // without it the pages of the panel do not exist.
+    PANEL_DATABASE_URL: z.string().default(''),
     BETTER_AUTH_URL: z.url(),
     BETTER_AUTH_SECRET: z.string().min(32, 'BETTER_AUTH_SECRET must be at least 32 characters'),
     // Development/e2e only: multiplies the auth rate limits so repeated test runs do not
@@ -75,6 +78,7 @@ const BUILD_PLACEHOLDERS: Env = {
   NODE_ENV: 'production',
   APP_DATABASE_URL: 'postgres://build-placeholder.invalid/none',
   AUTH_DATABASE_URL: 'postgres://build-placeholder.invalid/none',
+  PANEL_DATABASE_URL: '',
   BETTER_AUTH_URL: 'http://build-placeholder.invalid',
   BETTER_AUTH_SECRET: 'build-phase-placeholder-not-a-secret-0000',
   AUTH_RATE_LIMIT_MULTIPLIER: 1,

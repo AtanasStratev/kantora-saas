@@ -55,7 +55,11 @@ export const auth = betterAuth({
     // No sign-in until the e-mail is confirmed: invitations rely on e-mail ownership.
     requireEmailVerification: true,
     sendResetPassword: async ({ user, url }) => {
-      await sendMail({ to: user.email, ...templates.resetPassword(user.name, url) });
+      const protectedByCode = 'twoFactorEnabled' in user && user.twoFactorEnabled === true;
+      await sendMail({
+        to: user.email,
+        ...templates.resetPassword(user.name, url, protectedByCode),
+      });
     },
     resetPasswordTokenExpiresIn: 60 * 60,
     revokeSessionsOnPasswordReset: true,

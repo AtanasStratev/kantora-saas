@@ -53,7 +53,8 @@ pnpm db:restore-check
      `pg_restore --no-owner --exit-on-error -d <нова база> <файл>`.
 4. **Проверете копието** с проверките от `scripts/restore-rehearsal.mjs` (стъпка 4):
    миграции, RLS, одитни вериги. Сравнете броя на кантори, фирми и статии с очакваното.
-5. **Превключете** `APP_DATABASE_URL`, `AUTH_DATABASE_URL`, `WORKER_DATABASE_URL`, `DATABASE_URL`
+5. **Превключете** `APP_DATABASE_URL`, `AUTH_DATABASE_URL`, `WORKER_DATABASE_URL`, `PANEL_DATABASE_URL`,
+   `DATABASE_URL`
    към новата база и пуснете web и worker. Влезте с тестов профил и отворете една фирма.
    При възстановяване с `--no-owner` преди пускането на worker изпразнете опашката:
    `DROP SCHEMA pgboss CASCADE; CREATE SCHEMA pgboss; GRANT USAGE, CREATE ON SCHEMA pgboss TO

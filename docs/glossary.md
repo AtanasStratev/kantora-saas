@@ -71,4 +71,6 @@
 | Одитен журнал | `audit_log` | |
 | Мярка на сметка / количество на ред | `quantity_unit` / `quantity` | ADR-0066 |
 | Фонова задача | `job` | |
+| Абонамент / плащане на абонамента | `subscription` / `subscription_payment` | ADR-0072 |
+| Служебен профил (наш, за панела) | `panel_operator` | ADR-0072 |
 | Внос / износ | `import` / `export` | |

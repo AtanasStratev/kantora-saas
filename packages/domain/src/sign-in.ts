@@ -14,6 +14,8 @@ export const SIGN_IN_EVENT_LABEL = {
   session_ended: 'Прекратена сесия',
   sessions_ended: 'Изход от другите устройства',
   sessions_ended_by_owner: 'Сесиите са прекратени от собственика',
+  two_factor_reset_by_owner: 'Защитата е нулирана от собственика',
+  two_factor_reset_by_support: 'Защитата е нулирана от поддръжката',
 } as const;
 export type SignInEvent = keyof typeof SIGN_IN_EVENT_LABEL;
 

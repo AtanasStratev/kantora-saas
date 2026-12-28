@@ -1,5 +1,12 @@
 import 'server-only';
-import { officeDeletion, withTenant, withUser, type OfficeDeletion } from '@kantora/db';
+import {
+  officeDeletion,
+  officeSubscription,
+  withTenant,
+  withUser,
+  type OfficeDeletion,
+  type Subscription,
+} from '@kantora/db';
 import { cookies } from 'next/headers';
 import { cache } from 'react';
 import { COMPANY_COOKIE, OFFICE_COOKIE, PERIOD_COOKIE } from './cookies';
@@ -22,6 +29,8 @@ export type AppContext = {
   office: OfficeRef | null;
   /** The office is read-only and waits for its deletion (ADR-0068). */
   deletion: OfficeDeletion | null;
+  /** When it is over, the office is read-only (ADR-0072). */
+  subscription: Subscription | null;
   companies: CompanyRef[];
   company: CompanyRef | null;
   periods: PeriodRef[];
@@ -52,6 +61,7 @@ export const getAppContext = cache(async (): Promise<AppContext> => {
       offices,
       office: null,
       deletion: null,
+      subscription: null,
       companies: [],
       company: null,
       periods: [],
@@ -59,17 +69,31 @@ export const getAppContext = cache(async (): Promise<AppContext> => {
     };
   }
 
-  const { companies, deletion } = await withTenant(
+  const { companies, deletion, subscription } = await withTenant(
     appPool,
     { userId: user.id, officeId: office.id },
     async (c) => {
       const r = await c.query<CompanyRef>('SELECT id, name, eik FROM app.company ORDER BY name');
-      return { companies: r.rows, deletion: await officeDeletion(c) };
+      return {
+        companies: r.rows,
+        deletion: await officeDeletion(c),
+        subscription: await officeSubscription(c),
+      };
     },
   );
   const company = companies.find((x) => x.id === jar.get(COMPANY_COOKIE)?.value) ?? null;
   if (!company) {
-    return { user, offices, office, deletion, companies, company: null, periods: [], period: null };
+    return {
+      user,
+      offices,
+      office,
+      deletion,
+      subscription,
+      companies,
+      company: null,
+      periods: [],
+      period: null,
+    };
   }
 
   const periods = await withTenant(
@@ -103,5 +127,5 @@ export const getAppContext = cache(async (): Promise<AppContext> => {
     periods[0] ??
     null;
 
-  return { user, offices, office, deletion, companies, company, periods, period };
+  return { user, offices, office, deletion, subscription, companies, company, periods, period };
 });

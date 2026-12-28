@@ -23,6 +23,8 @@ export const NOT_EXPORTED: Readonly<Record<string, string>> = {
   fs_line: 'forms of the financial statements',
   fs_template: 'forms of the financial statements',
   legal_parameter: 'rates and limits by law',
+  panel_log: 'work of the support in its panel; what changed is in the log of the office',
+  panel_operator: 'accounts of the support',
   purged_office: 'record of deleted offices',
   saft_nomenclature: 'published by NRA',
   saft_nomenclature_set: 'published by NRA',
@@ -44,6 +46,7 @@ export const OWNER_ONLY_TABLES: readonly string[] = [
   'leave_entitlement',
   'payroll_setting',
   'payroll_slip',
+  'subscription_payment',
   'tax_equalisation_input',
   'tax_equalisation_line',
 ];

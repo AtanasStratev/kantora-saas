@@ -309,6 +309,7 @@ describe('what is in the export', () => {
         'office',
         'office_deletion',
         'office_membership',
+        'subscription_payment',
         'users',
       ].sort(),
     );

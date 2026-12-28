@@ -1,12 +1,14 @@
 'use server';
 import { can, isRole, ROLE_LABEL, type Role } from '@kantora/domain';
-import { withTenant } from '@kantora/db';
+import { resetMemberTwoFactor, withTenant } from '@kantora/db';
 import { createHash, randomBytes } from 'node:crypto';
 import { DatabaseError } from 'pg';
 import { z } from 'zod';
+import { confirmPassword } from '@/lib/confirm-password';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { env } from '@/lib/env';
+import { inviteBack } from '@/lib/lost-phone';
 import { sendMail, templates } from '@/lib/mail';
 import { logError } from '@/lib/server-log';
 
@@ -128,6 +130,32 @@ export async function endMemberSessions(userId: string): Promise<Result> {
       c.query('SELECT app.end_member_sessions($1)', [z.uuid().parse(userId)]),
     );
     return {};
+  } catch (err) {
+    return dbError(err);
+  }
+}
+
+/** A lost phone without backup codes: the person comes back through a link in their own e-mail. */
+export async function resetProtection(
+  userId: string,
+  password: string,
+): Promise<Result & { done?: string }> {
+  const owner = await ownerContext();
+  if (!owner) return { error: 'Само собственикът на кантората нулира защитата.' };
+  const p = z
+    .object({ userId: z.uuid(), password: z.string().min(1).max(128) })
+    .safeParse({ userId, password });
+  if (!p.success) return { error: 'Въведете паролата си.' };
+  const refused = await confirmPassword(owner.userId, p.data.password);
+  if (refused) return { error: refused };
+  try {
+    const person = await withTenant(appPool, owner, (c) => resetMemberTwoFactor(c, p.data.userId));
+    const mailed = await inviteBack(person, `собственика на „${owner.ctx.office?.name ?? ''}“`);
+    return {
+      done: mailed
+        ? `Защитата на ${person.name} е нулирана. Връзката за нова парола е изпратена по имейл.`
+        : `Защитата на ${person.name} е нулирана, но имейлът не тръгна. Нека поиска връзка от „Забравена парола“ на страницата за вход.`,
+    };
   } catch (err) {
     return dbError(err);
   }

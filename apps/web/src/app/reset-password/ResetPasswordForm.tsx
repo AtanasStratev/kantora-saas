@@ -33,7 +33,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
       <div role="status" className="text-sm">
         <p className="mb-3">
           Паролата е сменена. Излязохте от всички устройства. Влезте с новата парола и кода от
-          приложението.
+          приложението. Ако защитата ви е нулирана, ще настроите приложението отново.
         </p>
         <Link href="/login" className="text-accent underline">
           Към входа

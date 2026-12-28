@@ -45,6 +45,7 @@ const env = {
   DATABASE_URL: '',
   APP_DATABASE_URL: at(process.env.APP_DATABASE_URL),
   AUTH_DATABASE_URL: at(process.env.AUTH_DATABASE_URL),
+  PANEL_DATABASE_URL: '', // the public process has no panel (ADR-0072)
   BETTER_AUTH_URL: `http://localhost:${PORT}`,
   BETTER_AUTH_SECRET: secrets.auth,
   AUTH_RATE_LIMIT_MULTIPLIER: '1',

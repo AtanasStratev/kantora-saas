@@ -1,6 +1,6 @@
 'use client';
 import * as RD from '@radix-ui/react-dialog';
-import { can, formatDate, isRole, matchScore } from '@kantora/domain';
+import { can, formatDate, isRole, matchScore, subscriptionNotice } from '@kantora/domain';
 import { Command } from 'cmdk';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -63,6 +63,7 @@ const NAV = [
   { href: '/team', label: 'Екип', key: 'goTeam' as const, ownerOnly: true },
   { href: '/audit', label: 'Одитен журнал', key: null, ownerOnly: true },
   { href: '/data', label: 'Експорт на данни', key: null, exportOnly: true },
+  { href: '/subscription', label: 'Абонамент', key: null, ownerOnly: true },
 ];
 
 type PaletteMode = 'all' | 'company' | 'period';
@@ -94,6 +95,9 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
       (!('payrollOnly' in n) || (isRole(role) && can(role, 'payroll.view'))) &&
       (!('accountingOnly' in n) || (isRole(role) && can(role, 'accounting.view'))),
   );
+
+  const owner = isRole(role) && can(role, 'team.manage');
+  const notice = ctx.subscription ? subscriptionNotice(ctx.subscription, owner) : null;
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -263,6 +267,17 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
                 </>
               ) : (
                 ' Собственикът може да го откаже дотогава.'
+              )}
+            </p>
+          ) : notice ? (
+            <p className="mb-4 max-w-3xl rounded border border-warning p-3 text-sm">
+              <strong className="text-warning">{notice.strong}</strong> {notice.text}{' '}
+              {owner ? (
+                <Link className="text-accent underline" href="/subscription">
+                  Към абонамента
+                </Link>
+              ) : (
+                'Обърнете се към собственика на кантората.'
               )}
             </p>
           ) : null}

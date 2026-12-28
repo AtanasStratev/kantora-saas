@@ -54,6 +54,9 @@ test('content policy, cookies, address of the visitor, closed addresses, limits'
       ).toEqual([]);
     }
     expect(nonces.size).toBe(8);
+    // The panel does not exist here, even for an operator (ADR-0072).
+    expect((await page.goto('/panel'))?.status()).toBe(404);
+    await page.goto('/');
     expect(blocked).toEqual([]);
     // A script put into the page does not run.
     await page.goto('/');
