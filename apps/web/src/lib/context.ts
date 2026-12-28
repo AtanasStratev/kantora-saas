@@ -2,12 +2,9 @@ import 'server-only';
 import { officeDeletion, withTenant, withUser, type OfficeDeletion } from '@kantora/db';
 import { cookies } from 'next/headers';
 import { cache } from 'react';
+import { COMPANY_COOKIE, OFFICE_COOKIE, PERIOD_COOKIE } from './cookies';
 import { appPool } from './db';
 import { requireSession } from './session';
-
-export const OFFICE_COOKIE = 'kantora-office';
-export const COMPANY_COOKIE = 'kantora-company';
-export const PERIOD_COOKIE = 'kantora-period';
 
 export type OfficeRef = { id: string; name: string; role: string };
 export type CompanyRef = { id: string; name: string; eik: string | null };

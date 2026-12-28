@@ -1,5 +1,24 @@
-import type { Pool, PoolClient } from 'pg';
+import { DatabaseError, type Pool, type PoolClient } from 'pg';
 import { z } from 'zod';
+
+/**
+ * Set by the server process (request-guard.ts): where the address of the visitor comes from, and
+ * who hears about a refusal of the database. On globalThis, because the framework bundles this
+ * file more than once.
+ */
+const g = globalThis as typeof globalThis & {
+  __kantoraClientIp?: () => string | null;
+  __kantoraDenied?: (table: string | null) => void;
+};
+export const setClientIpSource = (source: () => string | null): void => {
+  g.__kantoraClientIp = source;
+};
+export const reportDenied = (report: (table: string | null) => void): void => {
+  g.__kantoraDenied = report;
+};
+function denied(err: unknown): void {
+  if (err instanceof DatabaseError && err.code === '42501') g.__kantoraDenied?.(err.table ?? null);
+}
 
 /**
  * The tenant context of one request or job (ADR-0002).
@@ -27,11 +46,15 @@ export async function withUser<T>(
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query(`SELECT set_config('app.user_id', $1, true)`, [id]);
+    await client.query(
+      `SELECT set_config('app.user_id', $1, true), set_config('app.ip', $2, true)`,
+      [id, g.__kantoraClientIp?.() ?? ''],
+    );
     const result = await fn(client);
     await client.query('COMMIT');
     return result;
   } catch (err) {
+    denied(err);
     await client.query('ROLLBACK').catch(() => undefined);
     throw err;
   } finally {
@@ -61,12 +84,13 @@ export async function withTenant<T>(
               set_config('app.office_id', $2, true),
               set_config('app.company_id', $3, true),
               set_config('app.ip', $4, true)`,
-      [c.userId, c.officeId, c.companyId ?? '', c.ip ?? ''],
+      [c.userId, c.officeId, c.companyId ?? '', c.ip ?? g.__kantoraClientIp?.() ?? ''],
     );
     const result = await fn(client);
     await client.query('COMMIT');
     return result;
   } catch (err) {
+    denied(err);
     await client.query('ROLLBACK').catch(() => undefined);
     throw err;
   } finally {

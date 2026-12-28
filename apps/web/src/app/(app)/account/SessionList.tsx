@@ -3,10 +3,10 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Button, ErrorText } from '@/components/ui';
-import { authClient, authErrorMessage } from '@/lib/auth-client';
+import { endOtherSessions, endSession } from './actions';
 
 export type SessionRow = {
-  token: string;
+  id: string;
   device: string;
   ip: string;
   createdAt: string;
@@ -19,14 +19,10 @@ export function SessionList({ sessions }: { sessions: SessionRow[] }) {
   const router = useRouter();
   const [error, setError] = useState('');
 
-  async function run(
-    p: Promise<{
-      error: { status?: number | undefined; code?: string | undefined } | null;
-    }>,
-  ) {
+  async function run(p: Promise<{ error?: string }>) {
     setError('');
     const { error } = await p;
-    if (error) setError(authErrorMessage(error));
+    if (error) setError(error);
     router.refresh();
   }
 
@@ -34,7 +30,7 @@ export function SessionList({ sessions }: { sessions: SessionRow[] }) {
   return (
     <div>
       <ErrorText>{error}</ErrorText>
-      <table className="mb-4 w-full border-collapse text-sm">
+      <table className="mb-4 w-full border-collapse text-sm" aria-label="Активни сесии">
         <thead>
           <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
             <th className="px-2 py-1 font-normal">Устройство</th>
@@ -47,7 +43,7 @@ export function SessionList({ sessions }: { sessions: SessionRow[] }) {
         </thead>
         <tbody>
           {sessions.map((s) => (
-            <tr key={s.token} className="border-b border-line">
+            <tr key={s.id} className="border-b border-line">
               <td className="px-2 py-1">
                 {s.device}
                 {s.current ? (
@@ -58,11 +54,7 @@ export function SessionList({ sessions }: { sessions: SessionRow[] }) {
               <td className="px-2 py-1 tabular-nums">{fmt.format(new Date(s.createdAt))}</td>
               <td className="px-2 py-1 text-right">
                 {s.current ? null : (
-                  <Button
-                    inline
-                    variant="ghost"
-                    onClick={() => run(authClient.revokeSession({ token: s.token }))}
-                  >
+                  <Button inline variant="ghost" onClick={() => run(endSession(s.id))}>
                     Прекрати
                   </Button>
                 )}
@@ -81,7 +73,7 @@ export function SessionList({ sessions }: { sessions: SessionRow[] }) {
           title="Изход от другите устройства"
           description="Всички други сесии се прекратяват веднага. Тази остава активна."
           confirmLabel="Прекрати всички"
-          onConfirm={() => run(authClient.revokeOtherSessions())}
+          onConfirm={() => run(endOtherSessions())}
         />
       ) : (
         <p className="text-sm text-fg-muted">Няма други активни сесии.</p>

@@ -17,7 +17,7 @@
     "@radix-ui/react-radio-group": "^1.5.1",
     "@radix-ui/react-select": "^2.4.1",
     "@tanstack/react-virtual": "^3.14.26",
-    "better-auth": "^1.7.25",
+    "better-auth": "^1.7.32",
     "cmdk": "^1.1.1",
     "decimal.js": "^10.6.0",
     "dejavu-fonts-ttf": "2.37.3",

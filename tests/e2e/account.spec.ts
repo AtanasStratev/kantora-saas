@@ -11,7 +11,7 @@ test('profile lists active sessions and can end the other ones', async ({ page, 
   await expect(otherPage.locator('header')).toContainText('E2E Сесии');
 
   await page.goto('/account');
-  const rows = page.locator('tbody tr');
+  const rows = page.getByRole('table', { name: 'Активни сесии' }).locator('tbody tr');
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText('това устройство');
 

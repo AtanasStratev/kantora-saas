@@ -11,6 +11,7 @@ import { appPool } from '@/lib/db';
 import { assetRegisterTable, assetTaxYearTable } from '@/lib/asset-reports';
 import { corporateTaxTable } from '@/lib/corporate-tax';
 import { fsPriorTemplate, fsTable } from '@/lib/financial-statements';
+import { refuseOtherSite } from '@/lib/same-site';
 import {
   accountCard,
   accountCardTable,
@@ -56,6 +57,8 @@ const fail = (status: number, message: string) =>
   new Response(message, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 
 export async function GET(req: Request, { params }: { params: Promise<{ report: string }> }) {
+  const refused = refuseOtherSite(req);
+  if (refused) return refused;
   const { report } = await params;
   const q = Query.safeParse(Object.fromEntries(new URL(req.url).searchParams));
   if (!q.success) return fail(400, 'Невалидна заявка за износ.');

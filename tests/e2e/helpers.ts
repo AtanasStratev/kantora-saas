@@ -20,16 +20,13 @@ export function newIdentity(prefix: string): Omit<TestUser, 'secret'> {
   };
 }
 
-/**
- * A TOTP code that was not used yet: Better Auth may reject a code reused within the
- * same 30-second window, so wait for a fresh window when needed.
- */
-let lastCode = '';
+/** A code that was not used yet: each works once (ADR-0071), so wait for the next when needed. */
+const usedCodes = new Set<string>();
 export async function freshCode(secret: string): Promise<string> {
   for (;;) {
     const code = totp(secret);
-    if (code !== lastCode) {
-      lastCode = code;
+    if (!usedCodes.has(`${secret} ${code}`)) {
+      usedCodes.add(`${secret} ${code}`);
       return code;
     }
     await new Promise((r) => setTimeout(r, 1000));

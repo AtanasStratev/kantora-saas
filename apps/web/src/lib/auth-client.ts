@@ -14,7 +14,13 @@ export function authErrorMessage(error: {
   status?: number | undefined;
   message?: string | undefined;
 }): string {
-  if (error.status === 429) {
+  if (error.code === 'TOO_MANY_WRONG_PASSWORDS') {
+    return 'Твърде много грешни пароли. Опитайте след 15 минути или сменете паролата си от „Забравена парола“.';
+  }
+  if (error.code === 'TOO_MANY_MAILS') {
+    return 'Изпратихме вече няколко имейла. Проверете и папката за спам; нов може след час.';
+  }
+  if (error.status === 429 && error.code !== 'ACCOUNT_TEMPORARILY_LOCKED') {
     return 'Твърде много опити. Изчакайте минута и опитайте отново.';
   }
   switch (error.code) {
@@ -32,6 +38,12 @@ export function authErrorMessage(error: {
       return 'Паролата трябва да е поне 12 символа.';
     case 'PASSWORD_TOO_LONG':
       return 'Паролата трябва да е най-много 128 символа.';
+    case 'PASSWORD_GUESSABLE':
+      return 'Паролата се отгатва лесно: съдържа името ви, имейла ви или често срещана дума. Изберете друга.';
+    case 'PASSWORD_COMPROMISED':
+      return 'Тази парола е в списъците с изтекли пароли от други сайтове. Изберете друга.';
+    case 'CODE_ALREADY_USED':
+      return 'Този код вече е използван. Изчакайте следващия в приложението.';
     case 'INVALID_EMAIL':
       return 'Имейлът не е валиден. Проверете за правописна грешка.';
     case 'INVALID_PASSWORD':

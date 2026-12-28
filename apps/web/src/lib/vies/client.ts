@@ -21,6 +21,7 @@ export async function checkVatNumber(
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(r.request),
+      redirect: 'error',
       signal: AbortSignal.timeout(opts.timeoutMs ?? 15_000),
       cache: 'no-store',
     });

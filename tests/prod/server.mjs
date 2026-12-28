@@ -48,6 +48,7 @@ const env = {
   BETTER_AUTH_URL: `http://localhost:${PORT}`,
   BETTER_AUTH_SECRET: secrets.auth,
   AUTH_RATE_LIMIT_MULTIPLIER: '1',
+  PWNED_PASSWORDS_URL: 'https://api.pwnedpasswords.com',
   VIES_API_URL: 'https://ec.europa.eu/taxation_customs/vies/rest-api',
   FIELD_ENCRYPTION_KEYS: `v1:${secrets.field}`,
   FIELD_ENCRYPTION_CURRENT: 'v1',
@@ -58,7 +59,9 @@ if (!process.env.SKIP_BUILD) {
   execFileSync(process.execPath, [...next, 'build'], { cwd: 'apps/web', stdio: 'inherit', env });
 }
 const log = createWriteStream('test-results-prod/server.log');
-const server = spawn(process.execPath, [...next, 'start', '--port', PORT], {
+// No test asks the real list of leaked passwords.
+const standIn = new URL('./pwned-stand-in.mjs', import.meta.url).href;
+const server = spawn(process.execPath, ['--import', standIn, ...next, 'start', '--port', PORT], {
   cwd: 'apps/web',
   env,
 });

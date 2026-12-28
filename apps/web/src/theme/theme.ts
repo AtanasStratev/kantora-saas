@@ -1,7 +1,9 @@
+import { cookieName } from '@/lib/cookies';
+
 /** Theme values shared by server and client (PROMPT.md 5.1, design-system.md §2). */
 export const THEMES = ['system', 'light', 'dark', 'black'] as const;
 export type Theme = (typeof THEMES)[number];
-export const THEME_COOKIE = 'kantora-theme';
+export const THEME_COOKIE = cookieName('theme');
 
 export const THEME_LABEL: Record<Theme, string> = {
   system: 'Системна',

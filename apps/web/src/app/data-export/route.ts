@@ -7,6 +7,7 @@ import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { folderName, writeFullExport } from '@/lib/full-export';
 import { logError } from '@/lib/server-log';
+import { refuseOtherSite } from '@/lib/same-site';
 
 /**
  * The download of a full export asked for on /data with the password (ADR-0068). The address
@@ -17,6 +18,8 @@ const fail = (status: number, message: string) =>
   new Response(message, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 
 export async function GET(req: Request) {
+  const refused = refuseOtherSite(req);
+  if (refused) return refused;
   const id = z.uuid().safeParse(new URL(req.url).searchParams.get('id'));
   if (!id.success) return fail(400, 'Невалидна заявка.');
   const ctx = await getAppContext();

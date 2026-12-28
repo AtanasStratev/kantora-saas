@@ -2,7 +2,7 @@
 import { withUser } from '@kantora/db';
 import { cookies } from 'next/headers';
 import { DatabaseError } from 'pg';
-import { COMPANY_COOKIE, OFFICE_COOKIE, PERIOD_COOKIE } from '@/lib/context';
+import { COMPANY_COOKIE, COOKIE, COOKIE_GONE, OFFICE_COOKIE, PERIOD_COOKIE } from '@/lib/cookies';
 import { appPool } from '@/lib/db';
 import { requireSession } from '@/lib/session';
 
@@ -17,15 +17,9 @@ export async function acceptInvite(token: string): Promise<{ error?: string }> {
     });
     if (officeId) {
       const jar = await cookies();
-      const opts = {
-        path: '/',
-        sameSite: 'lax' as const,
-        httpOnly: true,
-        maxAge: 60 * 60 * 24 * 365,
-      };
-      jar.set(OFFICE_COOKIE, officeId, opts);
-      jar.delete(COMPANY_COOKIE);
-      jar.delete(PERIOD_COOKIE);
+      jar.set(OFFICE_COOKIE, officeId, COOKIE);
+      jar.set(COMPANY_COOKIE, '', COOKIE_GONE);
+      jar.set(PERIOD_COOKIE, '', COOKIE_GONE);
     }
     return {};
   } catch (err) {

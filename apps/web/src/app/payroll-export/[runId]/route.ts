@@ -8,6 +8,7 @@ import { contentDisposition } from '@/lib/export/table';
 import { toXlsx } from '@/lib/export/xlsx';
 import { fieldKeys } from '@/lib/field-keys';
 import { registerTable, slipTable } from '@/lib/payroll-register';
+import { refuseOtherSite } from '@/lib/same-site';
 
 /**
  * The payroll register in Excel / PDF and one pay slip in PDF (ADR-0049). Owner and payroll
@@ -22,6 +23,8 @@ const fail = (status: number, message: string) =>
   new Response(message, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 
 export async function GET(req: Request, { params }: { params: Promise<{ runId: string }> }) {
+  const refused = refuseOtherSite(req);
+  if (refused) return refused;
   const { runId } = await params;
   const q = Query.safeParse(Object.fromEntries(new URL(req.url).searchParams));
   if (!q.success || !z.uuid().safeParse(runId).success) return fail(400, 'Невалидна заявка.');

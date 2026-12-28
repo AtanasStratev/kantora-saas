@@ -1,20 +1,19 @@
 'use server';
 import { withUser } from '@kantora/db';
-import { cookies, headers } from 'next/headers';
-import { auth } from '@/lib/auth';
+import { cookies } from 'next/headers';
+import { COOKIE } from '@/lib/cookies';
 import { appPool } from '@/lib/db';
+import { currentSession } from '@/lib/session';
 import { isTheme, THEME_COOKIE, type Theme } from './theme';
 
 /** Saves the theme in a cookie (no flash on load) and, when signed in, for the user. */
 export async function setTheme(theme: Theme): Promise<void> {
   if (!isTheme(theme)) return;
   (await cookies()).set(THEME_COOKIE, theme, {
-    path: '/',
-    sameSite: 'lax',
-    httpOnly: false,
-    maxAge: 60 * 60 * 24 * 365,
+    ...COOKIE,
+    httpOnly: false, // The page reads it, to change without waiting for the server.
   });
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await currentSession();
   if (!session?.user.twoFactorEnabled) return;
   await withUser(appPool, session.user.id, async (c) => {
     // Users not yet linked to an office have no app.users row; nothing to store then.

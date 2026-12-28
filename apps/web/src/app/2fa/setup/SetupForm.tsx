@@ -1,17 +1,15 @@
 'use client';
 import { useRouter } from 'next/navigation';
-import QRCode from 'qrcode';
 import { useState, type FormEvent } from 'react';
+import { enrollment, TotpEnrollment, type Enrollment } from '@/components/TotpEnrollment';
 import { Button, ErrorText, Field } from '@/components/ui';
 import { authClient, authErrorMessage } from '@/lib/auth-client';
-
-type Enrollment = { qrDataUrl: string; secret: string; backupCodes: string[] };
 
 export function SetupForm({ next }: { next: string }) {
   const router = useRouter();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
+  const [step, setStep] = useState<Enrollment | null>(null);
 
   async function start(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -24,10 +22,7 @@ export function SetupForm({ next }: { next: string }) {
       setError(authErrorMessage(error ?? {}));
       return;
     }
-    // Rendered locally: the TOTP URI is a secret and never leaves the browser.
-    const qrDataUrl = await QRCode.toDataURL(data.totpURI, { margin: 1, width: 192 });
-    const secret = new URL(data.totpURI).searchParams.get('secret') ?? '';
-    setEnrollment({ qrDataUrl, secret, backupCodes: data.backupCodes });
+    setStep(await enrollment(data.totpURI, data.backupCodes));
     setBusy(false);
   }
 
@@ -46,7 +41,7 @@ export function SetupForm({ next }: { next: string }) {
     router.refresh();
   }
 
-  if (!enrollment) {
+  if (!step) {
     return (
       <form onSubmit={start} noValidate>
         <ErrorText>{error}</ErrorText>
@@ -68,31 +63,7 @@ export function SetupForm({ next }: { next: string }) {
   return (
     <form onSubmit={confirm} noValidate>
       <ErrorText>{error}</ErrorText>
-      <p className="mb-2 text-sm">1. Сканирайте кода с приложението:</p>
-      <img
-        src={enrollment.qrDataUrl}
-        width={192}
-        height={192}
-        className="mx-auto mb-2 rounded bg-qr-surface p-2"
-        alt="QR код за приложението за удостоверяване"
-      />
-      <p className="mb-4 text-center text-xs text-fg-muted">
-        Или въведете ръчно: <code className="select-all break-all">{enrollment.secret}</code>
-      </p>
-      <p className="mb-1 text-sm">
-        2. Запишете резервните кодове на сигурно място (всеки работи веднъж):
-      </p>
-      <pre className="mb-4 rounded border border-line bg-surface-sunken p-2 text-xs select-all">
-        {enrollment.backupCodes.join('\n')}
-      </pre>
-      <Field
-        label="3. Въведете 6-цифрения код от приложението"
-        id="code"
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        required
-        autoFocus
-      />
+      <TotpEnrollment value={step} />
       <Button type="submit" disabled={busy}>
         {busy ? 'Проверка…' : 'Включи защитата'}
       </Button>

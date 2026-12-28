@@ -1,30 +1,31 @@
 import 'server-only';
 import { APIError } from 'better-auth/api';
 import { headers } from 'next/headers';
-import { auth } from './auth';
+import { clearAttempts, takeAttempt } from './attempts';
+import { auth, authPool } from './auth';
+import { recordSignInEvent } from './auth-events';
 
 /**
- * The password once more, before the full data leaves or the office is deleted: an open
- * session alone is not enough. Five wrong tries lock it for the person for 15 minutes. The
- * count is in the memory of this process: more than one server process needs a shared one.
+ * The password once more, before the full data leaves, the office is deleted or the protection of
+ * the account is changed: an open session alone is not enough. Five wrong tries lock it for the
+ * person for 15 minutes, counted in the database for every process together (ADR-0071).
  */
 const MAX_WRONG = 5;
-const WINDOW_MS = 15 * 60 * 1000;
-const wrong = new Map<string, { count: number; until: number }>();
+const WINDOW_SECONDS = 15 * 60;
 
 export async function confirmPassword(userId: string, password: string): Promise<string | null> {
-  const now = Date.now();
-  for (const [k, v] of wrong) if (v.until <= now) wrong.delete(k);
-  const w = wrong.get(userId);
-  if (w && w.count >= MAX_WRONG) return 'Твърде много грешни опити. Опитайте след 15 минути.';
-  // Counted before the check, so that parallel tries are counted too.
-  wrong.set(userId, { count: (w?.count ?? 0) + 1, until: now + WINDOW_MS });
-  try {
-    await auth.api.verifyPassword({ body: { password }, headers: await headers() });
-  } catch (err) {
-    if (err instanceof APIError) return 'Паролата не е вярна.';
-    throw err;
+  const key = ['confirm', userId];
+  if ((await takeAttempt(authPool, key, WINDOW_SECONDS)) > MAX_WRONG) {
+    return 'Твърде много грешни опити. Опитайте след 15 минути.';
   }
-  wrong.delete(userId);
+  const h = await headers();
+  try {
+    await auth.api.verifyPassword({ body: { password }, headers: h });
+  } catch (err) {
+    if (!(err instanceof APIError)) throw err;
+    await recordSignInEvent(authPool, h, userId, 'password_wrong');
+    return 'Паролата не е вярна.';
+  }
+  await clearAttempts(authPool, key);
   return null;
 }

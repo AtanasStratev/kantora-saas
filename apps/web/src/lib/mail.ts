@@ -35,6 +35,14 @@ export const templates = {
       'Ако не сте поискали смяна, игнорирайте имейла: паролата ви не е променена.' +
       SIGNATURE,
   }),
+  securityChange: (name: string, what: string): Omit<Mail, 'to'> => ({
+    subject: 'Промяна в защитата на профила — Кантора',
+    text:
+      `Здравейте, ${name},\n\n${what}\n\n` +
+      'Ако не сте вие, сменете веднага паролата си от „Забравена парола“ на страницата за вход и ' +
+      'кажете на собственика на кантората.' +
+      SIGNATURE,
+  }),
   invitation: (officeName: string, roleLabel: string, url: string): Omit<Mail, 'to'> => ({
     subject: `Покана за ${officeName} — Кантора`,
     text:

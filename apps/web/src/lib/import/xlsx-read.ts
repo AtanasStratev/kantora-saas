@@ -9,6 +9,7 @@ import { strFromU8, unzipSync } from 'fflate';
  */
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const MAX_EXPANDED_BYTES = 100 * 1024 * 1024;
+const MAX_FILES = 2_000;
 const MAX_CELLS = 2_000_000;
 
 export type Workbook = { sheets: ImportSheet[]; date1904: boolean };
@@ -52,11 +53,13 @@ export function readXlsx(bytes: Uint8Array): Workbook {
     throw new XlsxError('Файлът не е във формат .xlsx (Excel 2007 или по-нов).');
   }
   let expanded = 0;
+  let count = 0;
   let files: Record<string, Uint8Array>;
   try {
     files = unzipSync(bytes, {
       filter: (f) => {
         expanded += f.originalSize;
+        if (++count > MAX_FILES) throw new XlsxError('Във файла има твърде много части.');
         if (expanded > MAX_EXPANDED_BYTES)
           throw new XlsxError('Файлът е твърде голям след разархивиране.');
         return (f.name.startsWith('xl/') && f.name.endsWith('.xml')) || f.name.endsWith('.rels');

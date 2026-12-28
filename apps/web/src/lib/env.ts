@@ -23,6 +23,11 @@ const Env = z
     // VIES REST base (ADR-0023). Development and e2e use the app's own stand-in
     // (/api/dev/vies); production refuses anything but the official https service.
     VIES_API_URL: z.url().default('https://ec.europa.eu/taxation_customs/vies/rest-api'),
+    // Passwords known from leaks (ADR-0071). Development and e2e use a stand-in of the app.
+    PWNED_PASSWORDS_URL: z.url().default('https://api.pwnedpasswords.com'),
+    // Our own proxies in front of the server, "10.0.0.0/24,…": only from them is the address of
+    // the visitor taken from X-Forwarded-For. Empty: the address of the connection.
+    TRUSTED_PROXIES: z.string().default(''),
     // Field-level encryption (ADR-0024): "v1:<base64 32 bytes>,v2:…", the current version
     // and a separate index key. Checked by parseFieldKeys in lib/field-keys.ts.
     FIELD_ENCRYPTION_KEYS: z.string().min(1),
@@ -38,6 +43,21 @@ const Env = z
       e.VIES_API_URL === 'https://ec.europa.eu/taxation_customs/vies/rest-api',
     { message: 'VIES_API_URL must be the official service in production' },
   )
+  .refine(
+    (e) =>
+      e.NODE_ENV !== 'production' || e.PWNED_PASSWORDS_URL === 'https://api.pwnedpasswords.com',
+    { message: 'PWNED_PASSWORDS_URL must be the official service in production' },
+  )
+  .refine(
+    (e) => {
+      const { protocol, hostname } = new URL(e.BETTER_AUTH_URL);
+      return e.NODE_ENV !== 'production' || protocol === 'https:' || hostname === 'localhost';
+    },
+    { message: 'BETTER_AUTH_URL must be https in production' },
+  )
+  .refine((e) => e.NODE_ENV !== 'production' || !e.BETTER_AUTH_SECRET.startsWith('dev_only'), {
+    message: 'The development secret must not be used in production',
+  })
   .refine(
     (e) =>
       e.NODE_ENV !== 'production' ||
@@ -61,6 +81,8 @@ const BUILD_PLACEHOLDERS: Env = {
   SMTP_URL: 'smtp://build-placeholder.invalid:25',
   MAIL_FROM: 'build@placeholder.invalid',
   VIES_API_URL: 'https://ec.europa.eu/taxation_customs/vies/rest-api',
+  PWNED_PASSWORDS_URL: 'https://api.pwnedpasswords.com',
+  TRUSTED_PROXIES: '',
   FIELD_ENCRYPTION_KEYS: 'v1:build-placeholder',
   FIELD_ENCRYPTION_CURRENT: 'v1',
   FIELD_INDEX_KEY: 'build-placeholder',

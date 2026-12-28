@@ -21,6 +21,7 @@ import { appPool } from '@/lib/db';
 import { fieldKeys } from '@/lib/field-keys';
 import { SAFT_SOFTWARE } from '@/lib/saft';
 import { logError } from '@/lib/server-log';
+import { refuseOtherSite } from '@/lib/same-site';
 
 /**
  * The monthly (ADR-0057), the annual (`kind=annual`, ADR-0058) or the on-request
@@ -45,6 +46,8 @@ const fail = (status: number, message: string) =>
   new Response(message, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 
 export async function GET(req: Request) {
+  const refused = refuseOtherSite(req);
+  if (refused) return refused;
   const q = Query.safeParse(Object.fromEntries(new URL(req.url).searchParams));
   if (!q.success) return fail(400, 'Невалидна заявка.');
   const ctx = await getAppContext();

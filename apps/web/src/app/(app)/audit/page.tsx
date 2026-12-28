@@ -107,7 +107,11 @@ export default async function AuditPage({
       <h1 className="mb-1 text-xl font-semibold">Одитен журнал — {ctx.office.name}</h1>
       <p className="mb-4 text-sm text-fg-muted">
         Кой какво е променил и кога, най-новото отгоре. Записите не могат да се променят или
-        изтриват. ЕГН, IBAN и заплати не се показват.
+        изтриват. ЕГН, IBAN и заплати не се показват. Кой кога е влизал, е във{' '}
+        <Link className="text-accent underline" href="/audit/sign-ins">
+          „Входове“
+        </Link>
+        .
       </p>
 
       <AuditCheckStatus check={check} />

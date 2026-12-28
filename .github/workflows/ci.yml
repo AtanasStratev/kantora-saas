@@ -26,6 +26,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      # Known vulnerabilities in what runs in production stop the change (ADR-0071).
+      - run: pnpm audit --prod
       - run: pnpm --filter @kantora/web build
       - run: pnpm --filter @kantora/worker build
 

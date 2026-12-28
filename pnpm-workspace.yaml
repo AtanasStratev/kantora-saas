@@ -1,3 +1,7 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+
+# A version published less than three days ago is not installed: a stolen account of a maintainer is
+# usually found out sooner (ADR-0071).
+minimumReleaseAge: 4320

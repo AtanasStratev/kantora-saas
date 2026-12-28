@@ -141,6 +141,7 @@ async function ecbFile(url: string): Promise<EcbParse> {
     try {
       const res = await fetch(url, {
         headers: { 'User-Agent': 'Kantora/1.0 (exchange rates)' },
+        redirect: 'error',
         signal: AbortSignal.timeout(30_000),
         cache: 'no-store',
       });

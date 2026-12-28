@@ -54,7 +54,12 @@ test('a known ЕГН never reaches the log, and a failure can be found by its co
   await admin.connect();
   const cookieTheme = async (theme: string) => {
     await context.addCookies([
-      { name: 'kantora-theme', value: theme, url: 'http://localhost:3100' },
+      {
+        name: '__Host-kantora-theme',
+        value: theme,
+        url: 'https://localhost:3100',
+        secure: true,
+      },
     ]);
   };
   try {

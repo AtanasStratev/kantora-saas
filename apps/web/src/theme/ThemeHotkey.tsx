@@ -14,7 +14,7 @@ export function applyTheme(t: Theme): void {
   const attr = themeAttr(t);
   if (attr) document.documentElement.setAttribute('data-theme', attr);
   else document.documentElement.removeAttribute('data-theme');
-  document.cookie = `${THEME_COOKIE}=${t}; path=/; max-age=31536000; samesite=lax`;
+  document.cookie = `${THEME_COOKIE}=${t}; path=/; max-age=31536000; samesite=lax${location.protocol === 'https:' || THEME_COOKIE.startsWith('__Host-') ? '; secure' : ''}`;
   void setTheme(t);
 }
 

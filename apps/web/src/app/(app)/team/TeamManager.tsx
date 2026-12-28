@@ -9,6 +9,7 @@ import { Badge, Button, ErrorText, Field } from '@/components/ui';
 import {
   changeRole,
   createInvitation,
+  endMemberSessions,
   removeMember,
   revokeInvitation,
   setCompanyAccess,
@@ -100,7 +101,18 @@ export function TeamManager({
                 </fieldset>
               )}
               {!m.isSelf ? (
-                <div className="mt-2">
+                <div className="mt-2 flex flex-wrap gap-x-4">
+                  <ConfirmDialog
+                    trigger={
+                      <Button inline variant="ghost">
+                        Прекрати сесиите…
+                      </Button>
+                    }
+                    title={`Изход на ${m.name} от всички устройства`}
+                    description="Например при изгубен лаптоп. Излиза веднага навсякъде и може да влезе отново с паролата и кода си."
+                    confirmLabel="Прекрати сесиите"
+                    onConfirm={() => run(() => endMemberSessions(m.userId))}
+                  />
                   <ConfirmDialog
                     trigger={
                       <Button inline variant="ghost">

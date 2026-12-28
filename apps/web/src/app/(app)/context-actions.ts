@@ -3,10 +3,9 @@ import { withTenant } from '@kantora/db';
 import { cookies } from 'next/headers';
 import { DatabaseError } from 'pg';
 import { z } from 'zod';
-import { COMPANY_COOKIE, getAppContext, OFFICE_COOKIE, PERIOD_COOKIE } from '@/lib/context';
+import { getAppContext } from '@/lib/context';
+import { COMPANY_COOKIE, COOKIE, COOKIE_GONE, OFFICE_COOKIE, PERIOD_COOKIE } from '@/lib/cookies';
 import { appPool } from '@/lib/db';
-
-const COOKIE = { path: '/', sameSite: 'lax' as const, httpOnly: true, maxAge: 60 * 60 * 24 * 365 };
 
 /** Selections are validated against lists read under RLS before they are stored. */
 export async function selectOffice(officeId: string): Promise<void> {
@@ -14,8 +13,8 @@ export async function selectOffice(officeId: string): Promise<void> {
   if (!ctx.offices.some((o) => o.id === officeId)) return;
   const jar = await cookies();
   jar.set(OFFICE_COOKIE, officeId, COOKIE);
-  jar.delete(COMPANY_COOKIE);
-  jar.delete(PERIOD_COOKIE);
+  jar.set(COMPANY_COOKIE, '', COOKIE_GONE);
+  jar.set(PERIOD_COOKIE, '', COOKIE_GONE);
 }
 
 export async function selectCompany(companyId: string): Promise<void> {
@@ -23,7 +22,7 @@ export async function selectCompany(companyId: string): Promise<void> {
   if (!ctx.companies.some((c) => c.id === companyId)) return;
   const jar = await cookies();
   jar.set(COMPANY_COOKIE, companyId, COOKIE);
-  jar.delete(PERIOD_COOKIE);
+  jar.set(PERIOD_COOKIE, '', COOKIE_GONE);
 }
 
 export async function selectPeriod(periodId: string): Promise<void> {
@@ -63,7 +62,7 @@ export async function createCompany(input: {
     if (id) {
       const jar = await cookies();
       jar.set(COMPANY_COOKIE, id, COOKIE);
-      jar.delete(PERIOD_COOKIE);
+      jar.set(PERIOD_COOKIE, '', COOKIE_GONE);
     }
     return id ? { id } : { error: 'Фирмата не беше създадена.' };
   } catch (err) {

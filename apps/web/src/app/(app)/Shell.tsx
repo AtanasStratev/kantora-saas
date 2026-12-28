@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Badge, Kbd } from '@/components/ui';
 import type { AppContext } from '@/lib/context';
 import { periodLabel } from '@/lib/period';
-import { authClient } from '@/lib/auth-client';
+import { signOutFully } from '../SignOutButton';
 import { isTypingTarget, SHORTCUTS, shortcut, type ShortcutId } from '@/shortcuts/registry';
 import { applyTheme } from '@/theme/ThemeHotkey';
 import { THEME_LABEL, THEMES } from '@/theme/theme';
@@ -221,6 +221,9 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
           <Link href="/account" className="underline" title="Профил и активни сесии">
             {ctx.user.name}
           </Link>
+          <button type="button" onClick={() => void signOutFully()} className="underline">
+            Изход
+          </button>
         </span>
       </header>
 
@@ -303,9 +306,7 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
         }}
         onSignOut={async () => {
           setPalette(null);
-          await authClient.signOut();
-          router.push('/login');
-          router.refresh();
+          await signOutFully();
         }}
       />
       <HelpDialog open={help} onOpenChange={setHelp} />

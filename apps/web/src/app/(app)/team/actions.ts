@@ -119,6 +119,20 @@ export async function removeMember(userId: string): Promise<Result> {
   }
 }
 
+/** A lost laptop: the person is signed out everywhere and may sign in again. */
+export async function endMemberSessions(userId: string): Promise<Result> {
+  const owner = await ownerContext();
+  if (!owner) return { error: 'Само собственикът на кантората прекратява сесии.' };
+  try {
+    await withTenant(appPool, owner, (c) =>
+      c.query('SELECT app.end_member_sessions($1)', [z.uuid().parse(userId)]),
+    );
+    return {};
+  } catch (err) {
+    return dbError(err);
+  }
+}
+
 export async function setCompanyAccess(
   userId: string,
   companyId: string,

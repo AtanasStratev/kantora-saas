@@ -4,8 +4,11 @@ import { betterAuth } from 'better-auth';
 import { nextCookies } from 'better-auth/next-js';
 import { twoFactor } from 'better-auth/plugins';
 import { Pool } from 'pg';
+import { authHooks } from './auth-events';
+import { COOKIE_PREFIX } from './cookies';
 import { env } from './env';
 import { sendMail, templates } from './mail';
+import { CLIENT_IP_HEADER } from './request-guard';
 import { logError } from './server-log';
 
 /**
@@ -37,7 +40,13 @@ export const auth = betterAuth({
   database: authPool,
   advanced: {
     database: { generateId: 'uuid' },
-    useSecureCookies: env.NODE_ENV === 'production',
+    // The names begin with `__Host-` in production (lib/cookies.ts); the option of the library
+    // would put the weaker `__Secure-` in front.
+    useSecureCookies: false,
+    cookiePrefix: COOKIE_PREFIX,
+    defaultCookieAttributes: { secure: env.NODE_ENV === 'production' },
+    // Set by our server for every request, never by the caller (request-guard.ts).
+    ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
   },
   emailAndPassword: {
     enabled: true,
@@ -64,8 +73,10 @@ export const auth = betterAuth({
     autoSignInAfterVerification: true,
     expiresIn: 60 * 60 * 24,
   },
+  // The link for a new password works once and only its hash is stored.
+  verification: { storeIdentifier: 'hashed' },
   session: {
-    expiresIn: 60 * 60 * 12, // 12 h
+    expiresIn: 60 * 60 * 12, // 12 h without work; at most 24 h in all (a trigger on auth.session)
     updateAge: 60 * 15,
   },
   rateLimit: {
@@ -74,12 +85,25 @@ export const auth = betterAuth({
     window: 60,
     max: 100 * RL,
     customRules: {
-      '/sign-in/email': { window: 60, max: 5 * RL },
-      '/sign-up/email': { window: 60, max: 3 * RL },
-      '/two-factor/*': { window: 60, max: 5 * RL },
-      // Mail-sending endpoints: keep them from being used to spam an inbox.
-      '/request-password-reset': { window: 60, max: 3 * RL },
-      '/send-verification-email': { window: 60, max: 3 * RL },
+      // Per address: a whole office is behind one. Per account the limit is five wrong passwords
+      // (auth-events.ts) and ten wrong codes (the library) in 15 minutes.
+      '/sign-in/email': { window: 60, max: 30 * RL },
+      '/sign-up/email': { window: 60, max: 10 * RL },
+      '/two-factor/*': { window: 60, max: 30 * RL },
+      '/change-password': { window: 60, max: 10 * RL },
+      '/request-password-reset': { window: 60, max: 10 * RL },
+      '/send-verification-email': { window: 60, max: 10 * RL },
+    },
+  },
+  hooks: authHooks(authPool),
+  databaseHooks: {
+    session: {
+      create: {
+        // The library keeps only the network of an IPv6 address; people need the address itself.
+        before: async (session, ctx) => ({
+          data: { ...session, ipAddress: ctx?.headers?.get(CLIENT_IP_HEADER) ?? null },
+        }),
+      },
     },
   },
   plugins: [twoFactor({ issuer: 'Кантора' }), nextCookies()],
