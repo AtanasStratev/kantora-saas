@@ -47,3 +47,4 @@ export * from './saft-books';
 export * from './saft-check';
 export * from './saft-history';
 export * from './stock';
+export * from './full-export';

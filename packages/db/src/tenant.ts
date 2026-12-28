@@ -73,3 +73,19 @@ export async function withTenant<T>(
     client.release();
   }
 }
+
+/**
+ * A pool whose only connection is `client`, already inside a `snapshot` transaction: queries
+ * that open their own `withTenant` then all read the same moment (the full export, ADR-0068).
+ * The inner BEGIN and COMMIT do nothing; the context of the inner call stays set, so every
+ * read has to go through `withTenant`. One call at a time.
+ */
+export function snapshotPool(client: PoolClient): Pool {
+  const query = (text: unknown, ...rest: unknown[]) =>
+    typeof text === 'string' && /^(BEGIN|COMMIT|ROLLBACK)/.test(text)
+      ? Promise.resolve()
+      : (client.query as (...a: unknown[]) => unknown).call(client, text, ...rest);
+  return {
+    connect: () => Promise.resolve({ query, release: () => undefined }),
+  } as unknown as Pool;
+}

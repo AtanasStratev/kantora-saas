@@ -3,12 +3,22 @@
  * removed or rewritten log looks like; what the process may touch; a job through the queue.
  * Damage is done as a database superuser with the triggers off and only to a test office.
  */
-import { checkAuditChain, lastAuditCheck, withTenant, withUser } from '@kantora/db';
+import {
+  checkAuditChain,
+  finishExport,
+  lastAuditCheck,
+  requestExport,
+  requestOfficeDeletion,
+  startExport,
+  withTenant,
+  withUser,
+} from '@kantora/db';
 import { randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { auditCheckOverdue, errorCode, runAuditCheck } from './audit-check';
 import type { Log } from './log';
+import { runOfficePurge } from './office-purge';
 import { startWorker } from './worker';
 
 const url = process.env.WORKER_DATABASE_URL!;
@@ -213,20 +223,25 @@ describe('the background process', () => {
     const queue = `audit-test-${randomBytes(4).toString('hex')}`;
     const row = (await ids())[1]!;
     await damage(`UPDATE app.audit_log SET actor = 'user2' WHERE id = $1`, [row]);
-    const w = await startWorker({ url, log, auditQueue: queue });
+    const purge = `purge-test-${randomBytes(4).toString('hex')}`;
+    const w = await startWorker({ url, log, auditQueue: queue, purgeQueue: purge });
     try {
       const plan = (await w.boss.getSchedules()).find((s) => s.name === queue);
       expect(plan).toMatchObject({ cron: '30 2 * * *', timezone: 'Europe/Sofia' });
+      const purgePlan = (await w.boss.getSchedules()).find((s) => s.name === purge);
+      expect(purgePlan).toMatchObject({ cron: '30 3 * * *', timezone: 'Europe/Sofia' });
       const id = await w.boss.send(queue);
       await expect
         .poll(async () => (await w.boss.findJobs(queue, { id: id! }))[0]?.state, {
-          timeout: 60_000,
+          timeout: 120_000, // it reads every chain of the test database
           interval: 500,
         })
         .toBe('completed');
     } finally {
       await w.boss.unschedule(queue);
       await w.boss.deleteQueue(queue);
+      await w.boss.unschedule(purge);
+      await w.boss.deleteQueue(purge);
       await w.stop();
     }
     expect(logs).toContainEqual({
@@ -240,7 +255,31 @@ describe('the background process', () => {
     });
     expect(await auditCheckOverdue(worker)).toBe(false);
     expect(await auditCheckOverdue(worker, Date.now() + 26 * 3_600_000)).toBe(true);
-  }, 90_000);
+  }, 150_000);
+
+  it('deletes an office whose term is over and leaves one that still waits (ADR-0068)', async () => {
+    const [due, waiting] = [await office(), await office()];
+    for (const o of [due, waiting]) {
+      const id = await withTenant(app, o, (c) => requestExport(c, null));
+      await withTenant(app, o, (c) => startExport(c, id));
+      await withTenant(app, o, (c) => finishExport(c, id, 1, '0'.repeat(64)));
+      await withTenant(app, o, requestOfficeDeletion);
+    }
+    await damage(`UPDATE app.office_deletion SET delete_on = delete_on - 90 WHERE office_id = $1`, [
+      due.officeId,
+    ]);
+    expect(await runOfficePurge(worker, log)).toEqual({ purged: 1 });
+    const left = await admin.query<{ id: string }>('SELECT id FROM app.office WHERE id = ANY($1)', [
+      [due.officeId, waiting.officeId],
+    ]);
+    expect(left.rows).toEqual([{ id: waiting.officeId }]);
+    expect(logs).toContainEqual({
+      level: 'info',
+      event: 'office.purged',
+      fields: { officeId: due.officeId },
+    });
+    expect(await runOfficePurge(worker, log)).toEqual({ purged: 0 });
+  });
 
   it('a check that cannot run fails the job, and the log has only a code', async () => {
     const closed = new pg.Pool({ connectionString: url });

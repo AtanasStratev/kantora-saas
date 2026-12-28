@@ -6,6 +6,7 @@ describe('permission matrix (PRD §2)', () => {
     for (const r of ROLES) {
       expect(can(r, 'team.manage'), r).toBe(r === 'owner');
       expect(can(r, 'audit.view'), r).toBe(r === 'owner');
+      expect(can(r, 'office.delete'), r).toBe(r === 'owner');
     }
   });
 
@@ -14,6 +15,7 @@ describe('permission matrix (PRD §2)', () => {
       const expected = r === 'owner' || r === 'chief_accountant';
       expect(can(r, 'period.lock'), r).toBe(expected);
       expect(can(r, 'company.create'), r).toBe(expected);
+      expect(can(r, 'data.export'), r).toBe(expected);
     }
   });
 

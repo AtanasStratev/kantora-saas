@@ -1,5 +1,5 @@
 import 'server-only';
-import { withTenant, withUser } from '@kantora/db';
+import { officeDeletion, withTenant, withUser, type OfficeDeletion } from '@kantora/db';
 import { cookies } from 'next/headers';
 import { appPool } from './db';
 import { requireSession } from './session';
@@ -22,6 +22,8 @@ export type AppContext = {
   user: { id: string; name: string; email: string };
   offices: OfficeRef[];
   office: OfficeRef | null;
+  /** The office is read-only and waits for its deletion (ADR-0068). */
+  deletion: OfficeDeletion | null;
   companies: CompanyRef[];
   company: CompanyRef | null;
   periods: PeriodRef[];
@@ -46,20 +48,29 @@ export async function getAppContext(): Promise<AppContext> {
   });
   const office = offices.find((o) => o.id === jar.get(OFFICE_COOKIE)?.value) ?? offices[0] ?? null;
   if (!office) {
-    return { user, offices, office: null, companies: [], company: null, periods: [], period: null };
+    return {
+      user,
+      offices,
+      office: null,
+      deletion: null,
+      companies: [],
+      company: null,
+      periods: [],
+      period: null,
+    };
   }
 
-  const companies = await withTenant(
+  const { companies, deletion } = await withTenant(
     appPool,
     { userId: user.id, officeId: office.id },
     async (c) => {
       const r = await c.query<CompanyRef>('SELECT id, name, eik FROM app.company ORDER BY name');
-      return r.rows;
+      return { companies: r.rows, deletion: await officeDeletion(c) };
     },
   );
   const company = companies.find((x) => x.id === jar.get(COMPANY_COOKIE)?.value) ?? null;
   if (!company) {
-    return { user, offices, office, companies, company: null, periods: [], period: null };
+    return { user, offices, office, deletion, companies, company: null, periods: [], period: null };
   }
 
   const periods = await withTenant(
@@ -93,5 +104,5 @@ export async function getAppContext(): Promise<AppContext> {
     periods[0] ??
     null;
 
-  return { user, offices, office, companies, company, periods, period };
+  return { user, offices, office, deletion, companies, company, periods, period };
 }

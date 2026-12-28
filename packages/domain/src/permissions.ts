@@ -17,6 +17,8 @@ export const ROLE_LABEL: Record<Role, string> = {
 export type Permission =
   | 'team.manage' // invite, change roles, grant company access
   | 'audit.view'
+  | 'data.export' // the full data of a company; the owner also of the whole office
+  | 'office.delete'
   | 'company.create'
   | 'company.edit'
   | 'period.lock'
@@ -29,6 +31,8 @@ const MATRIX: Record<Role, readonly Permission[]> = {
   owner: [
     'team.manage',
     'audit.view',
+    'data.export',
+    'office.delete',
     'company.create',
     'company.edit',
     'period.lock',
@@ -38,6 +42,7 @@ const MATRIX: Record<Role, readonly Permission[]> = {
     'payroll.edit',
   ],
   chief_accountant: [
+    'data.export',
     'company.create',
     'company.edit',
     'period.lock',

@@ -1,6 +1,6 @@
 'use client';
 import * as RD from '@radix-ui/react-dialog';
-import { can, isRole, matchScore } from '@kantora/domain';
+import { can, formatDate, isRole, matchScore } from '@kantora/domain';
 import { Command } from 'cmdk';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -62,6 +62,7 @@ const NAV = [
   { href: '/parameters', label: 'Параметри', key: 'goParameters' as const },
   { href: '/team', label: 'Екип', key: 'goTeam' as const, ownerOnly: true },
   { href: '/audit', label: 'Одитен журнал', key: null, ownerOnly: true },
+  { href: '/data', label: 'Експорт на данни', key: null, exportOnly: true },
 ];
 
 type PaletteMode = 'all' | 'company' | 'period';
@@ -89,6 +90,7 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
   const nav = NAV.filter(
     (n) =>
       (!('ownerOnly' in n) || (isRole(role) && can(role, 'team.manage'))) &&
+      (!('exportOnly' in n) || (isRole(role) && can(role, 'data.export'))) &&
       (!('payrollOnly' in n) || (isRole(role) && can(role, 'payroll.view'))) &&
       (!('accountingOnly' in n) || (isRole(role) && can(role, 'accounting.view'))),
   );
@@ -244,7 +246,25 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
             ))}
           </ul>
         </nav>
-        <main className="flex-1 p-6">{children}</main>
+        <main className="flex-1 p-6">
+          {ctx.deletion ? (
+            <p className="mb-4 max-w-3xl rounded border border-warning p-3 text-sm">
+              <strong className="text-warning">Кантората е само за четене.</strong> Поискано е
+              изтриването ѝ на {formatDate(ctx.deletion.deleteOn)} г.
+              {isRole(role) && can(role, 'office.delete') ? (
+                <>
+                  {' '}
+                  <Link className="text-accent underline" href="/data">
+                    Експорт и отказ
+                  </Link>
+                </>
+              ) : (
+                ' Собственикът може да го откаже дотогава.'
+              )}
+            </p>
+          ) : null}
+          {children}
+        </main>
       </div>
 
       <footer className="flex gap-4 border-t border-line bg-surface-raised px-4 py-1 text-xs text-fg-muted">
