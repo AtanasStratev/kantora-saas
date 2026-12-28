@@ -23,6 +23,8 @@ const config: NextConfig = {
   // its .wasm file next to itself and runs it in a worker thread (ADR-0060).
   serverExternalPackages: ['@node-rs/argon2', 'pg', 'pdfkit', 'xmllint-wasm'],
   poweredByHeader: false,
+  // `next dev` prints the arguments of server actions, with what was typed in the form.
+  logging: { serverFunctions: false },
   // Project rules for AI assistants live in the root CLAUDE.md, not in a generated file.
   agentRules: false,
   // Import files (ADR-0017) are sent to a server action: up to 10 MB, checked again there.

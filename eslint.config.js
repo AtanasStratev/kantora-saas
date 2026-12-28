@@ -11,7 +11,7 @@ export default tseslint.config(
     rules: { '@typescript-eslint/no-non-null-assertion': 'off' },
   },
   {
-    files: ['scripts/**/*.mjs'],
+    files: ['scripts/**/*.mjs', 'tests/prod/*.mjs'],
     languageOptions: {
       globals: {
         process: 'readonly',

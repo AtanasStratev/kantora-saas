@@ -6,16 +6,18 @@ import { twoFactor } from 'better-auth/plugins';
 import { Pool } from 'pg';
 import { env } from './env';
 import { sendMail, templates } from './mail';
+import { logError } from './server-log';
 
 /**
  * Authentication (ADR-0005). Better Auth owns only the `auth` schema and connects with
  * its own login role (kantora_auth), which has no rights on business data in `app`.
  */
-const authPool = new Pool({
+export const authPool = new Pool({
   connectionString: env.AUTH_DATABASE_URL,
   options: '-c search_path=auth',
   max: 5,
 });
+authPool.on('error', (err) => logError('db.connection', err, { pool: 'auth', requestId: null }));
 
 // Argon2id (OWASP recommended parameters: m=19 MiB, t=2, p=1).
 const ARGON2 = {

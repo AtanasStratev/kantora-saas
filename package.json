@@ -21,6 +21,7 @@
     "db:rollback": "dbmate --no-dump-schema rollback",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test",
     "test:e2e": "playwright test",
+    "test:prod": "playwright test --config playwright.prod.config.ts",
     "db:seed": "node scripts/seed-demo.mjs",
     "db:seed:payroll": "vitest run --config vitest.seed.config.ts packages/db/src/seed-payroll-demo.seed.ts",
     "db:seed:saft": "vitest run --config vitest.seed.config.ts packages/db/src/seed-saft-demo.seed.ts",

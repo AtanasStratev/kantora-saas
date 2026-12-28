@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { folderName, writeFullExport } from '@/lib/full-export';
+import { logError } from '@/lib/server-log';
 
 /**
  * The download of a full export asked for on /data with the password (ADR-0068). The address
@@ -66,7 +67,10 @@ export async function GET(req: Request) {
       await writer.close();
     })
     // The browser shows a broken download; nothing is recorded as finished.
-    .catch((err: unknown) => writer.abort(err).catch(() => undefined));
+    .catch((err: unknown) => {
+      logError('data-export.failed', err);
+      return writer.abort(err).catch(() => undefined);
+    });
 
   const name = `${company ? folderName(1, company).slice(4) : office.name} ${now.toISOString().slice(0, 10)}`;
   return new Response(readable, {

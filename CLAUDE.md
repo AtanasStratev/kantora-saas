@@ -20,6 +20,7 @@ SaaS за български счетоводни кантори. Пълното
 - `pnpm check`: lint + format + typecheck + unit (задължително преди commit)
 - `pnpm test:int`: integration с PostgreSQL, включително тестовете за изолация
 - `pnpm test:e2e`: Playwright
+- `pnpm test:prod`: продукционната версия: логове без лични данни, грешки, `/health`
 
 ## Конвенции
 - Код, база и коментари на английски; интерфейсът на български; термините са в

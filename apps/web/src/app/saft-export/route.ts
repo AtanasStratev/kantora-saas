@@ -20,6 +20,7 @@ import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { fieldKeys } from '@/lib/field-keys';
 import { SAFT_SOFTWARE } from '@/lib/saft';
+import { logError } from '@/lib/server-log';
 
 /**
  * The monthly (ADR-0057), the annual (`kind=annual`, ADR-0058) or the on-request
@@ -125,10 +126,14 @@ export async function GET(req: Request) {
         );
         await writer.close();
       } catch (err: unknown) {
+        logError('saft-export.failed', err);
         await writer.abort(err).catch(() => undefined);
       }
     },
-    (err: unknown) => writer.abort(err),
+    (err: unknown) => {
+      logError('saft-export.failed', err);
+      return writer.abort(err).catch(() => undefined);
+    },
   );
 
   const first = await Promise.race([firstChunk, generation]);

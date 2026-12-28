@@ -8,6 +8,7 @@ import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { env } from '@/lib/env';
 import { sendMail, templates } from '@/lib/mail';
+import { logError } from '@/lib/server-log';
 
 type Result = { error?: string };
 
@@ -65,7 +66,8 @@ export async function createInvitation(input: {
         link,
       ),
     });
-  } catch {
+  } catch (err) {
+    logError('mail.failed', err);
     // The invitation exists; the owner can still copy the link from the screen.
     mailed = false;
   }

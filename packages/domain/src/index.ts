@@ -3,6 +3,7 @@ export * from './input-format';
 export * from './search';
 export * from './permissions';
 export * from './audit';
+export * from './log-safety';
 export * from './legal-parameters';
 export * from './journal';
 export * from './templates';

@@ -72,7 +72,7 @@ jobs:
   e2e:
     name: End-to-end (Playwright, axe, screenshots)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:17
@@ -105,6 +105,8 @@ jobs:
       - run: pnpm test:e2e
         env:
           CI: 'true'
+      # The production build: logs without personal data, error pages, health (ADR-0069).
+      - run: pnpm test:prod
       - name: Upload screenshots and report
         if: always()
         uses: actions/upload-artifact@v4
@@ -112,5 +114,6 @@ jobs:
           name: e2e-results
           path: |
             test-results/screens/
+            test-results-prod/screens/
             playwright-report/
           retention-days: 14

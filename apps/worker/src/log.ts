@@ -2,7 +2,7 @@
 export type Log = (
   level: 'info' | 'error',
   event: string,
-  fields?: Record<string, string | number | null>,
+  fields?: Record<string, string | number | boolean | null>,
 ) => void;
 
 export const consoleLog: Log = (level, event, fields = {}) => {
