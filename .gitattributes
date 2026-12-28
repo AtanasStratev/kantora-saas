@@ -7,3 +7,5 @@
 # Файловете за НАП може да са в специфично кодиране — не ги нормализирай.
 docs/legal/** -text
 **/fixtures/nap/** -text
+# Official file, kept byte for byte (its hash is in docs/security/asvs-level2.md).
+docs/security/asvs/** -text
