@@ -11,6 +11,7 @@ import {
   can,
   isRole,
   type AuditRef,
+  compareNames,
 } from '@kantora/domain';
 import { auditLog, lastAuditCheck, withTenant, type AuditFilter, type AuditRow } from '@kantora/db';
 import Link from 'next/link';
@@ -97,7 +98,7 @@ export default async function AuditPage({
     withTenant(appPool, tenant, lastAuditCheck),
   ]);
   const label = (ref: AuditRef, id: string) => page.labels.get(`${ref}:${id}`) ?? null;
-  const tables = Object.entries(AUDIT_TABLE_LABEL).sort((a, b) => a[1].localeCompare(b[1], 'bg'));
+  const tables = Object.entries(AUDIT_TABLE_LABEL).sort((a, b) => compareNames(a[1], b[1]));
   const filtered = Object.keys(filter).some((k) => k !== 'before' && k !== 'details');
   const field = 'flex flex-col gap-1 text-xs text-fg-muted';
 

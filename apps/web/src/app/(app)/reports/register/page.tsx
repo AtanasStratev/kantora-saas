@@ -1,8 +1,9 @@
-import { can, formatAmount, formatDate, isRole } from '@kantora/domain';
+import { can, formatAmount, formatDate, isRole, pageOf } from '@kantora/domain';
 import Link from 'next/link';
 import { EmptyState } from '@/components/ui';
 import { ExportLinks } from '@/components/ExportLinks';
-import { ReportRangeNav, SCREEN_ROW_LIMIT } from '@/components/ReportRangeNav';
+import { Pager } from '@/components/Pager';
+import { ReportRangeNav } from '@/components/ReportRangeNav';
 import { getAppContext } from '@/lib/context';
 import { periodLabel } from '@/lib/period';
 import {
@@ -23,7 +24,7 @@ import {
 export default async function RegisterPage({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string; to?: string }>;
+  searchParams: Promise<{ from?: string; to?: string; page?: string }>;
 }) {
   const ctx = await getAppContext();
   const role = ctx.office?.role;
@@ -41,28 +42,21 @@ export default async function RegisterPage({
     );
   }
   const period = ctx.period;
-  const { from, to } = monthRange(await searchParams, period.month);
+  const sp = await searchParams;
+  const { from, to } = monthRange(sp, period.month);
   const tenant = { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id };
   const reg = await chronologicalRegister(tenant, period.id, from, to);
   const reconciled = reg.totals.d === reg.totals.c;
 
   // Group the lines by entry; whole entries only on screen.
   const entries: RegisterLine[][] = [];
-  let lineCount = 0;
-  let cut = false;
   for (const l of reg.lines) {
     const last = entries.at(-1);
-    if (last && last[0]?.entry_id === l.entry_id) {
-      last.push(l);
-    } else {
-      if (lineCount >= SCREEN_ROW_LIMIT) {
-        cut = true;
-        break;
-      }
-      entries.push([l]);
-    }
-    lineCount++;
+    if (last && last[0]?.entry_id === l.entry_id) last.push(l);
+    else entries.push([l]);
   }
+  const shown = pageOf(entries, sp.page);
+  const keep = { from: String(from), to: String(to) };
 
   return (
     <div>
@@ -81,12 +75,7 @@ export default async function RegisterPage({
         />
       ) : (
         <>
-          {cut ? (
-            <p role="note" className="mb-2 text-sm">
-              Справката е голяма: на екрана са първите {entries.length} от {reg.entries} статии.
-              Пълният регистър е в Excel и PDF.
-            </p>
-          ) : null}
+          <Pager of={shown} what="статии" keep={keep} />
           <table className="w-full border-collapse text-sm" aria-label="Хронологичен регистър">
             <thead>
               <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
@@ -98,7 +87,7 @@ export default async function RegisterPage({
                 <th className="w-32 px-2 py-1 text-right font-normal">Кредит</th>
               </tr>
             </thead>
-            {entries.map(([first, ...rest]) => {
+            {shown.rows.map(([first, ...rest]) => {
               if (!first) return null;
               const lines = [first, ...rest];
               return (
@@ -152,6 +141,7 @@ export default async function RegisterPage({
               </tr>
             </tfoot>
           </table>
+          <Pager below of={shown} what="статии" keep={keep} />
           <p
             role="status"
             className={`mt-2 text-sm ${reconciled ? 'text-positive' : 'text-negative'}`}

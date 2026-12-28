@@ -1,4 +1,4 @@
-import { can, formatAmount, isRole } from '@kantora/domain';
+import { can, formatAmount, isRole, compareCodes } from '@kantora/domain';
 import { euroConversionState, withTenant } from '@kantora/db';
 import Decimal from 'decimal.js';
 import Link from 'next/link';
@@ -122,9 +122,7 @@ export default async function EuroConversionPage({
     const a = byAccount.get(l.key.accountId);
     if (a) a.eur = a.eur.plus(l.eur);
   }
-  const rows = [...byAccount.entries()].sort(([, a], [, b]) =>
-    a.code.localeCompare(b.code, 'bg', { numeric: true }),
-  );
+  const rows = [...byAccount.entries()].sort(([, a], [, b]) => compareCodes(a.code, b.code));
   const choices = accounts
     .filter((a) => a.isPostable && a.isActive && !a.isCurrency)
     .map((a) => ({ id: a.id, label: `${a.code} ${a.name}` }));

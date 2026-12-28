@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
-import { cookies, headers } from 'next/headers';
+import { cookies } from 'next/headers';
 import type { ReactNode } from 'react';
 import { FailedActionDialog } from '@/components/FailedActionDialog';
-import { auth } from '@/lib/auth';
+import { currentSession } from '@/lib/session';
 import { storedTheme } from '@/theme/actions';
 import { isTheme, themeAttr, THEME_COOKIE, type Theme } from '@/theme/theme';
 import { ThemeHotkey } from '@/theme/ThemeHotkey';
@@ -19,7 +19,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
 
   // The theme remembered for the signed-in user wins over this browser's cookie.
   let stored: Theme | null = null;
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await currentSession();
   if (session?.user.twoFactorEnabled) {
     stored = await storedTheme(session.user.id);
   }

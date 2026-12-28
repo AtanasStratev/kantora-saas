@@ -24,8 +24,8 @@ const table: ReportTable = {
   note: 'Равнява се.',
 };
 
-describe('xlsx writer', () => {
-  const files = unzipSync(toXlsx(table));
+describe('xlsx writer', async () => {
+  const files = unzipSync(await toXlsx(table));
   const sheet = strFromU8(files['xl/worksheets/sheet1.xml'] ?? new Uint8Array());
 
   it('has the parts Excel requires', () => {
@@ -55,8 +55,8 @@ describe('xlsx writer', () => {
     expect(sheet).toContain('ySplit="5"');
   });
 
-  it('refuses a malformed amount instead of writing a wrong figure', () => {
-    expect(() => toXlsx({ ...table, rows: [['1', 'x', '1 234,50', '']] })).toThrow(
+  it('refuses a malformed amount instead of writing a wrong figure', async () => {
+    await expect(toXlsx({ ...table, rows: [['1', 'x', '1 234,50', '']] })).rejects.toThrow(
       /not a decimal amount/,
     );
     expect(() => assertTable({ ...table, rows: [['1', 'x']] })).toThrow(/2 cells, expected 4/);
@@ -71,17 +71,29 @@ describe('xlsx writer', () => {
   });
 
   // A real file for opening in Excel/LibreOffice by hand (not compared byte by byte).
-  it('writes a sample for manual inspection', () => {
+  it('writes a long sheet in pieces, every row once and in order', async () => {
+    const rows = Array.from({ length: 1234 }, (_, i) => [String(i), 'Я', `${i}.25`, '']);
+    const long = strFromU8(
+      unzipSync(await toXlsx({ ...table, rows }))['xl/worksheets/sheet1.xml'] ?? new Uint8Array(),
+    );
+    const found = [...long.matchAll(/<row r="(\d+)"><c r="A\d+"[^>]*><is><t[^>]*>(\d+)</g)];
+    expect(found.map((m) => Number(m[2]))).toEqual(rows.map((_, i) => i));
+    expect(found.map((m) => Number(m[1]))).toEqual(rows.map((_, i) => i + 6));
+    expect(long.trimEnd().endsWith('</worksheet>')).toBe(true);
+  });
+
+  it('writes a sample for manual inspection', async () => {
     const dir = join(process.cwd(), 'test-results');
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'sample.xlsx'), toXlsx(table));
+    writeFileSync(join(dir, 'sample.xlsx'), await toXlsx(table));
   });
 });
 
 describe('bold rows (general ledger sections)', () => {
-  it('marks only the listed rows bold, text and amounts alike', () => {
+  it('marks only the listed rows bold, text and amounts alike', async () => {
     const sheet = strFromU8(
-      unzipSync(toXlsx({ ...table, strong: [1] }))['xl/worksheets/sheet1.xml'] ?? new Uint8Array(),
+      unzipSync(await toXlsx({ ...table, strong: [1] }))['xl/worksheets/sheet1.xml'] ??
+        new Uint8Array(),
     );
     expect(sheet).toContain('<c r="A6" t="inlineStr" s="0">');
     expect(sheet).toContain('<c r="A7" t="inlineStr" s="2">');

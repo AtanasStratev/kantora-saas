@@ -8,6 +8,7 @@ import {
   parseQuantity,
   parseQuickDate,
   type PeriodContext,
+  compareCodes,
 } from '@kantora/domain';
 import * as RD from '@radix-ui/react-dialog';
 import { Command } from 'cmdk';
@@ -263,7 +264,7 @@ export function EntryForm({
     if (!r) return [];
     if (col === ACC) {
       return rank(
-        [...postable].sort((a, b) => a.code.localeCompare(b.code, 'bg', { numeric: true })),
+        [...postable].sort((a, b) => compareCodes(a.code, b.code)),
         r.accountText,
         (a) => `${a.code} ${a.name}`,
         (a) => a.code === r.accountText.trim(),

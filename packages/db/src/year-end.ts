@@ -2,9 +2,16 @@
  * Годишно приключване (Phase 6, steps 2–3, ADR-0038): the next fiscal year and the closing
  * of the revenue and expense accounts to the result account.
  */
-import { closingEntry, lineQuantity, type ClosingEntry } from '@kantora/domain';
+import {
+  closingEntry,
+  lineQuantity,
+  type ClosingEntry,
+  compareCodes,
+  compareNames,
+} from '@kantora/domain';
 import Decimal from 'decimal.js';
 import { DatabaseError, type Pool, type PoolClient } from 'pg';
+import { insertJournalLines } from './journal-lines';
 import type { ReportTenant } from './reports';
 import { withTenant } from './tenant';
 
@@ -88,7 +95,7 @@ async function readState(c: PoolClient, periodId: string): Promise<YearEndState 
     )
   ).rows
     .map((r) => ({ ...r, balance: new Decimal(r.balance).toFixed(2) }))
-    .sort((x, y) => x.code.localeCompare(y.code, 'bg', { numeric: true }));
+    .sort((x, y) => compareCodes(x.code, y.code));
   const positions = (
     await c.query<{
       account_id: string;
@@ -116,8 +123,8 @@ async function readState(c: PoolClient, periodId: string): Promise<YearEndState 
     )
   ).rows.sort(
     (x, y) =>
-      x.code.localeCompare(y.code, 'bg', { numeric: true }) ||
-      (x.counterparty_name ?? '').localeCompare(y.counterparty_name ?? '', 'bg') ||
+      compareCodes(x.code, y.code) ||
+      compareNames(x.counterparty_name ?? '', y.counterparty_name ?? '') ||
       (x.document_number ?? '').localeCompare(y.document_number ?? ''),
   );
   const preview = closingEntry(
@@ -302,34 +309,24 @@ export async function closeYear(
         )
       ).rows[0]?.id;
       if (!entryId) throw new Error('journal_entry insert returned no id');
-      let n = 0;
-      const insert = (accountId: string, side: 'D' | 'C', amount: string, k?: Key) =>
-        c.query(
-          `INSERT INTO app.journal_line (office_id, company_id, entry_id, line_no, account_id, side, amount,
-                                         description, counterparty_id, document_number, document_date,
-                                         cost_object_id, quantity)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-          [
-            tenant.officeId,
-            tenant.companyId,
-            entryId,
-            ++n,
-            accountId,
-            side,
-            amount,
-            k ? 'Приключване' : 'Финансов резултат',
-            k?.counterpartyId ?? null,
-            k?.documentNumber ?? null,
-            k?.documentDate ?? null,
-            k?.costObjectId ?? null,
-            // The quantity is closed with the value.
-            k ? lineQuantity(new Decimal(k.quantity).negated().toFixed(), side) : null,
-          ],
-        );
-      for (const l of st.preview.lines) await insert(l.key.accountId, l.side, l.amount, l.key);
-      if (st.preview.result) {
-        await insert(resultAccountId, st.preview.result.side, st.preview.result.amount);
-      }
+      const closing = st.preview.result;
+      await insertJournalLines(c, entryId, [
+        ...st.preview.lines.map(({ key: k, side, amount }) => ({
+          accountId: k.accountId,
+          side,
+          amount,
+          description: 'Приключване',
+          counterpartyId: k.counterpartyId,
+          documentNumber: k.documentNumber,
+          documentDate: k.documentDate,
+          costObjectId: k.costObjectId,
+          // The quantity is closed with the value.
+          quantity: lineQuantity(new Decimal(k.quantity).negated().toFixed(), side),
+        })),
+        ...(closing
+          ? [{ accountId: resultAccountId, ...closing, description: 'Финансов резултат' }]
+          : []),
+      ]);
       await c.query(
         `INSERT INTO app.year_end_close (office_id, company_id, fiscal_year_id, result_account_id, entry_id)
          VALUES ($1, $2, $3, $4, $5)`,

@@ -1,3 +1,4 @@
+import { compareCodes, compareNames } from '@kantora/domain';
 import Decimal from 'decimal.js';
 import type { Pool } from 'pg';
 import type { ReportTenant } from './reports';
@@ -243,10 +244,10 @@ function compareRows(by: AnalyticBy) {
         : r.counterparty_id === null;
   return (a: AnalyticReportRow, b: AnalyticReportRow) =>
     Number(missing(a)) - Number(missing(b)) ||
-    (a.counterparty_name ?? '').localeCompare(b.counterparty_name ?? '', 'bg') ||
-    (a.cost_object_code ?? '').localeCompare(b.cost_object_code ?? '', 'bg', { numeric: true }) ||
+    compareNames(a.counterparty_name ?? '', b.counterparty_name ?? '') ||
+    compareCodes(a.cost_object_code ?? '', b.cost_object_code ?? '') ||
     (a.document_date ?? '').localeCompare(b.document_date ?? '') ||
-    (a.document_number ?? '').localeCompare(b.document_number ?? '', 'bg', { numeric: true });
+    compareCodes(a.document_number ?? '', b.document_number ?? '');
 }
 
 // ---------------------------------------------------------------------------
@@ -328,7 +329,7 @@ export async function counterpartyStatement(
     const accounts = accs.rows
       .map(({ account_id, code, name, ...s }) => ({ account_id, code, name, ...fix(s) }))
       .filter(nonZero)
-      .sort((a, b) => a.code.localeCompare(b.code, 'bg', { numeric: true }));
+      .sort((a, b) => compareCodes(a.code, b.code));
     return { counterparty: cp.rows[0], accounts, lines: lines.rows };
   });
 }

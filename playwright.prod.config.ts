@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 /** Checks that only the production build can answer: logs, error pages, health (ADR-0069). */
 export default defineConfig({
-  testDir: 'tests/prod',
+  testDir: process.env.LOAD_TEST ? 'tests/load' : 'tests/prod',
   outputDir: 'test-results-prod/run',
   workers: 1,
   timeout: 180_000,

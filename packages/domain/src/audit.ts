@@ -3,6 +3,7 @@
  * table and column names; the owner reads Bulgarian. An integration test checks that every
  * column of every audited table is named here or listed as technical.
  */
+import { compareNames } from './sorting';
 import { formatDate } from './input-format';
 import { isRole, ROLE_LABEL } from './permissions';
 
@@ -511,7 +512,7 @@ export function auditFields(
   return [...keys]
     .filter((k) => !AUDIT_TECHNICAL_FIELDS.includes(k))
     .filter((k) => !empty(oldValues?.[k]) || !empty(newValues?.[k]))
-    .sort((a, b) => auditFieldLabel(a).localeCompare(auditFieldLabel(b), 'bg'));
+    .sort((a, b) => compareNames(auditFieldLabel(a), auditFieldLabel(b)));
 }
 
 export const auditFieldLabel = (field: string) => AUDIT_FIELD_LABEL[field] ?? field;

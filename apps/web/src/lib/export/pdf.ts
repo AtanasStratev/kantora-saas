@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { formatAmount, formatQuantity } from '@kantora/domain';
 import PDFDocument from 'pdfkit';
+import { pauses } from './pause';
 import { assertTable, type ReportTable } from './table';
 
 /**
@@ -31,7 +32,9 @@ export async function toPdf(t: ReportTable, generatedAt: Date): Promise<Uint8Arr
     layout: landscape ? 'landscape' : 'portrait',
     margin: MARGIN,
     bufferPages: true,
-    font: fonts.regular,
+    // No default font: with one, pdfkit finds that 'R' is the same file, does not remember it, and
+    // reads the file from the disk again for every row (24 s for 8 700 rows, ADR-0070).
+    font: '',
     info: { Title: t.title, Subject: t.subtitle, Producer: 'Кантора' },
   });
   doc.registerFont('R', fonts.regular);
@@ -107,7 +110,9 @@ export async function toPdf(t: ReportTable, generatedAt: Date): Promise<Uint8Arr
   drawHeader();
 
   const strong = new Set(t.strong);
+  const pause = pauses();
   for (const [k, r] of t.rows.entries()) {
+    await pause();
     if (y + ROW_H > bottom()) {
       doc.addPage();
       y = MARGIN;

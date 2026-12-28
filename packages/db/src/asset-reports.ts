@@ -15,6 +15,7 @@ import {
   postedAccumulated,
   type DisposalKind,
   type Money,
+  compareCodes,
 } from '@kantora/domain';
 import Decimal from 'decimal.js';
 import type { Pool, PoolClient } from 'pg';
@@ -194,8 +195,7 @@ export async function assetRegister(
       })
       .sort(
         (x, y) =>
-          (x.kind === y.kind ? 0 : x.kind === 'asset' ? -1 : 1) ||
-          x.code.localeCompare(y.code, 'bg', { numeric: true }),
+          (x.kind === y.kind ? 0 : x.kind === 'asset' ? -1 : 1) || compareCodes(x.code, y.code),
       );
     const sum = (k: 'cost' | 'accumulated' | 'bookValue') =>
       rows.reduce((t, r) => t.plus(r[k]), new Decimal(0)).toFixed(2);

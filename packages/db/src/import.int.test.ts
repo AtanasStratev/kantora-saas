@@ -239,6 +239,58 @@ describe('import from the template', () => {
     expect(await count(other, 'account')).toBe(0);
   });
 
+  it('more entries than one batch: only the refused one is reported; numbers follow the dates', async () => {
+    const ctx = await company();
+    const sheets = (last: string[]) => [
+      sh('Сметки', [
+        ['Код', 'Наименование'],
+        ['501', 'Каса'],
+        ['503', 'Разплащателна сметка'],
+      ]),
+      sh('Статии', [
+        ['Статия', 'Дата', 'Основание', 'Сметка', 'Дебит', 'Кредит'],
+        // The later dates first: the numbers follow the dates, not the rows.
+        ...Array.from({ length: 750 }, (_, i) => 750 - i).flatMap((n) => {
+          const date = d(1 + Math.floor((n - 1) / 250), 1 + ((n - 1) % 25));
+          return [
+            [`С${n}`, date, `Статия ${n}`, '501', `${n},10`, ''],
+            [`С${n}`, date, `Статия ${n}`, '503', '', `${n},10`],
+          ];
+        }),
+        ...(last.length ? [last, [...last.slice(0, 3), '503', '', '5']] : []),
+      ]),
+    ];
+    const locked = await withTenant(app, ctx, (c) =>
+      c.query(`UPDATE app.period SET locked_at = now(), locked_by = $1 WHERE month = 6`, [
+        ctx.userId,
+      ]),
+    );
+    expect(locked.rowCount).toBe(1);
+    const bad = await run(ctx, sheets(['Лоша', d(6, 1), 'В заключен', '501', '5', '']), true);
+    expect(bad.ok).toBe(false);
+    if (bad.ok) return;
+    expect(bad.issues).toHaveLength(1);
+    expect(bad.issues[0]).toMatchObject({ sheet: 'Статии', row: 1502 });
+    expect(bad.issues[0]!.message).toMatch(/Лоша.*заключен/);
+    expect(bad.summary.entries.posted).toBe(750);
+    expect(await count(ctx, 'journal_entry')).toBe(0);
+
+    expect(await run(ctx, sheets([]), true)).toMatchObject({
+      ok: true,
+      summary: { entries: { posted: 750, first: `${YEAR}-01-01`, last: `${YEAR}-03-25` } },
+    });
+    const rows = await withTenant(app, ctx, (c) =>
+      c.query<{ number: number; day: string; status: string; n: number }>(
+        `SELECT e.number, e.entry_date::text AS day, e.status::text,
+                (SELECT count(*)::int FROM app.journal_line l WHERE l.entry_id = e.id) AS n
+           FROM app.journal_entry e ORDER BY e.number`,
+      ),
+    );
+    expect(rows.rows.map((r) => r.number)).toEqual(Array.from({ length: 750 }, (_, i) => i + 1));
+    expect(rows.rows.map((r) => r.day)).toEqual(rows.rows.map((r) => r.day).sort());
+    expect(rows.rows.every((r) => r.status === 'posted' && r.n === 2)).toBe(true);
+  }, 60_000);
+
   it('only owner and chief accountant may import', async () => {
     const userId = randomUUID();
     await admin.query(

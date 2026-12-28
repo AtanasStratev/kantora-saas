@@ -1,4 +1,4 @@
-import { can, formatAmount, formatDate, isRole } from '@kantora/domain';
+import { can, formatAmount, formatDate, isRole, PAGE_ROWS } from '@kantora/domain';
 import { carryForwardState, yearEndState } from '@kantora/db';
 import Link from 'next/link';
 import { EmptyState } from '@/components/ui';
@@ -147,6 +147,12 @@ export default async function YearEndPage() {
                   {formatAmount(p.profit.replace('-', ''))}
                 </dd>
               </dl>
+              {p.lines.length > PAGE_ROWS ? (
+                <p role="note" className="mt-3 mb-1">
+                  На екрана са първите {PAGE_ROWS} от {p.lines.length.toLocaleString('bg-BG')} реда.
+                  Сборовете и статията са от всички.
+                </p>
+              ) : null}
               <table className="mb-3 w-full text-sm" aria-label="Статия за приключването">
                 <thead>
                   <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
@@ -157,7 +163,7 @@ export default async function YearEndPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {p.lines.map((l, i) => (
+                  {p.lines.slice(0, PAGE_ROWS).map((l, i) => (
                     <tr key={i} className="border-b border-line">
                       <td className="px-2 py-1">
                         {l.key.code} {l.key.name}
@@ -286,6 +292,13 @@ export default async function YearEndPage() {
           ) : null}
           {!cf.run && cf.preview.lines.length > 0 ? (
             <>
+              {cf.preview.lines.length > PAGE_ROWS ? (
+                <p role="note" className="mt-3 mb-1">
+                  На екрана са първите {PAGE_ROWS} от{' '}
+                  {cf.preview.lines.length.toLocaleString('bg-BG')} реда. Общо и статията са от
+                  всички; всички редове са в аналитичните справки.
+                </p>
+              ) : null}
               <table className="mt-3 mb-1 w-full" aria-label="Начални салда за пренос">
                 <thead>
                   <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
@@ -296,7 +309,7 @@ export default async function YearEndPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {cf.preview.lines.map((l, i) => (
+                  {cf.preview.lines.slice(0, PAGE_ROWS).map((l, i) => (
                     <tr key={i} className="border-b border-line">
                       <td className="px-2 py-1">
                         {l.key.code} {l.key.name}

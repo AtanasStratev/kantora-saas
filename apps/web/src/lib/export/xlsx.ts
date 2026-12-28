@@ -1,4 +1,5 @@
-import { strToU8, zipSync } from 'fflate';
+import { strToU8, Zip, ZipDeflate } from 'fflate';
+import { pauses } from './pause';
 import { assertTable, type ReportTable } from './table';
 
 /**
@@ -59,7 +60,7 @@ function sheetName(name: string): string {
   return name.replace(/[[\]:*?/\\]/g, ' ').slice(0, 31) || 'Справка';
 }
 
-export function toXlsx(t: ReportTable): Uint8Array {
+export async function toXlsx(t: ReportTable): Promise<Uint8Array> {
   assertTable(t);
   const rows: string[] = [];
   const merges: string[] = [];
@@ -101,7 +102,9 @@ export function toXlsx(t: ReportTable): Uint8Array {
       .join(''),
   );
   const strong = new Set(t.strong);
+  const pause = pauses();
   for (const [k, data] of t.rows.entries()) {
+    await pause();
     r++;
     const b = strong.has(k);
     row(
@@ -138,11 +141,12 @@ export function toXlsx(t: ReportTable): Uint8Array {
   const cols = t.columns
     .map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width}" customWidth="1"/>`)
     .join('');
-  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  const sheetStart = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <sheetViews><sheetView workbookViewId="0"><pane ySplit="${headerRow}" topLeftCell="A${headerRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
 <cols>${cols}</cols>
-<sheetData>${rows.join('')}</sheetData>
+<sheetData>`;
+  const sheetEnd = `</sheetData>
 ${merges.length ? `<mergeCells count="${merges.length}">${merges.map((m) => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : ''}
 <pageSetup orientation="${t.columns.length > 5 ? 'landscape' : 'portrait'}" paperSize="9"/>
 </worksheet>`;
@@ -169,8 +173,31 @@ ${merges.length ? `<mergeCells count="${merges.length}">${merges.map((m) => `<me
 <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
 <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>`),
-    'xl/worksheets/sheet1.xml': strToU8(sheet),
     'xl/styles.xml': strToU8(STYLES),
   };
-  return zipSync(files, { level: 6, mtime: new Date('2026-01-01T00:00:00Z') });
+
+  const out: Uint8Array[] = [];
+  let failed: Error | null = null;
+  const zip = new Zip((err, chunk) => {
+    if (err) failed = err;
+    else out.push(chunk);
+  });
+  const add = (name: string) => {
+    const file = new ZipDeflate(name, { level: 6 });
+    file.mtime = new Date('2026-01-01T00:00:00Z');
+    zip.add(file);
+    return file;
+  };
+  for (const [name, bytes] of Object.entries(files)) add(name).push(bytes, true);
+  // The sheet in pieces: compressing it whole would stop the server for seconds.
+  const sheet = add('xl/worksheets/sheet1.xml');
+  sheet.push(strToU8(sheetStart));
+  for (let i = 0; i < rows.length; i += 500) {
+    await pause();
+    sheet.push(strToU8(rows.slice(i, i + 500).join('')));
+  }
+  sheet.push(strToU8(sheetEnd), true);
+  zip.end();
+  if (failed) throw failed as Error;
+  return new Uint8Array(Buffer.concat(out));
 }

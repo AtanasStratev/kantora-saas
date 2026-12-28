@@ -11,6 +11,7 @@ import {
   type StockLine,
   type StockMethod,
   type StockMonthRow,
+  compareNames,
 } from '@kantora/domain';
 import { DatabaseError, type Pool, type PoolClient } from 'pg';
 import type { ReportTenant } from './reports';
@@ -654,8 +655,7 @@ export async function stockSummaryFor(
     })
     .sort(
       (a, b) =>
-        a.item_code.localeCompare(b.item_code, 'bg') ||
-        a.warehouse_code.localeCompare(b.warehouse_code, 'bg'),
+        compareNames(a.item_code, b.item_code) || compareNames(a.warehouse_code, b.warehouse_code),
     );
 }
 

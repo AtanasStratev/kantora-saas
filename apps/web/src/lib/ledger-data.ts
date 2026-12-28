@@ -1,3 +1,4 @@
+import { compareCodes, compareNames } from '@kantora/domain';
 import 'server-only';
 import type { AnalyticNeeds } from '@kantora/domain';
 import { withTenant } from '@kantora/db';
@@ -52,7 +53,7 @@ export async function loadAccounts(tenant: {
           costObject: a.needs_cost_object,
         },
       }))
-      .sort((a, b) => a.code.localeCompare(b.code, 'bg', { numeric: true }));
+      .sort((a, b) => compareCodes(a.code, b.code));
   });
 }
 
@@ -100,7 +101,7 @@ export async function loadTemplates(tenant: {
             description: y.description,
           })),
       }))
-      .sort((a, b) => a.name.localeCompare(b.name, 'bg'));
+      .sort((a, b) => compareNames(a.name, b.name));
   });
 }
 
@@ -137,7 +138,7 @@ export async function loadCounterparties(tenant: Tenant): Promise<CounterpartyRo
         address: x.address,
         isActive: x.is_active,
       }))
-      .sort((a, b) => a.name.localeCompare(b.name, 'bg'));
+      .sort((a, b) => compareNames(a.name, b.name));
   });
 }
 
@@ -150,6 +151,6 @@ export async function loadCostObjects(tenant: Tenant): Promise<CostObjectRow[]> 
     );
     return r.rows
       .map((x) => ({ id: x.id, code: x.code, name: x.name, isActive: x.is_active }))
-      .sort((a, b) => a.code.localeCompare(b.code, 'bg', { numeric: true }));
+      .sort((a, b) => compareCodes(a.code, b.code));
   });
 }

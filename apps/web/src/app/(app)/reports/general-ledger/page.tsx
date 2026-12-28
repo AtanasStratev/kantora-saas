@@ -12,7 +12,6 @@ import {
   monthRange,
   NOT_RECONCILED,
   rangeLabel,
-  type LedgerAccount,
 } from '@/lib/reports';
 
 /**
@@ -46,14 +45,13 @@ export default async function GeneralLedgerPage({
   const gl = await generalLedger(tenant, period.id, from, to);
   const reconciled = gl.totals.td === gl.totals.tc;
 
-  // Whole accounts only: a cut account would show a closing balance without its lines.
-  const shown: LedgerAccount[] = [];
-  let lineCount = 0;
-  for (const a of gl.accounts) {
-    if (shown.length > 0 && lineCount + a.lines.length > SCREEN_ROW_LIMIT) break;
-    shown.push(a);
-    lineCount += a.lines.length;
-  }
+  // A long ledger shows the first movements of every account, never part of the accounts: the
+  // turnover and the balances are always of all movements, the rest is in the account card.
+  const lineCount = gl.accounts.reduce((n, a) => n + a.lines.length, 0);
+  const perAccount =
+    lineCount > SCREEN_ROW_LIMIT
+      ? Math.max(10, Math.floor(SCREEN_ROW_LIMIT / gl.accounts.length))
+      : Infinity;
   const bal = (v: string) => {
     const d = new Decimal(v);
     if (d.isZero()) return '0,00';
@@ -81,10 +79,11 @@ export default async function GeneralLedgerPage({
         />
       ) : (
         <>
-          {shown.length < gl.accounts.length ? (
+          {gl.accounts.some((a) => a.lines.length > perAccount) ? (
             <p role="note" className="mb-2 text-sm">
-              Справката е голяма: на екрана са първите {shown.length} от {gl.accounts.length}{' '}
-              сметки. Пълната главна книга е в Excel и PDF.
+              Справката е голяма: на екрана са първите {perAccount} движения на всяка сметка.
+              Оборотите и салдата са от всички движения. Останалите са в картона на сметката, а
+              пълната главна книга е в Excel и PDF.
             </p>
           ) : null}
           <table className="w-full border-collapse text-sm" aria-label="Главна книга">
@@ -98,7 +97,7 @@ export default async function GeneralLedgerPage({
                 <th className="w-36 px-2 py-1 text-right font-normal">Салдо</th>
               </tr>
             </thead>
-            {shown.map((a) => (
+            {gl.accounts.map((a) => (
               <tbody key={a.account_id} data-testid={`gl-${a.code}`}>
                 <tr className="border-b border-line bg-surface-raised">
                   <th scope="rowgroup" colSpan={5} className="px-2 py-1 text-left font-semibold">
@@ -113,7 +112,7 @@ export default async function GeneralLedgerPage({
                   </th>
                   <td className="px-2 py-1 text-right tabular-nums">{bal(a.opening)}</td>
                 </tr>
-                {a.lines.map((l, i) => (
+                {a.lines.slice(0, perAccount).map((l, i) => (
                   <tr key={`${l.entry_id}-${i}`} className="border-b border-line">
                     <td className="px-2 py-1 tabular-nums">{formatDate(l.entry_date)}</td>
                     <td className="px-2 py-1 text-right tabular-nums">
@@ -131,6 +130,19 @@ export default async function GeneralLedgerPage({
                     <td />
                   </tr>
                 ))}
+                {a.lines.length > perAccount ? (
+                  <tr className="border-b border-line">
+                    <td colSpan={6} className="px-2 py-1 text-center">
+                      <Link
+                        className="text-accent underline"
+                        href={`/reports/account/${a.account_id}${range}`}
+                      >
+                        Още {(a.lines.length - perAccount).toLocaleString('bg-BG')} движения в
+                        картона на сметка {a.code}
+                      </Link>
+                    </td>
+                  </tr>
+                ) : null}
                 <tr className="border-b border-line-strong font-semibold">
                   <td colSpan={3} className="px-2 py-1 text-right text-xs text-fg-muted">
                     Обороти и крайно салдо

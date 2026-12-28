@@ -42,6 +42,7 @@ import {
   type VatDirection,
   type VatDocumentKind,
   type VatTreatment,
+  compareNames,
 } from '@kantora/domain';
 import Decimal from 'decimal.js';
 import type { PoolClient } from 'pg';
@@ -480,7 +481,7 @@ export async function writeSaftMonthly(
       .sort((x, y) => {
         const a = parties.get(x.counterparty_id)?.name ?? '';
         const b = parties.get(y.counterparty_id)?.name ?? '';
-        return a.localeCompare(b, 'bg') || x.saft_code.localeCompare(y.saft_code);
+        return compareNames(a, b) || x.saft_code.localeCompare(y.saft_code);
       });
     for (const pr of rows) {
       const p = parties.get(pr.counterparty_id);

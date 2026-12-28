@@ -1,6 +1,7 @@
 import 'server-only';
 import { officeDeletion, withTenant, withUser, type OfficeDeletion } from '@kantora/db';
 import { cookies } from 'next/headers';
+import { cache } from 'react';
 import { appPool } from './db';
 import { requireSession } from './session';
 
@@ -33,9 +34,10 @@ export type AppContext = {
 /**
  * Current office, company and period for the signed-in user. Selections come from
  * cookies but are only accepted if they appear in lists read under RLS, so a forged
- * cookie can never select data the user has no access to.
+ * cookie can never select data the user has no access to. Read once for one page, by the layout
+ * and the page together (ADR-0070).
  */
-export async function getAppContext(): Promise<AppContext> {
+export const getAppContext = cache(async (): Promise<AppContext> => {
   const session = await requireSession();
   const jar = await cookies();
   const user = { id: session.user.id, name: session.user.name, email: session.user.email };
@@ -105,4 +107,4 @@ export async function getAppContext(): Promise<AppContext> {
     null;
 
   return { user, offices, office, deletion, companies, company, periods, period };
-}
+});

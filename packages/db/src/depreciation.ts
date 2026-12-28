@@ -4,7 +4,14 @@
  * Кт the accumulated depreciation account the asset carries. What each asset was charged
  * is stored in depreciation_line. The amounts are read and posted in ONE transaction.
  */
-import { accountingPlan, monthlyAccrual, type Money, type YearMonth } from '@kantora/domain';
+import {
+  accountingPlan,
+  monthlyAccrual,
+  type Money,
+  type YearMonth,
+  compareCodes,
+  compareNames,
+} from '@kantora/domain';
 import Decimal from 'decimal.js';
 import { DatabaseError, type Pool, type PoolClient } from 'pg';
 import type { ReportTenant } from './reports';
@@ -209,9 +216,7 @@ async function compute(c: PoolClient, periodId: string): Promise<DepreciationPre
     byKey.set(key, g);
   }
   const groups = [...byKey.values()].sort(
-    (x, y) =>
-      x.groupName.localeCompare(y.groupName, 'bg') ||
-      x.expenseCode.localeCompare(y.expenseCode, 'bg', { numeric: true }),
+    (x, y) => compareNames(x.groupName, y.groupName) || compareCodes(x.expenseCode, y.expenseCode),
   );
   const total = lines.reduce((s, l) => s.plus(l.amount), new Decimal(0)).toFixed(2);
   return {

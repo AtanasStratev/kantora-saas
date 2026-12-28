@@ -1,5 +1,6 @@
-import { can, formatAmount, formatDate, isRole } from '@kantora/domain';
+import { can, formatAmount, formatDate, isRole, pageOf } from '@kantora/domain';
 import Link from 'next/link';
+import { Pager } from '@/components/Pager';
 import { Badge, EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { ExportLinks } from '@/components/ExportLinks';
@@ -7,7 +8,11 @@ import { journalList } from '@/lib/reports';
 import { periodLabel } from '@/lib/period';
 import { PeriodLockButton } from './PeriodLockButton';
 
-export default async function JournalPage() {
+export default async function JournalPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>;
+}) {
   const ctx = await getAppContext();
   const role = ctx.office?.role;
   if (!ctx.office || !ctx.company || !ctx.period) {
@@ -26,6 +31,7 @@ export default async function JournalPage() {
   const period = ctx.period;
   const tenant = { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id };
   const rows = await journalList(tenant, period.id);
+  const shown = pageOf(rows, (await searchParams).page);
   const canPost = can(role, 'accounting.post') && !period.locked;
 
   return (
@@ -69,42 +75,46 @@ export default async function JournalPage() {
           {...(canPost ? { shortcut: 'F2' } : {})}
         />
       ) : (
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
-              <th className="w-16 px-2 py-1 text-right font-normal">№</th>
-              <th className="w-28 px-2 py-1 font-normal">Дата</th>
-              <th className="px-2 py-1 font-normal">Основание</th>
-              <th className="w-36 px-2 py-1 text-right font-normal">Сума</th>
-              <th className="w-32 px-2 py-1 font-normal">Състояние</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.id} className="border-b border-line">
-                <td className="px-2 py-1 text-right tabular-nums">
-                  <Link href={`/journal/${r.id}`} className="text-accent underline">
-                    {r.number}
-                  </Link>
-                </td>
-                <td className="px-2 py-1 tabular-nums">{formatDate(r.entry_date)}</td>
-                <td className="px-2 py-1">
-                  {r.description || <span className="text-fg-muted">—</span>}
-                </td>
-                <td className="px-2 py-1 text-right tabular-nums">{formatAmount(r.total)}</td>
-                <td className="px-2 py-1">
-                  {r.reverses_entry_id ? (
-                    <Badge kind="warning">Сторно</Badge>
-                  ) : r.reversed_by ? (
-                    <Badge kind="reversed" />
-                  ) : (
-                    <Badge kind="posted" />
-                  )}
-                </td>
+        <>
+          <Pager of={shown} what="статии" />
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
+                <th className="w-16 px-2 py-1 text-right font-normal">№</th>
+                <th className="w-28 px-2 py-1 font-normal">Дата</th>
+                <th className="px-2 py-1 font-normal">Основание</th>
+                <th className="w-36 px-2 py-1 text-right font-normal">Сума</th>
+                <th className="w-32 px-2 py-1 font-normal">Състояние</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {shown.rows.map((r) => (
+                <tr key={r.id} className="border-b border-line">
+                  <td className="px-2 py-1 text-right tabular-nums">
+                    <Link href={`/journal/${r.id}`} className="text-accent underline">
+                      {r.number}
+                    </Link>
+                  </td>
+                  <td className="px-2 py-1 tabular-nums">{formatDate(r.entry_date)}</td>
+                  <td className="px-2 py-1">
+                    {r.description || <span className="text-fg-muted">—</span>}
+                  </td>
+                  <td className="px-2 py-1 text-right tabular-nums">{formatAmount(r.total)}</td>
+                  <td className="px-2 py-1">
+                    {r.reverses_entry_id ? (
+                      <Badge kind="warning">Сторно</Badge>
+                    ) : r.reversed_by ? (
+                      <Badge kind="reversed" />
+                    ) : (
+                      <Badge kind="posted" />
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Pager below of={shown} what="статии" />
+        </>
       )}
     </div>
   );

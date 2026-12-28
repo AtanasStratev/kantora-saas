@@ -121,8 +121,8 @@ export async function writeFullExport(
   for (const [i, company] of list.entries()) {
     const dir = folderName(i + 1, company);
     const t = { ...tenant, companyId: company.id };
-    const sheet = (path: string, table: ReportTable) =>
-      add(`${dir}/Справки/${path}.xlsx`, toXlsx(table));
+    const sheet = async (path: string, table: ReportTable) =>
+      add(`${dir}/Справки/${path}.xlsx`, await toXlsx(table));
 
     const { years, payrollRuns } = await withTenant(pool, t, (c) => accountingYears(c, scope));
     for (const y of years) {

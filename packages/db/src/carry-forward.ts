@@ -3,9 +3,16 @@
  * the year, per position, become the opening lines of the next year. Same ledger currency
  * in both years; BGN 2025 → EUR 2026 is the conversion (euro-conversion.ts).
  */
-import { carryForward, lineQuantity, type CarryForward } from '@kantora/domain';
+import {
+  carryForward,
+  lineQuantity,
+  type CarryForward,
+  compareCodes,
+  compareNames,
+} from '@kantora/domain';
 import Decimal from 'decimal.js';
 import { DatabaseError, type Pool, type PoolClient } from 'pg';
+import { insertJournalLines } from './journal-lines';
 import type { ReportTenant } from './reports';
 import { withTenant } from './tenant';
 
@@ -126,8 +133,8 @@ async function readState(c: PoolClient, periodId: string): Promise<CarryForwardS
     )
   ).rows.sort(
     (x, y) =>
-      x.code.localeCompare(y.code, 'bg', { numeric: true }) ||
-      (x.counterparty_name ?? '').localeCompare(y.counterparty_name ?? '', 'bg') ||
+      compareCodes(x.code, y.code) ||
+      compareNames(x.counterparty_name ?? '', y.counterparty_name ?? '') ||
       (x.document_number ?? '').localeCompare(y.document_number ?? ''),
   );
   const positions = rows.map((r) => {
@@ -353,31 +360,25 @@ export async function runCarryForward(
         )
       ).rows[0]?.id;
       if (!entryId) throw new Error('journal_entry insert returned no id');
-      let n = 0;
-      for (const l of st.preview.lines) {
-        await c.query(
-          `INSERT INTO app.journal_line (office_id, company_id, entry_id, line_no, account_id, side, amount,
-                                         description, doc_currency, doc_amount, counterparty_id,
-                                         document_number, document_date, cost_object_id, is_opening, quantity)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, 'Начално салдо', $8, $9, $10, $11, $12, $13, true, $14)`,
-          [
-            tenant.officeId,
-            tenant.companyId,
-            entryId,
-            ++n,
-            l.key.accountId,
-            l.side,
-            l.amount,
-            l.currency,
-            l.currencyAmount,
-            l.key.counterpartyId,
-            l.key.documentNumber,
-            l.key.documentDate,
-            l.key.costObjectId,
-            lineQuantity(st.quantities.get(l.key) ?? '0', l.side),
-          ],
-        );
-      }
+      const n = st.preview.lines.length;
+      await insertJournalLines(
+        c,
+        entryId,
+        st.preview.lines.map((l) => ({
+          accountId: l.key.accountId,
+          side: l.side,
+          amount: l.amount,
+          description: 'Начално салдо',
+          currency: l.currency,
+          currencyAmount: l.currencyAmount,
+          counterpartyId: l.key.counterpartyId,
+          documentNumber: l.key.documentNumber,
+          documentDate: l.key.documentDate,
+          costObjectId: l.key.costObjectId,
+          opening: true,
+          quantity: lineQuantity(st.quantities.get(l.key) ?? '0', l.side),
+        })),
+      );
       await c.query(
         `INSERT INTO app.carry_forward_run (office_id, company_id, from_year_id, to_year_id, entry_id, source)
          VALUES ($1, $2, $3, $4, $5, $6)`,

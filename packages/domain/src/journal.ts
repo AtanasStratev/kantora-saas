@@ -3,6 +3,7 @@
  * Pure functions; the database enforces the same rules independently (migration
  * 20261122100000). All amounts are decimal strings in the ledger currency of the year.
  */
+import { compareCodes } from './sorting';
 import Decimal from 'decimal.js';
 import { formatAmount } from './input-format';
 
@@ -117,7 +118,7 @@ export function trialBalance(lines: readonly PostedLine[], from: string, to: str
   };
   const t = { ...zero };
   const rows: TrialBalanceRow[] = [...acc.entries()]
-    .sort(([x], [y]) => x.localeCompare(y, 'bg', { numeric: true }))
+    .sort(([x], [y]) => compareCodes(x, y))
     .map(([code, a]) => {
       const [od, oc] = net(a.od, a.oc);
       const [cd, cc] = net(a.od.plus(a.td), a.oc.plus(a.tc));

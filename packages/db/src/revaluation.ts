@@ -1,4 +1,4 @@
-import { fxRevaluation, type FxPosition, type FxRevaluation } from '@kantora/domain';
+import { fxRevaluation, type FxPosition, type FxRevaluation, compareCodes } from '@kantora/domain';
 import type { Pool, PoolClient } from 'pg';
 import type { ReportTenant } from './reports';
 import { withTenant } from './tenant';
@@ -61,7 +61,7 @@ async function readPositions(c: PoolClient, periodId: string): Promise<FxPositio
      GROUP BY a.id, a.code, l.doc_currency, l.counterparty_id, l.document_number`,
     [periodId],
   );
-  const byCode = (x: string, y: string) => x.localeCompare(y, 'bg', { numeric: true });
+  const byCode = (x: string, y: string) => compareCodes(x, y);
   return {
     period: {
       id: period.id,

@@ -1,5 +1,6 @@
-import { can, formatAmount, formatDate, isRole } from '@kantora/domain';
+import { can, formatAmount, formatDate, isRole, pageOf } from '@kantora/domain';
 import Link from 'next/link';
+import { Pager } from '@/components/Pager';
 import { EmptyState } from '@/components/ui';
 import { ExportLinks } from '@/components/ExportLinks';
 import { getAppContext } from '@/lib/context';
@@ -13,7 +14,7 @@ import { LEDGER_TITLE, vatLedger, visibleFields } from '@/lib/vat-ledger';
 export default async function VatLedgerPage({
   searchParams,
 }: {
-  searchParams: Promise<{ book?: string }>;
+  searchParams: Promise<{ book?: string; page?: string }>;
 }) {
   const ctx = await getAppContext();
   const role = ctx.office?.role;
@@ -34,6 +35,7 @@ export default async function VatLedgerPage({
   const tenant = { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id };
   const led = await vatLedger(tenant, ctx.period.id, book);
   const fields = visibleFields(led);
+  const shown = pageOf(led.records, (await searchParams).page);
 
   return (
     <div>
@@ -72,80 +74,87 @@ export default async function VatLedgerPage({
           next="Документите се въвеждат от „Документи по ДДС“ → „Нов документ“."
         />
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm" aria-label={LEDGER_TITLE[book]}>
-            <thead>
-              <tr className="border-b border-line-strong text-left text-xs text-fg-muted align-bottom">
-                <th className="px-2 py-1 text-right font-normal">№</th>
-                <th className="px-2 py-1 font-normal">Вид</th>
-                <th className="px-2 py-1 font-normal">Документ</th>
-                <th className="px-2 py-1 font-normal">Дата</th>
-                <th className="px-2 py-1 font-normal">Контрагент</th>
-                <th className="px-2 py-1 font-normal">Стока/услуга</th>
-                {fields.map((f) => (
-                  <th
-                    key={f.code}
-                    className="max-w-36 px-2 py-1 text-right font-normal"
-                    title={f.label}
-                  >
-                    <span className="block tabular-nums">{f.code}</span>
-                    <span className="block">{f.label}</span>
-                  </th>
+        <>
+          <Pager of={shown} what="документа" keep={{ book }} />
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-sm" aria-label={LEDGER_TITLE[book]}>
+              <thead>
+                <tr className="border-b border-line-strong text-left text-xs text-fg-muted align-bottom">
+                  <th className="px-2 py-1 text-right font-normal">№</th>
+                  <th className="px-2 py-1 font-normal">Вид</th>
+                  <th className="px-2 py-1 font-normal">Документ</th>
+                  <th className="px-2 py-1 font-normal">Дата</th>
+                  <th className="px-2 py-1 font-normal">Контрагент</th>
+                  <th className="px-2 py-1 font-normal">Стока/услуга</th>
+                  {fields.map((f) => (
+                    <th
+                      key={f.code}
+                      className="max-w-36 px-2 py-1 text-right font-normal"
+                      title={f.label}
+                    >
+                      <span className="block tabular-nums">{f.code}</span>
+                      <span className="block">{f.label}</span>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.rows.map((r) => (
+                  <tr key={`${r.documentId}|${r.isAnnulment}`} className="border-b border-line">
+                    <td className="px-2 py-1 text-right tabular-nums">{r.seq}</td>
+                    <td className="px-2 py-1 tabular-nums">{r.kindCode}</td>
+                    <td className="px-2 py-1">
+                      {r.number}
+                      {r.isAnnulment ? (
+                        <span className="block text-xs text-fg-muted">анулиране</span>
+                      ) : null}
+                    </td>
+                    <td className="px-2 py-1 tabular-nums">{formatDate(r.issueDate)}</td>
+                    <td className="px-2 py-1">
+                      {r.counterpartyName}
+                      {r.counterpartyId ? (
+                        <span className="block text-xs text-fg-muted tabular-nums">
+                          {r.counterpartyId}
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="px-2 py-1">
+                      {r.goods}
+                      {r.supplyCode ? (
+                        <span className="block text-xs text-fg-muted">
+                          колона 8а: {r.supplyCode}
+                        </span>
+                      ) : null}
+                    </td>
+                    {fields.map((f) => (
+                      <td key={f.code} className="px-2 py-1 text-right tabular-nums">
+                        {formatAmount(r.fields[f.code] ?? '0')}
+                      </td>
+                    ))}
+                  </tr>
                 ))}
-              </tr>
-            </thead>
-            <tbody>
-              {led.records.map((r) => (
-                <tr key={`${r.documentId}|${r.isAnnulment}`} className="border-b border-line">
-                  <td className="px-2 py-1 text-right tabular-nums">{r.seq}</td>
-                  <td className="px-2 py-1 tabular-nums">{r.kindCode}</td>
-                  <td className="px-2 py-1">
-                    {r.number}
-                    {r.isAnnulment ? (
-                      <span className="block text-xs text-fg-muted">анулиране</span>
-                    ) : null}
-                  </td>
-                  <td className="px-2 py-1 tabular-nums">{formatDate(r.issueDate)}</td>
-                  <td className="px-2 py-1">
-                    {r.counterpartyName}
-                    {r.counterpartyId ? (
-                      <span className="block text-xs text-fg-muted tabular-nums">
-                        {r.counterpartyId}
-                      </span>
-                    ) : null}
-                  </td>
-                  <td className="px-2 py-1">
-                    {r.goods}
-                    {r.supplyCode ? (
-                      <span className="block text-xs text-fg-muted">колона 8а: {r.supplyCode}</span>
-                    ) : null}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-line-strong font-semibold">
+                  <td colSpan={6} className="px-2 py-1">
+                    Общо ({led.records.length} {led.records.length === 1 ? 'документ' : 'документа'}
+                    )
                   </td>
                   {fields.map((f) => (
-                    <td key={f.code} className="px-2 py-1 text-right tabular-nums">
-                      {formatAmount(r.fields[f.code] ?? '0')}
+                    <td
+                      key={f.code}
+                      className="px-2 py-1 text-right tabular-nums"
+                      data-testid={`led-${f.code}`}
+                    >
+                      {formatAmount(led.totals[f.code] ?? '0')}
                     </td>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className="border-t-2 border-line-strong font-semibold">
-                <td colSpan={6} className="px-2 py-1">
-                  Общо ({led.records.length} {led.records.length === 1 ? 'документ' : 'документа'})
-                </td>
-                {fields.map((f) => (
-                  <td
-                    key={f.code}
-                    className="px-2 py-1 text-right tabular-nums"
-                    data-testid={`led-${f.code}`}
-                  >
-                    {formatAmount(led.totals[f.code] ?? '0')}
-                  </td>
-                ))}
-              </tr>
-            </tfoot>
-          </table>
-        </div>
+              </tfoot>
+            </table>
+          </div>
+          <Pager below of={shown} what="документа" keep={{ book }} />
+        </>
       )}
     </div>
   );

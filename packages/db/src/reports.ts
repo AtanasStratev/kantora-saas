@@ -1,3 +1,4 @@
+import { compareCodes } from '@kantora/domain';
 import Decimal from 'decimal.js';
 import type { Pool } from 'pg';
 import { withTenant } from './tenant';
@@ -15,8 +16,7 @@ import { withTenant } from './tenant';
  */
 export type ReportTenant = { userId: string; officeId: string; companyId: string };
 
-const byCode = <T extends { code: string }>(a: T, b: T) =>
-  a.code.localeCompare(b.code, 'bg', { numeric: true });
+const byCode = <T extends { code: string }>(a: T, b: T) => compareCodes(a.code, b.code);
 
 /** Lines of posted entries in the fiscal year of $1 (a period id). */
 const POSTED_IN_YEAR = `FROM app.journal_line l

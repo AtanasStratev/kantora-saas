@@ -23,6 +23,7 @@ import {
   type FsPosition,
   type FsRow,
   type FsUnit,
+  compareCodes,
 } from '@kantora/domain';
 import Decimal from 'decimal.js';
 import { DatabaseError, type Pool, type PoolClient } from 'pg';
@@ -445,7 +446,7 @@ async function readState(
       column: u.column,
       balance: u.balance.toFixed(2),
     }))
-    .sort((a, b) => a.code.localeCompare(b.code, 'bg', { numeric: true }));
+    .sort((a, b) => compareCodes(a.code, b.code));
 
   const unequal: FsState['checks']['unequal'] = [];
   const pairs = (vals: ReturnType<typeof evaluate>, column: 'current' | 'previous') => {
@@ -600,7 +601,7 @@ async function readMapping(
         line: a.line,
         reverse: a.reverse,
       }))
-      .sort((x, y) => x.code.localeCompare(y.code, 'bg', { numeric: true })),
+      .sort((x, y) => compareCodes(x.code, y.code)),
     options: { balance: await opts(tpl.balance.code), income: await opts(tpl.income.code) },
   };
 }

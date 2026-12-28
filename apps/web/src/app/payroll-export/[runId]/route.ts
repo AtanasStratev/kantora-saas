@@ -38,7 +38,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ runId: s
     if (!s) return fail(404, 'Няма такъв фиш.');
     table = slipTable(run, s, ctx.company.name);
   }
-  const body = q.data.format === 'xlsx' ? toXlsx(table) : await toPdf(table, new Date());
+  const body = q.data.format === 'xlsx' ? await toXlsx(table) : await toPdf(table, new Date());
   return new Response(body as BodyInit, {
     headers: {
       'Content-Type': MIME[q.data.format],

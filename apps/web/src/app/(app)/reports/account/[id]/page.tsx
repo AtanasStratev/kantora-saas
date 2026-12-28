@@ -1,8 +1,9 @@
-import { can, formatAmount, formatDate, formatQuantity, isRole } from '@kantora/domain';
+import { can, formatAmount, formatDate, formatQuantity, isRole, pageOf } from '@kantora/domain';
 import Decimal from 'decimal.js';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
+import { Pager } from '@/components/Pager';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { ExportLinks } from '@/components/ExportLinks';
@@ -14,7 +15,7 @@ export default async function AccountCardPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ from?: string; to?: string }>;
+  searchParams: Promise<{ from?: string; to?: string; page?: string }>;
 }) {
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
@@ -46,6 +47,8 @@ export default async function AccountCardPage({
     if (d.isZero()) return '0,00';
     return `${formatAmount(d.abs())} ${d.isPositive() ? 'Дт' : 'Кт'}`;
   };
+  const shown = pageOf(data.lines, sp.page);
+  const keep = { from: String(from), to: String(to) };
   const closing = data.closing;
   const unit = data.account.quantity_unit;
 
@@ -87,56 +90,60 @@ export default async function AccountCardPage({
           next="Сменете периода в оборотната ведомост."
         />
       ) : (
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
-              <th className="w-28 px-2 py-1 font-normal">Дата</th>
-              <th className="w-16 px-2 py-1 text-right font-normal">Статия</th>
-              <th className="px-2 py-1 font-normal">Основание</th>
-              <th className="w-32 px-2 py-1 text-right font-normal">Дебит</th>
-              <th className="w-32 px-2 py-1 text-right font-normal">Кредит</th>
-              <th className="w-36 px-2 py-1 text-right font-normal">Салдо</th>
-              {unit ? (
-                <>
-                  <th className="w-28 px-2 py-1 text-right font-normal">Кол-во, {unit}</th>
-                  <th className="w-28 px-2 py-1 text-right font-normal">Остатък, {unit}</th>
-                </>
-              ) : null}
-            </tr>
-          </thead>
-          <tbody>
-            {data.lines.map((l, i) => (
-              <tr key={`${l.entry_id}-${i}`} className="border-b border-line">
-                <td className="px-2 py-1 tabular-nums">{formatDate(l.entry_date)}</td>
-                <td className="px-2 py-1 text-right tabular-nums">
-                  <Link href={`/journal/${l.entry_id}`} className="text-accent underline">
-                    {l.number}
-                  </Link>
-                </td>
-                <td className="px-2 py-1">{l.description}</td>
-                <td className="px-2 py-1 text-right tabular-nums">
-                  {l.side === 'D' ? formatAmount(l.amount) : ''}
-                </td>
-                <td className="px-2 py-1 text-right tabular-nums">
-                  {l.side === 'C' ? formatAmount(l.amount) : ''}
-                </td>
-                <td className="px-2 py-1 text-right tabular-nums">{bal(l.running)}</td>
+        <>
+          <Pager of={shown} what="движения" keep={keep} />
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
+                <th className="w-28 px-2 py-1 font-normal">Дата</th>
+                <th className="w-16 px-2 py-1 text-right font-normal">Статия</th>
+                <th className="px-2 py-1 font-normal">Основание</th>
+                <th className="w-32 px-2 py-1 text-right font-normal">Дебит</th>
+                <th className="w-32 px-2 py-1 text-right font-normal">Кредит</th>
+                <th className="w-36 px-2 py-1 text-right font-normal">Салдо</th>
                 {unit ? (
                   <>
-                    <td className="px-2 py-1 text-right tabular-nums">
-                      {l.quantity === null
-                        ? '—'
-                        : formatQuantity(new Decimal(l.quantity).times(l.side === 'D' ? 1 : -1))}
-                    </td>
-                    <td className="px-2 py-1 text-right tabular-nums">
-                      {formatQuantity(l.running_quantity)}
-                    </td>
+                    <th className="w-28 px-2 py-1 text-right font-normal">Кол-во, {unit}</th>
+                    <th className="w-28 px-2 py-1 text-right font-normal">Остатък, {unit}</th>
                   </>
                 ) : null}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {shown.rows.map((l, i) => (
+                <tr key={`${l.entry_id}-${i}`} className="border-b border-line">
+                  <td className="px-2 py-1 tabular-nums">{formatDate(l.entry_date)}</td>
+                  <td className="px-2 py-1 text-right tabular-nums">
+                    <Link href={`/journal/${l.entry_id}`} className="text-accent underline">
+                      {l.number}
+                    </Link>
+                  </td>
+                  <td className="px-2 py-1">{l.description}</td>
+                  <td className="px-2 py-1 text-right tabular-nums">
+                    {l.side === 'D' ? formatAmount(l.amount) : ''}
+                  </td>
+                  <td className="px-2 py-1 text-right tabular-nums">
+                    {l.side === 'C' ? formatAmount(l.amount) : ''}
+                  </td>
+                  <td className="px-2 py-1 text-right tabular-nums">{bal(l.running)}</td>
+                  {unit ? (
+                    <>
+                      <td className="px-2 py-1 text-right tabular-nums">
+                        {l.quantity === null
+                          ? '—'
+                          : formatQuantity(new Decimal(l.quantity).times(l.side === 'D' ? 1 : -1))}
+                      </td>
+                      <td className="px-2 py-1 text-right tabular-nums">
+                        {formatQuantity(l.running_quantity)}
+                      </td>
+                    </>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Pager below of={shown} what="движения" keep={keep} />
+        </>
       )}
     </div>
   );

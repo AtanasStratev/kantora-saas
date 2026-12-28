@@ -3,9 +3,11 @@ import {
   lineQuantity,
   type EuroConversion,
   type EuroConversionClass,
+  compareCodes,
 } from '@kantora/domain';
 import Decimal from 'decimal.js';
 import type { Pool, PoolClient } from 'pg';
+import { insertJournalLines, type NewJournalLine } from './journal-lines';
 import type { ReportTenant } from './reports';
 import { withTenant } from './tenant';
 
@@ -145,7 +147,7 @@ async function readState(c: PoolClient): Promise<ConversionState | ConversionUna
     }))
     .sort(
       (a, b) =>
-        a.accountCode.localeCompare(b.accountCode, 'bg', { numeric: true }) ||
+        compareCodes(a.accountCode, b.accountCode) ||
         (a.documentNumber ?? '').localeCompare(b.documentNumber ?? ''),
     );
 
@@ -287,39 +289,29 @@ export async function runEuroConversion(
         p,
       ]),
     );
-    let n = 0;
-    const insert = (
+    const lines: NewJournalLine[] = [];
+    const add = (
       accountId: string,
       signed: Decimal,
       description: string,
-      opening: boolean,
       p?: ConversionPosition,
     ) => {
       const foreign = p && p.isCurrency && p.currency && p.currency !== 'EUR';
-      return c.query(
-        `INSERT INTO app.journal_line (office_id, company_id, entry_id, line_no, account_id, side, amount,
-                                       description, doc_currency, doc_amount, counterparty_id,
-                                       document_number, document_date, cost_object_id, is_opening, quantity)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
-        [
-          tenant.officeId,
-          tenant.companyId,
-          entryId,
-          ++n,
-          accountId,
-          signed.isNegative() ? 'C' : 'D',
-          signed.abs().toFixed(2),
-          description,
-          foreign ? p.currency : null,
-          foreign ? new Decimal(p.currencyBalance).abs().toFixed(2) : null,
-          p?.counterpartyId ?? null,
-          p?.documentNumber ?? null,
-          p?.documentDate ?? null,
-          p?.costObjectId ?? null,
-          opening,
-          p ? lineQuantity(p.quantity, signed.isNegative() ? 'C' : 'D') : null,
-        ],
-      );
+      const side = signed.isNegative() ? 'C' : 'D';
+      lines.push({
+        accountId,
+        side,
+        amount: signed.abs().toFixed(2),
+        description,
+        currency: foreign ? p.currency : null,
+        currencyAmount: foreign ? new Decimal(p.currencyBalance).abs().toFixed(2) : null,
+        counterpartyId: p?.counterpartyId,
+        documentNumber: p?.documentNumber,
+        documentDate: p?.documentDate,
+        costObjectId: p?.costObjectId,
+        opening: true,
+        quantity: p ? lineQuantity(p.quantity, side) : null,
+      });
     };
     for (const l of conv.lines) {
       const k = l.key;
@@ -333,34 +325,28 @@ export async function runEuroConversion(
         ]),
       );
       const bgn = new Decimal(p?.bgn ?? '0');
-      await insert(
+      add(
         k.accountId,
         new Decimal(l.eur),
         `Начално салдо: ${bgn.abs().toFixed(2).replace('.', ',')} лв. ${bgn.isNegative() ? 'Кт' : 'Дт'}`,
-        true,
         p,
       );
     }
     const equity = new Decimal(conv.equity);
     if (!equity.isZero()) {
-      await insert(
-        input.equityAccountId,
-        equity,
-        'Разлики от превалутиране на собствения капитал',
-        true,
-      );
+      add(input.equityAccountId, equity, 'Разлики от превалутиране на собствения капитал');
     }
     const result = new Decimal(conv.result);
     if (!result.isZero()) {
-      await insert(
+      add(
         result.isNegative() ? input.gainAccountId : input.lossAccountId,
         result,
         result.isNegative()
           ? 'Положителни разлики от превалутиране (ЗВЕРБ, чл. 48, ал. 4)'
           : 'Отрицателни разлики от превалутиране (ЗВЕРБ, чл. 48, ал. 4)',
-        true,
       );
     }
+    await insertJournalLines(c, entryId, lines);
     await c.query(
       `INSERT INTO app.euro_conversion_run (office_id, company_id, from_year_id, to_year_id, entry_id,
                                             gain_account_id, loss_account_id, equity_account_id, source)
@@ -383,6 +369,6 @@ export async function runEuroConversion(
     );
     const number = posted.rows[0]?.number;
     if (number === undefined) throw new Error('posting returned no number');
-    return { ok: true, entryId, number, lines: n };
+    return { ok: true, entryId, number, lines: lines.length };
   });
 }

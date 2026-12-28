@@ -65,8 +65,8 @@ describe('readXlsx', () => {
     expect(p.ignored).toEqual(['Указания']);
   });
 
-  it('reads our report export (inline strings, numeric amounts)', () => {
-    const bytes = toXlsx({
+  it('reads our report export (inline strings, numeric amounts)', async () => {
+    const bytes = await toXlsx({
       fileName: 'x',
       sheetName: 'Справка',
       title: 'Т',

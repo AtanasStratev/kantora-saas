@@ -138,7 +138,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ report: 
     return fail(404, 'Няма такава справка.');
   }
 
-  const body = q.data.format === 'xlsx' ? toXlsx(table) : await toPdf(table, new Date());
+  const body = q.data.format === 'xlsx' ? await toXlsx(table) : await toPdf(table, new Date());
   return new Response(body as BodyInit, {
     headers: {
       'Content-Type': MIME[q.data.format],

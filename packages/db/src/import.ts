@@ -1,10 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import {
   analyticsProblems,
   type ImportIssue,
   type ImportLine,
   type ParsedImport,
+  compareNames,
 } from '@kantora/domain';
 import { DatabaseError, type Pool } from 'pg';
+import { insertLinesOfEntries, type NewJournalLine } from './journal-lines';
 import type { ReportTenant } from './reports';
 import { withTenant } from './tenant';
 
@@ -51,6 +54,8 @@ const dbMessage = (err: unknown) =>
         ? 'Препратка към несъществуващ запис.'
         : err.message
     : null;
+
+const ENTRY_BATCH = 500;
 
 export async function applyImport(
   pool: Pool,
@@ -258,12 +263,28 @@ export async function applyImport(
         return { a, cpId, objId, errs };
       };
 
-      async function insertEntry(
+      const periods = (
+        await c.query<{ id: string; start: string; end: string }>(
+          `SELECT id, to_char(start_date, 'YYYY-MM-DD') AS start, to_char(end_date, 'YYYY-MM-DD') AS "end"
+             FROM app.period`,
+        )
+      ).rows;
+
+      type Ready = {
+        sheet: string;
+        firstRow: number;
+        lines: readonly ImportLine[];
+        entry: { date: string; description: string; opening: boolean; label: string };
+        periodId: string;
+        rows: NewJournalLine[];
+      };
+      /** Everything that can be checked without writing; null = reported. */
+      function prepare(
         sheet: string,
         firstRow: number,
         lines: readonly ImportLine[],
-        entry: { date: string; description: string; opening: boolean; label: string },
-      ): Promise<boolean> {
+        entry: Ready['entry'],
+      ): Ready | null {
         const resolved = lines.map(resolve);
         let bad = false;
         resolved.forEach((r, i) => {
@@ -277,7 +298,7 @@ export async function applyImport(
             );
           }
         });
-        if (bad) return false;
+        if (bad) return null;
         // Analytics the accounts need, with file rows (the database checks again).
         if (!entry.opening) {
           const missing = analyticsProblems(
@@ -304,85 +325,100 @@ export async function applyImport(
                 rowOf(m.message, lines, firstRow),
                 `${entry.label}: ${m.message.replace(/^Ред \d+: /, '')}`,
               );
-            return false;
+            return null;
           }
         }
-        const period = await c.query<{ id: string }>(
-          'SELECT id FROM app.period WHERE $1::date BETWEEN start_date AND end_date',
-          [entry.date],
-        );
-        const periodId = period.rows[0]?.id;
+        const periodId = periods.find((p) => p.start <= entry.date && entry.date <= p.end)?.id;
         if (!periodId) {
           add(
             sheet,
             firstRow,
             `${entry.label}: фирмата няма период за ${entry.date.split('-').reverse().join('.')}.`,
           );
-          return false;
+          return null;
         }
-        await c.query('SAVEPOINT entry');
+        return {
+          sheet,
+          firstRow,
+          lines,
+          entry,
+          periodId,
+          rows: lines.map((l, i) => ({
+            accountId: resolved[i]?.a?.id,
+            side: l.side,
+            amount: l.amount,
+            description: l.description,
+            counterpartyId: resolved[i]?.cpId,
+            documentNumber: l.documentNumber,
+            documentDate: l.documentDate,
+            costObjectId: resolved[i]?.objId,
+            currency: l.currency,
+            currencyAmount: l.currency ? l.currencyAmount : null,
+            opening: entry.opening,
+            quantity: l.quantity,
+          })),
+        };
+      }
+
+      /** Writes and posts the entries in this order; returns those the database accepted. */
+      async function insertEntries(ready: readonly Ready[]): Promise<Ready[]> {
+        if (ready.length === 0) return [];
+        await c.query('SAVEPOINT entries');
         try {
-          const e = await c.query<{ id: string }>(
-            `INSERT INTO app.journal_entry (office_id, company_id, period_id, entry_date, description,
+          const drafts = ready.map((r) => ({ id: randomUUID(), lines: r.rows, r }));
+          await c.query(
+            `INSERT INTO app.journal_entry (office_id, company_id, id, period_id, entry_date, description,
                                             created_by, import_run_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-            [officeId, companyId, periodId, entry.date, entry.description, tenant.userId, runId],
+             SELECT $1, $2, r.id, r.period_id, r.entry_date, r.description, $3, $4
+               FROM ROWS FROM (jsonb_to_recordset($5::jsonb) AS (
+                      id uuid, period_id uuid, entry_date date, description text)) WITH ORDINALITY AS r
+              ORDER BY r.ordinality`,
+            [
+              officeId,
+              companyId,
+              tenant.userId,
+              runId,
+              JSON.stringify(
+                drafts.map(({ id, r }) => ({
+                  id,
+                  period_id: r.periodId,
+                  entry_date: r.entry.date,
+                  description: r.entry.description,
+                })),
+              ),
+            ],
           );
-          const id = e.rows[0]?.id;
-          let n = 0;
-          for (const [i, l] of lines.entries()) {
-            const r = resolved[i];
-            await c.query(
-              `INSERT INTO app.journal_line (office_id, company_id, entry_id, line_no, account_id, side, amount,
-                                             description, counterparty_id, document_number, document_date,
-                                             cost_object_id, doc_currency, doc_amount, is_opening, quantity)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
-              [
-                officeId,
-                companyId,
-                id,
-                ++n,
-                r?.a?.id,
-                l.side,
-                l.amount,
-                l.description,
-                r?.cpId ?? null,
-                l.documentNumber,
-                l.documentDate,
-                r?.objId ?? null,
-                l.currency,
-                l.currency ? l.currencyAmount : null,
-                entry.opening,
-                l.quantity,
-              ],
-            );
-          }
-          await c.query(`UPDATE app.journal_entry SET status = 'posted' WHERE id = $1`, [id]);
-          await c.query('RELEASE SAVEPOINT entry');
-          return true;
+          await insertLinesOfEntries(c, drafts);
+          await c.query('SELECT app.post_entries($1)', [drafts.map((d) => d.id)]);
+          await c.query('RELEASE SAVEPOINT entries');
+          return [...ready];
         } catch (err) {
-          await c.query('ROLLBACK TO SAVEPOINT entry');
+          await c.query('ROLLBACK TO SAVEPOINT entries');
           const m = dbMessage(err);
           if (!m) throw err;
-          add(sheet, rowOf(m, lines, firstRow), `${entry.label}: ${m.replace(/^Ред \d+: /, '')}`);
-          return false;
+          const [only, second] = ready;
+          if (only && !second) {
+            const { sheet, lines, firstRow, entry } = only;
+            add(sheet, rowOf(m, lines, firstRow), `${entry.label}: ${m.replace(/^Ред \d+: /, '')}`);
+            return [];
+          }
+          // Something in the batch is refused: one by one, to say which and why.
+          const ok: Ready[] = [];
+          for (const r of ready) ok.push(...(await insertEntries([r])));
+          return ok;
         }
       }
 
       // 4. Opening balances: one entry on the first day of the year.
       if (parsed.opening.length && openingYear) {
         const first = parsed.opening[0];
-        const ok = await insertEntry(
-          first?.sheet ?? 'Начални салда',
-          first?.row ?? 0,
-          parsed.opening,
-          {
-            date: openingYear.start_date,
-            description: `Начални салда към ${openingYear.start_date.split('-').reverse().join('.')} (внос)`,
-            opening: true,
-            label: 'Начални салда',
-          },
-        );
+        const ready = prepare(first?.sheet ?? 'Начални салда', first?.row ?? 0, parsed.opening, {
+          date: openingYear.start_date,
+          description: `Начални салда към ${openingYear.start_date.split('-').reverse().join('.')} (внос)`,
+          opening: true,
+          label: 'Начални салда',
+        });
+        const ok = ready && (await insertEntries([ready])).length > 0;
         if (ok) summary.opening = { lines: parsed.opening.length, year: openingYear.year };
       }
 
@@ -390,18 +426,22 @@ export async function applyImport(
       const entries = [...parsed.entries].sort(
         (x, y) => x.date.localeCompare(y.date) || x.row - y.row,
       );
-      for (const e of entries) {
-        const ok = await insertEntry(e.lines[0]?.sheet ?? 'Статии', e.row, e.lines, {
-          date: e.date,
-          description: e.description,
-          opening: false,
-          label: `Статия ${e.key}`,
-        });
-        if (ok) {
-          summary.entries.posted++;
-          summary.entries.first ??= e.date;
-          summary.entries.last = e.date;
-        }
+      const ready = entries.flatMap(
+        (e) =>
+          prepare(e.lines[0]?.sheet ?? 'Статии', e.row, e.lines, {
+            date: e.date,
+            description: e.description,
+            opening: false,
+            label: `Статия ${e.key}`,
+          }) ?? [],
+      );
+      // In batches: one by one, 5 000 entries kept the audit log of the office for 66 s, and nobody
+      // else in the office could save (ADR-0070).
+      for (let i = 0; i < ready.length; i += ENTRY_BATCH) {
+        const posted = await insertEntries(ready.slice(i, i + ENTRY_BATCH));
+        summary.entries.posted += posted.length;
+        summary.entries.first ??= posted[0]?.entry.date ?? null;
+        summary.entries.last = posted.at(-1)?.entry.date ?? summary.entries.last;
       }
 
       if (issues.length > 0 || !opts.commit) throw new Rollback();
@@ -412,7 +452,7 @@ export async function applyImport(
   if (issues.length > 0) {
     return {
       ok: false,
-      issues: issues.sort((a, b) => a.sheet.localeCompare(b.sheet, 'bg') || a.row - b.row),
+      issues: issues.sort((a, b) => compareNames(a.sheet, b.sheet) || a.row - b.row),
       summary,
     };
   }
