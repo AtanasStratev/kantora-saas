@@ -9,7 +9,13 @@ VERSION=${1:?version}
 SETTINGS=${2:-/etc/kantora/server.env}
 STATE=${STATE_FILE:-/etc/kantora/release}
 PREVIOUS=$(cat "$STATE" 2>/dev/null || true)
-dc() { RELEASE=$1; shift; RELEASE=$RELEASE docker compose --env-file "$SETTINGS" -f compose.yml ${COMPOSE_EXTRA:+-f "$COMPOSE_EXTRA"} "$@"; }
+# On the server each version keeps its own files (ship.sh), so the previous one returns whole.
+dc() {
+  local version=$1 files=compose.yml
+  shift
+  [ ! -f "../$version/compose.yml" ] || files="../$version/compose.yml"
+  RELEASE=$version docker compose --env-file "$SETTINGS" -f "$files" ${COMPOSE_EXTRA:+-f "$COMPOSE_EXTRA"} "$@"
+}
 backrest() { dc "$VERSION" exec -T -u postgres postgres pgbackrest --stanza=kantora "$@"; }
 
 for image in web worker tools postgres; do
