@@ -20,6 +20,7 @@ export function ClosingForm({
   const [busy, setBusy] = useState(false);
   return (
     <form
+      method="post"
       className="flex flex-wrap items-end gap-3"
       onSubmit={(e) => {
         e.preventDefault();

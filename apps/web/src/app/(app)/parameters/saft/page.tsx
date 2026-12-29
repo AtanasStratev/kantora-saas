@@ -5,7 +5,7 @@ import {
   type SaftNomenclatureKind,
 } from '@kantora/domain';
 import { saftNomenclatureItems, saftNomenclatureSets, withTenant } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { EmptyState, inputClass } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';

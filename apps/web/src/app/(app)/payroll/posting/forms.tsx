@@ -28,6 +28,7 @@ export function PostingSettingsForm({
   const [busy, setBusy] = useState(false);
   return (
     <form
+      method="post"
       aria-label="Сметки за заплатите"
       onSubmit={(e) => {
         e.preventDefault();

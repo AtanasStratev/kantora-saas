@@ -42,7 +42,7 @@ export function NewCounterpartyForm() {
   }
 
   return (
-    <form ref={form} onSubmit={onSubmit} noValidate>
+    <form method="post" ref={form} onSubmit={onSubmit} noValidate>
       <ErrorText>{error}</ErrorText>
       <Field label="Наименование" id="cp-name" required autoComplete="off" autoFocus />
       <Field
@@ -88,7 +88,7 @@ export function NewCostObjectForm() {
   }
 
   return (
-    <form ref={form} onSubmit={onSubmit} noValidate>
+    <form method="post" ref={form} onSubmit={onSubmit} noValidate>
       <ErrorText>{error}</ErrorText>
       <Field label="Код" id="obj-code" required autoComplete="off" autoFocus />
       <Field label="Наименование" id="obj-name" required autoComplete="off" />
@@ -258,7 +258,7 @@ export function CounterpartySaftForm({
   }
 
   return (
-    <form onSubmit={onSubmit} noValidate className="max-w-md">
+    <form method="post" onSubmit={onSubmit} noValidate className="max-w-md">
       <ErrorText>{error}</ErrorText>
       <Field
         label="Населено място"

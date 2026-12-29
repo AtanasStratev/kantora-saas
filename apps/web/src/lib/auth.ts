@@ -3,10 +3,13 @@ import { hash, verify } from '@node-rs/argon2';
 import { betterAuth } from 'better-auth';
 import { nextCookies } from 'better-auth/next-js';
 import { twoFactor } from 'better-auth/plugins';
+import { panel } from '@kantora/db';
 import { Pool } from 'pg';
 import { authHooks } from './auth-events';
 import { COOKIE_PREFIX } from './cookies';
+import { panelPool } from './db';
 import { env } from './env';
+import { atPublicSite } from './connection-urls';
 import { sendMail, templates } from './mail';
 import { CLIENT_IP_HEADER } from './request-guard';
 import { logError } from './server-log';
@@ -33,6 +36,12 @@ const ARGON2 = {
 // Production limits; multiplied only in development/e2e (env.ts forbids it in production).
 const RL = env.AUTH_RATE_LIMIT_MULTIPLIER;
 
+/** A letter sent from the panel to someone of an office leads to the public site, not to the panel. */
+async function linkFor(userId: string, url: string): Promise<string> {
+  if (!panelPool || !env.PUBLIC_URL) return url;
+  return (await panel(panelPool, userId).isOperator()) ? url : atPublicSite(url, env.PUBLIC_URL);
+}
+
 export const auth = betterAuth({
   appName: 'Кантора',
   baseURL: env.BETTER_AUTH_URL,
@@ -58,7 +67,7 @@ export const auth = betterAuth({
       const protectedByCode = 'twoFactorEnabled' in user && user.twoFactorEnabled === true;
       await sendMail({
         to: user.email,
-        ...templates.resetPassword(user.name, url, protectedByCode),
+        ...templates.resetPassword(user.name, await linkFor(user.id, url), protectedByCode),
       });
     },
     resetPasswordTokenExpiresIn: 60 * 60,

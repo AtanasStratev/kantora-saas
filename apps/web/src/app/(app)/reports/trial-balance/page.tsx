@@ -1,6 +1,6 @@
 import { can, formatAmount, isRole } from '@kantora/domain';
 import Decimal from 'decimal.js';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { ExportLinks } from '@/components/ExportLinks';

@@ -169,6 +169,7 @@ export function PrefixMapForm({
   }
   return (
     <form
+      method="post"
       className="mb-4 rounded border border-line bg-surface-raised p-4"
       aria-label="Съпоставяне по начало на номера"
       onSubmit={(e) => {
@@ -261,6 +262,7 @@ export function CopyMappingForm({ companies }: { companies: { id: string; name: 
   const [note, setNote] = useState('');
   return (
     <form
+      method="post"
       className="mb-4 flex flex-wrap items-end gap-3"
       aria-label="Копиране от друга фирма"
       onSubmit={async (e) => {

@@ -1,0 +1,7 @@
+# Only for `pnpm test:server`: no test asks the real list of leaked passwords (ADR-0071).
+x-stand-in: &stand-in
+  environment: { NODE_OPTIONS: '--import=/check/pwned-stand-in.mjs' }
+  volumes: ['../tests/prod/pwned-stand-in.mjs:/check/pwned-stand-in.mjs:ro']
+services:
+  web: *stand-in
+  panel: *stand-in

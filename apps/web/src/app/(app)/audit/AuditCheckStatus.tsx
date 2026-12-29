@@ -1,6 +1,6 @@
 import { auditTime } from '@kantora/domain';
 import type { AuditCheck } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 
 /** Two missed nights: the background process is not running. */
 const STALE_MS = 49 * 60 * 60 * 1000;

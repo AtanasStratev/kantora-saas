@@ -1,5 +1,5 @@
 import { formatDate, matchScore, subscriptionLabel } from '@kantora/domain';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { z } from 'zod';
 import { Button, EmptyState, inputClass } from '@/components/ui';
 import { requirePanel } from '@/lib/panel';

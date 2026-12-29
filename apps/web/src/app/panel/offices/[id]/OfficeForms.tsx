@@ -53,6 +53,7 @@ function Form({
 }) {
   return (
     <form
+      method="post"
       noValidate
       onSubmit={(e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();

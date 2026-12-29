@@ -1,7 +1,7 @@
 import { can, formatAmount, isRole, PAYROLL_STATUS_LABEL } from '@kantora/domain';
 import { equalisationPeople, taxEqualisation, taxEqualisations } from '@kantora/db';
 import Decimal from 'decimal.js';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { Badge, Button, EmptyState, inputClass } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';

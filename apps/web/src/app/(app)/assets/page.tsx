@@ -8,7 +8,7 @@ import {
 } from '@kantora/domain';
 import { assetGroups, fixedAssets } from '@kantora/db';
 import Decimal from 'decimal.js';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { z } from 'zod';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';

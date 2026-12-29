@@ -7,7 +7,7 @@ import {
   PERSON_ID_LABEL,
 } from '@kantora/domain';
 import { employee, type Contract } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { notFound } from 'next/navigation';
 import { Badge, EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';

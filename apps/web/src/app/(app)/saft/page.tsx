@@ -21,7 +21,7 @@ import {
   type SaftFileLogRow,
   type SaftPeriodLock,
 } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { Button, EmptyState, Field } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';

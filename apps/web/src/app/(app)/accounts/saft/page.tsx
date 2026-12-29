@@ -1,6 +1,6 @@
 import { can, isRole, SAFT_ACCOUNT_TYPE_LABEL } from '@kantora/domain';
 import { saftMapping, saftReadinessFor, saftVersionOn, withTenant } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { Badge, EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';

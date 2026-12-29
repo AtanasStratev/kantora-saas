@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/components/Link';
 
 /** Also shown for a record the person has no access to: it does not say which of the two. */
 export function NotFoundView() {

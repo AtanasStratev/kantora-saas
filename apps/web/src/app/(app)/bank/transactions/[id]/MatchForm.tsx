@@ -205,6 +205,7 @@ export function MatchForm({
           Ръчно разнасяне
         </h2>
         <form
+          method="post"
           onSubmit={(e) => {
             e.preventDefault();
             submitManual();

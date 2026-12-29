@@ -39,7 +39,7 @@ export function MethodForm({ current, fixed }: { current: StockMethod | null; fi
     );
   }
   return (
-    <form onSubmit={onSubmit} noValidate>
+    <form method="post" onSubmit={onSubmit} noValidate>
       <fieldset disabled={fixed} className="mb-3 text-sm">
         <legend className="mb-2 font-semibold">Метод за оценка при изписване</legend>
         {STOCK_METHODS.map((m) => (
@@ -87,7 +87,12 @@ export function WarehouseForm() {
     router.refresh();
   }
   return (
-    <form onSubmit={onSubmit} noValidate className="flex flex-wrap items-end gap-2 text-sm">
+    <form
+      method="post"
+      onSubmit={onSubmit}
+      noValidate
+      className="flex flex-wrap items-end gap-2 text-sm"
+    >
       <div className="flex flex-col gap-1">
         <label htmlFor="wh-code">Код</label>
         <input
@@ -179,7 +184,7 @@ export function ItemForm({
     </div>
   );
   return (
-    <form onSubmit={onSubmit} noValidate key={v?.id ?? 'new'}>
+    <form method="post" onSubmit={onSubmit} noValidate key={v?.id ?? 'new'}>
       {row(
         'it-code',
         'Код на артикула',

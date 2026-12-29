@@ -1072,6 +1072,7 @@ function NewCounterpartyDialog({
             ЕИК се проверява само за брой цифри (9 или 13).
           </RD.Description>
           <form
+            method="post"
             className="flex flex-col gap-3"
             onSubmit={(e) => {
               e.preventDefault();
@@ -1215,6 +1216,7 @@ function SaveTemplateDialog({
             въвежда всеки път“.
           </RD.Description>
           <form
+            method="post"
             onSubmit={(e) => {
               e.preventDefault();
               setBusy(true);

@@ -32,6 +32,8 @@ test.describe('ledger, keyboard only', () => {
     page,
     context,
     playwright,
+    baseURL,
+    ignoreHTTPSErrors,
   }) => {
     test.setTimeout(300_000);
     const company = `Леджър ${randomBytes(3).toString('hex')} ООД`;
@@ -164,7 +166,8 @@ test.describe('ledger, keyboard only', () => {
     expect((await pdf.body()).subarray(0, 5).toString()).toBe('%PDF-');
     // Without a session the export answers with a redirect to the login page, no file.
     const anonymous = await playwright.request.newContext({
-      baseURL: 'http://localhost:3000',
+      ...(baseURL ? { baseURL } : {}),
+      ignoreHTTPSErrors: ignoreHTTPSErrors ?? false,
       storageState: { cookies: [], origins: [] },
     });
     const anon = await anonymous.get('/export/trial-balance?format=xlsx', { maxRedirects: 0 });

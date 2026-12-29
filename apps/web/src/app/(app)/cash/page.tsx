@@ -1,6 +1,6 @@
 import { can, CASH_ORDER_TITLE, formatAmount, formatDate, isRole } from '@kantora/domain';
 import { cashOrders } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
 import { pickDesk } from '@/lib/cash';
 import { getAppContext } from '@/lib/context';

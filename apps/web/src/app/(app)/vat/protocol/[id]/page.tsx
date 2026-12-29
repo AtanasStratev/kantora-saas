@@ -1,6 +1,6 @@
 import { can, formatAmount, formatDate, isRole, needsQuantity, vatTotals } from '@kantora/domain';
 import { vatProtocolDocument } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
 import { PrintButton } from '@/components/PrintButton';

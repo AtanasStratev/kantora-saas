@@ -1,5 +1,5 @@
 'use client';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { useState, type FormEvent } from 'react';
 import { Button, ErrorText, Field } from '@/components/ui';
 import { authClient, authErrorMessage } from '@/lib/auth-client';
@@ -40,7 +40,7 @@ export function ForgotPasswordForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} noValidate>
+    <form method="post" onSubmit={onSubmit} noValidate>
       <ErrorText>{error}</ErrorText>
       <p className="mb-3 text-sm text-fg-muted">
         Въведете имейла си. Ще получите връзка за нова парола. Двуфакторната защита остава.

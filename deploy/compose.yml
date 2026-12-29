@@ -1,0 +1,197 @@
+# The server (ADR-0073). Settings without secrets: /etc/kantora/server.env, or server.local.env for
+# the rehearsal on a development computer. Secrets: volumes made by `secrets`.
+name: kantora-server
+
+x-safe: &safe
+  restart: unless-stopped
+  security_opt: ['no-new-privileges:true']
+  logging: { driver: local, options: { max-size: 20m, max-file: '10' } }
+
+x-node: &node
+  <<: *safe
+  read_only: true
+  cap_drop: [ALL]
+  tmpfs: ['/tmp']
+
+x-site: &site
+  <<: *node
+  image: kantora/web:${RELEASE}
+  environment: &site-env
+    MAIL_FROM: ${MAIL_FROM}
+    FIELD_ENCRYPTION_CURRENT: v1
+    TRUSTED_PROXIES: 172.30.10.2/32
+    BETTER_AUTH_URL: https://${PUBLIC_HOST}${PORT_SUFFIX:-}
+  tmpfs: ['/tmp', '/srv/apps/web/.next/cache:uid=1000,gid=1000']
+  depends_on: { postgres: { condition: service_healthy } }
+  healthcheck:
+    test:
+      [
+        'CMD',
+        'node',
+        '-e',
+        "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+      ]
+    interval: 10s
+    timeout: 5s
+    retries: 6
+    start_period: 20s
+
+services:
+  proxy:
+    <<: *safe
+    image: traefik:v3.8
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    command:
+      - --global.checkNewVersion=false
+      - --global.sendAnonymousUsage=false
+      - --log.level=ERROR
+      # No access log: it would hold addresses of people and pages. Requests are in the log of the
+      # program, without personal data (ADR-0069).
+      - --accesslog=false
+      - --providers.file.filename=/etc/traefik/routes.yml
+      - --entryPoints.web.address=:80
+      - --entryPoints.web.http.redirections.entryPoint.to=websecure
+      - --entryPoints.web.http.redirections.entryPoint.scheme=https
+      - --entryPoints.websecure.address=:443
+      - --entryPoints.websecure.transport.respondingTimeouts.readTimeout=120s
+      - --certificatesResolvers.letsencrypt.acme.httpChallenge.entryPoint=web
+      - --certificatesResolvers.letsencrypt.acme.storage=/certificates/acme.json
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST}
+      PANEL_HOST: ${PANEL_HOST}
+      CERT_RESOLVER: ${CERT_RESOLVER:-}
+    volumes:
+      - ./proxy/routes.yml:/etc/traefik/routes.yml:ro
+      - certificates:/certificates
+    ports: ['${HTTP_PORT:-80}:80', '${HTTPS_PORT:-443}:443']
+    networks: { edge: { ipv4_address: 172.30.10.2 } }
+    mem_limit: 256m
+
+  web:
+    <<: *site
+    volumes: ['web_secrets:/run/kantora:ro']
+    networks: [edge, data]
+    mem_limit: 2g
+
+  panel:
+    <<: *site
+    environment:
+      <<: *site-env
+      BETTER_AUTH_URL: https://${PANEL_HOST}${PORT_SUFFIX:-}
+      PUBLIC_URL: https://${PUBLIC_HOST}${PORT_SUFFIX:-}
+    volumes: ['panel_secrets:/run/kantora:ro']
+    networks: [edge, data]
+    mem_limit: 512m
+
+  worker:
+    <<: *node
+    image: kantora/worker:${RELEASE}
+    volumes: ['worker_secrets:/run/kantora:ro']
+    depends_on: { postgres: { condition: service_healthy } }
+    networks: [data]
+    mem_limit: 512m
+
+  postgres:
+    <<: *safe
+    image: kantora/postgres:${RELEASE}
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/kantora/superuser_password
+      PGBACKREST_CONFIG_INCLUDE_PATH: /run/kantora/pgbackrest.d
+    volumes:
+      - database:/var/lib/postgresql/data
+      - copies:/var/lib/pgbackrest
+      - postgres_secrets:/run/kantora:ro
+    networks: [data, copies]
+    shm_size: 256m
+    mem_limit: 4g
+    stop_grace_period: 60s
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d kantora -h 127.0.0.1']
+      interval: 5s
+      timeout: 3s
+      retries: 24
+
+  # Only while there is no real mail: keeps every letter and sends none. Read through an SSH tunnel.
+  mail:
+    <<: *safe
+    profiles: [trial]
+    image: axllent/mailpit:v1.34.0
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: ['/tmp']
+    ports: ['127.0.0.1:${MAIL_UI_PORT:-8025}:8025']
+    networks: [edge]
+    mem_limit: 128m
+
+  tools:
+    <<: *node
+    restart: 'no'
+    profiles: [tools]
+    image: kantora/tools:${RELEASE}
+    volumes: ['tools_secrets:/run/kantora:ro']
+    networks: [data]
+
+  # A copy of the database as it was at a given minute, beside the real one (restore.sh).
+  restored:
+    <<: *safe
+    restart: 'no'
+    profiles: [tools]
+    image: kantora/postgres:${RELEASE}
+    user: postgres
+    entrypoint: ['bash', '-c']
+    command:
+      - >-
+        pgbackrest --stanza=kantora --type=time --target="$$TARGET" --target-action=promote restore
+        && exec postgres -c config_file=/etc/kantora/postgresql.conf -c archive_mode=off
+    environment:
+      TARGET: ${TARGET:-}
+      PGBACKREST_CONFIG_INCLUDE_PATH: /run/kantora/pgbackrest.d
+    volumes:
+      - restored:/var/lib/postgresql/data
+      - copies:/var/lib/pgbackrest
+      - postgres_secrets:/run/kantora:ro
+    networks: [copies]
+    shm_size: 256m
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'test "$$(psql -U postgres -d kantora -Atc "SELECT pg_is_in_recovery()")" = f',
+        ]
+      interval: 3s
+      timeout: 3s
+      retries: 200
+
+  secrets:
+    profiles: [tools]
+    image: kantora/postgres:${RELEASE}
+    entrypoint: ['bash', '/secrets.sh']
+    network_mode: none
+    volumes:
+      - ./secrets.sh:/secrets.sh:ro
+      - ca:/secrets/ca
+      - postgres_secrets:/secrets/postgres
+      - web_secrets:/secrets/web
+      - panel_secrets:/secrets/panel
+      - worker_secrets:/secrets/worker
+      - tools_secrets:/secrets/tools
+
+networks:
+  # The others get addresses from the upper half: .2 is the proxy, the only one we trust.
+  edge: { ipam: { config: [{ subnet: 172.30.10.0/24, ip_range: 172.30.10.128/25 }] } }
+  data: { internal: true }
+  copies: {}
+
+volumes:
+  database:
+  restored:
+  copies:
+  certificates:
+  ca:
+  postgres_secrets:
+  web_secrets:
+  panel_secrets:
+  worker_secrets:
+  tools_secrets:

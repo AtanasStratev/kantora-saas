@@ -49,7 +49,7 @@ export function NewAbsenceForm({ contractId }: { contractId: string }) {
     }),
   );
   return (
-    <form onSubmit={f.onSubmit} noValidate aria-label="Ново отсъствие">
+    <form method="post" onSubmit={f.onSubmit} noValidate aria-label="Ново отсъствие">
       <ErrorText>{f.error}</ErrorText>
       <div className="mb-3 flex flex-col gap-1">
         <label htmlFor={`${p}-kind`} className="text-xs text-fg-muted">
@@ -126,7 +126,7 @@ export function AnnualLeaveForm({
   const p = `al-${contractId.slice(0, 8)}`;
   const f = useForm((d) => saveAnnualLeave({ contractId, days: s(d, `${p}-days`) }));
   return (
-    <form onSubmit={f.onSubmit} noValidate aria-label="Годишен отпуск по договора">
+    <form method="post" onSubmit={f.onSubmit} noValidate aria-label="Годишен отпуск по договора">
       <ErrorText>{f.error}</ErrorText>
       <Field
         label="Платен годишен отпуск по договора (работни дни за година)"
@@ -154,7 +154,7 @@ export function EntitlementForm({ contractId }: { contractId: string }) {
     }),
   );
   return (
-    <form onSubmit={f.onSubmit} noValidate aria-label="Полагаем отпуск за година">
+    <form method="post" onSubmit={f.onSubmit} noValidate aria-label="Полагаем отпуск за година">
       <ErrorText>{f.error}</ErrorText>
       <Field label="Година" id={`${p}-year`} inputMode="numeric" maxLength={4} />
       <Field label="Полагаеми дни" id={`${p}-days`} inputMode="numeric" maxLength={3} />

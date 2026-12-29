@@ -1,6 +1,6 @@
 import { can, formatAmount, formatDate, isRole, PAGE_ROWS } from '@kantora/domain';
 import { carryForwardState, yearEndState } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';

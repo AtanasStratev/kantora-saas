@@ -118,6 +118,7 @@ export function AssetForm({
 
   return (
     <form
+      method="post"
       onSubmit={(e) => {
         e.preventDefault();
         void submit();

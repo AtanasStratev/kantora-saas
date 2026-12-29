@@ -1,6 +1,6 @@
 import { can, formatAmount, formatDate } from '@kantora/domain';
 import { stockMethod, stockMovements, withTenant } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { Badge, EmptyState } from '@/components/ui';
 import { appPool } from '@/lib/db';
 import { periodLabel } from '@/lib/period';

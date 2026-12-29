@@ -1,6 +1,6 @@
 import { can, formatAmount, formatDate, isRole, type FsRow } from '@kantora/domain';
 import { financialStatements, type FsStatement } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { ExportLinks } from '@/components/ExportLinks';
 import { Button, EmptyState, inputClass } from '@/components/ui';
 import { getAppContext } from '@/lib/context';

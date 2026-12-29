@@ -1,6 +1,6 @@
 import { can, formatAmount, isRole } from '@kantora/domain';
 import { corporateTaxState } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { ExportLinks } from '@/components/ExportLinks';
 import { EmptyState } from '@/components/ui';
 import { corporateTaxRows, DIFFERENCE_LABEL } from '@/lib/corporate-tax';

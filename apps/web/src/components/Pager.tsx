@@ -1,5 +1,5 @@
 import type { Page } from '@kantora/domain';
-import Link from 'next/link';
+import Link from '@/components/Link';
 
 /**
  * Which rows of a long table are shown and links to the others (ADR-0070). Plain links: Tab

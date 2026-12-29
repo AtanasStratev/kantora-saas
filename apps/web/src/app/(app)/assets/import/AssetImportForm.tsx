@@ -1,6 +1,6 @@
 'use client';
 import { formatAmount } from '@kantora/domain';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 import { Button, ErrorText, Field, Kbd, inputClass } from '@/components/ui';

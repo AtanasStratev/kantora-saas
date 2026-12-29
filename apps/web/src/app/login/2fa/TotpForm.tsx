@@ -28,7 +28,7 @@ export function TotpForm({ next }: { next: string }) {
   }
 
   return (
-    <form onSubmit={onSubmit} noValidate>
+    <form method="post" onSubmit={onSubmit} noValidate>
       <ErrorText>{error}</ErrorText>
       <Field
         label={useBackup ? 'Резервен код' : 'Код от приложението'}

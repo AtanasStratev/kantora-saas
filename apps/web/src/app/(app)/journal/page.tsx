@@ -1,5 +1,5 @@
 import { can, formatAmount, formatDate, isRole, pageOf } from '@kantora/domain';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { Pager } from '@/components/Pager';
 import { Badge, EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';

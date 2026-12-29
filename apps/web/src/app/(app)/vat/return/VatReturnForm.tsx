@@ -67,6 +67,7 @@ export function VatReturnForm({ initial, submitter }: { initial: View; submitter
 
   return (
     <form
+      method="post"
       onSubmit={(e) => {
         e.preventDefault();
         recompute();

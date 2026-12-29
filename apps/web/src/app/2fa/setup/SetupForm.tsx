@@ -43,7 +43,7 @@ export function SetupForm({ next }: { next: string }) {
 
   if (!step) {
     return (
-      <form onSubmit={start} noValidate>
+      <form method="post" onSubmit={start} noValidate>
         <ErrorText>{error}</ErrorText>
         <Field
           label="Потвърдете паролата си"
@@ -61,7 +61,7 @@ export function SetupForm({ next }: { next: string }) {
   }
 
   return (
-    <form onSubmit={confirm} noValidate>
+    <form method="post" onSubmit={confirm} noValidate>
       <ErrorText>{error}</ErrorText>
       <TotpEnrollment value={step} />
       <Button type="submit" disabled={busy}>

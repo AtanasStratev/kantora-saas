@@ -28,7 +28,7 @@ export function NewCashDeskForm({ accounts }: { accounts: { id: string; label: s
     router.refresh();
   }
   return (
-    <form ref={form} onSubmit={onSubmit} noValidate>
+    <form method="post" ref={form} onSubmit={onSubmit} noValidate>
       <ErrorText>{error}</ErrorText>
       <Field label="Наименование на касата" id="desk-name" required autoComplete="off" />
       <div className="mb-3 flex flex-col gap-1 text-sm">

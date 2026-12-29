@@ -157,6 +157,7 @@ export function DisposalForm({
 
   return (
     <form
+      method="post"
       className="rounded border border-line bg-surface-raised p-4"
       aria-label="Отписване на актива"
       onSubmit={(e) => {

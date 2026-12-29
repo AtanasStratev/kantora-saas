@@ -56,7 +56,7 @@ export function ChangePassword() {
 
   return (
     <Panel title="Смяна на парола">
-      <form onSubmit={onSubmit} noValidate>
+      <form method="post" onSubmit={onSubmit} noValidate>
         <ErrorText>{error}</ErrorText>
         {done ? <Done>Паролата е сменена. Другите устройства излязоха.</Done> : null}
         <Field
@@ -128,7 +128,7 @@ export function NewPhone() {
   return (
     <Panel title="Нов телефон за кодовете">
       {step ? (
-        <form onSubmit={finish} noValidate>
+        <form method="post" onSubmit={finish} noValidate>
           <ErrorText>{error}</ErrorText>
           <TotpEnrollment value={step} />
           <Button type="submit" disabled={busy}>
@@ -146,7 +146,7 @@ export function NewPhone() {
           </Button>
         </form>
       ) : (
-        <form onSubmit={start} noValidate>
+        <form method="post" onSubmit={start} noValidate>
           <ErrorText>{error}</ErrorText>
           {done ? <Done>Кодовете са на новия телефон. Старите кодове вече не работят.</Done> : null}
           <Field

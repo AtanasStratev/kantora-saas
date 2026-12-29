@@ -6,3 +6,5 @@ node_modules/
 coverage/
 apps/web/next-env.d.ts
 .next/
+# A template, not plain YAML
+deploy/proxy/routes.yml

@@ -97,7 +97,7 @@ export function SaftProfileForm({
   }
 
   return (
-    <form onSubmit={onSubmit} noValidate>
+    <form method="post" onSubmit={onSubmit} noValidate>
       <ErrorText>{error}</ErrorText>
       <fieldset className="mb-2 grid gap-x-4 sm:grid-cols-2" disabled={!canEdit}>
         <legend className="mb-2 text-sm font-semibold">Адрес на управление</legend>

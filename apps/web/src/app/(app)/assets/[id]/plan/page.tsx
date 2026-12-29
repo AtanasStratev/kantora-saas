@@ -12,7 +12,7 @@ import {
 } from '@kantora/domain';
 import { assetPlans, type FixedAssetChange } from '@kantora/db';
 import Decimal from 'decimal.js';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
 import { EmptyState } from '@/components/ui';

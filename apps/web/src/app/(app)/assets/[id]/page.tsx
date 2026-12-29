@@ -1,6 +1,6 @@
 import { can, formatDate, isRole } from '@kantora/domain';
 import { fixedAsset } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
 import { EmptyState } from '@/components/ui';

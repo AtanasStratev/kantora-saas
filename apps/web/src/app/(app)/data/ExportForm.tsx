@@ -57,7 +57,7 @@ export function ExportForm({
   }
 
   return (
-    <form onSubmit={submit} className="max-w-md">
+    <form method="post" onSubmit={submit} className="max-w-md">
       <Select
         label="Какво да съдържа"
         options={[

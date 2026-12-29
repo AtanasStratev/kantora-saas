@@ -1,6 +1,6 @@
 import { can, isRole, VIES_COUNTRIES } from '@kantora/domain';
 import { changeableProtocols, withTenant } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';

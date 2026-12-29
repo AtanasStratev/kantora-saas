@@ -1,6 +1,6 @@
 import { ROLE_LABEL, isRole } from '@kantora/domain';
 import { headers } from 'next/headers';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { redirect } from 'next/navigation';
 import { Card } from '@/components/ui';
 import { auth } from '@/lib/auth';

@@ -1,6 +1,6 @@
 import { can, DISPOSAL_KIND_LABEL, formatAmount, formatDate, isRole } from '@kantora/domain';
 import { assetDisposals, assetSettings, disposalPreview, fixedAsset } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
 import { EmptyState } from '@/components/ui';

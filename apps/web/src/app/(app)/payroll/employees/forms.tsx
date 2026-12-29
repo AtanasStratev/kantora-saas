@@ -91,7 +91,7 @@ export function NewEmployeeForm() {
     (id) => router.push(`/payroll/employees/${id}`),
   );
   return (
-    <form onSubmit={f.onSubmit} noValidate aria-label="Нов служител">
+    <form method="post" onSubmit={f.onSubmit} noValidate aria-label="Нов служител">
       <ErrorText>{f.error}</ErrorText>
       <Field label="Име, презиме, фамилия" id="em-name" required autoComplete="off" autoFocus />
       <Select
@@ -158,6 +158,7 @@ export function EditEmployeeForm({
   );
   return (
     <form
+      method="post"
       onSubmit={f.onSubmit}
       noValidate
       aria-label="Лични данни"
@@ -252,7 +253,7 @@ export function PayrollSettingsForm({
     },
   );
   return (
-    <form onSubmit={f.onSubmit} noValidate aria-label="Настройки за ТРЗ">
+    <form method="post" onSubmit={f.onSubmit} noValidate aria-label="Настройки за ТРЗ">
       <ErrorText>{f.error}</ErrorText>
       <Field
         label="Основна икономическа дейност (ред в закона за бюджета на ДОО)"
@@ -312,7 +313,7 @@ export function NewContractForm({ employeeId }: { employeeId: string }) {
     },
   );
   return (
-    <form ref={form} onSubmit={f.onSubmit} noValidate aria-label="Нов договор">
+    <form method="post" ref={form} onSubmit={f.onSubmit} noValidate aria-label="Нов договор">
       <ErrorText>{f.error}</ErrorText>
       <Select
         id="nc-kind"
@@ -363,7 +364,7 @@ export function NewTermForm({ contractId }: { contractId: string }) {
     }),
   );
   return (
-    <form onSubmit={f.onSubmit} noValidate aria-label="Допълнително споразумение">
+    <form method="post" onSubmit={f.onSubmit} noValidate aria-label="Допълнително споразумение">
       <ErrorText>{f.error}</ErrorText>
       <Field label="В сила от" id={`${prefix}-from`} type="date" />
       <Field label="Номер на споразумението" id={`${prefix}-no`} autoComplete="off" />
@@ -381,7 +382,7 @@ export function EndContractForm({ contractId }: { contractId: string }) {
     endContract({ contractId, date: s(d, `${prefix}-date`), basis: s(d, `${prefix}-basis`) }),
   );
   return (
-    <form onSubmit={f.onSubmit} noValidate aria-label="Прекратяване на договора">
+    <form method="post" onSubmit={f.onSubmit} noValidate aria-label="Прекратяване на договора">
       <ErrorText>{f.error}</ErrorText>
       <Field label="Прекратен на" id={`${prefix}-date`} type="date" />
       <Field

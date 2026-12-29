@@ -89,6 +89,7 @@ export function CashOrderForm({
 
   return (
     <form
+      method="post"
       onSubmit={(e) => {
         e.preventDefault();
         submit();

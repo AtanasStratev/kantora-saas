@@ -11,7 +11,14 @@ export default tseslint.config(
     rules: { '@typescript-eslint/no-non-null-assertion': 'off' },
   },
   {
-    files: ['scripts/**/*.mjs', 'tests/prod/*.mjs'],
+    files: ['apps/web/src/**/*.tsx'],
+    ignores: ['apps/web/src/components/Link.tsx'],
+    rules: {
+      'no-restricted-imports': ['error', { name: 'next/link', message: 'Use @/components/Link.' }],
+    },
+  },
+  {
+    files: ['scripts/**/*.mjs', 'tests/prod/*.mjs', 'tests/server/*.mjs', 'deploy/*.mjs'],
     languageOptions: {
       globals: {
         process: 'readonly',

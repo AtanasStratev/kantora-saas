@@ -1,0 +1,19 @@
+# Only what the images need: never secrets, data or local results.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!apps
+!packages
+!db/migrations
+!scripts/panel-operator.mjs
+!deploy
+**/node_modules
+**/.next
+**/dist
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+**/*.test.ts
+**/*.seed.ts

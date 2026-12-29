@@ -17,7 +17,7 @@ import {
   type ProtocolTreatment,
   type VatChargeBasis,
 } from '@kantora/domain';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { Button, ErrorText, Kbd, inputClass } from '@/components/ui';

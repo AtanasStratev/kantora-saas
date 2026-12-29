@@ -30,6 +30,7 @@ export function ProtocolNumberForm({
   }
   return (
     <form
+      method="post"
       className="max-w-xs"
       onSubmit={(e) => {
         e.preventDefault();

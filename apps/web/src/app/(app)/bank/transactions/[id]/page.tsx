@@ -7,7 +7,7 @@ import {
   isRole,
 } from '@kantora/domain';
 import { matchScreen } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
 import { Badge, EmptyState } from '@/components/ui';

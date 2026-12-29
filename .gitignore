@@ -6,6 +6,7 @@ coverage/
 playwright-report/
 test-results/
 test-results-prod/
+test-results-server/
 *.tsbuildinfo
 .env
 .env.*

@@ -211,7 +211,7 @@ function InviteForm({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <form onSubmit={onSubmit} noValidate>
+    <form method="post" onSubmit={onSubmit} noValidate>
       <ErrorText>{error}</ErrorText>
       <Field label="Имейл" id="invite-email" type="email" autoComplete="off" required />
       <Select

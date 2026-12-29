@@ -1,6 +1,6 @@
 import { can } from '@kantora/domain';
 import { stockItems, stockMethod, warehouses, withTenant } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
 import { appPool } from '@/lib/db';
 import { loadAccounts, loadCounterparties } from '@/lib/ledger-data';

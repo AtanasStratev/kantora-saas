@@ -33,6 +33,7 @@ export function VatSettingsForm({
   const [busy, setBusy] = useState(false);
   return (
     <form
+      method="post"
       onSubmit={(e) => {
         e.preventDefault();
         setBusy(true);

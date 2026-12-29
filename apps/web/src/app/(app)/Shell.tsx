@@ -2,7 +2,7 @@
 import * as RD from '@radix-ui/react-dialog';
 import { can, formatDate, isRole, matchScore, subscriptionNotice } from '@kantora/domain';
 import { Command } from 'cmdk';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Badge, Kbd } from '@/components/ui';

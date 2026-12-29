@@ -25,7 +25,7 @@ export function CreateOfficeForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} noValidate className="mb-4">
+    <form method="post" onSubmit={onSubmit} noValidate className="mb-4">
       <ErrorText>{error}</ErrorText>
       <Field label="Име на кантората" id="office" required autoFocus defaultValue={suggested} />
       <Button type="submit" disabled={busy}>

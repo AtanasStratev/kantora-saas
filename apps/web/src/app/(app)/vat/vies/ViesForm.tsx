@@ -86,6 +86,7 @@ export function ViesForm({
   return (
     <div>
       <form
+        method="post"
         className="mb-6"
         onSubmit={(e) => {
           e.preventDefault();
@@ -136,6 +137,7 @@ export function ViesForm({
 
       {hasRows ? (
         <form
+          method="post"
           onSubmit={(e) => {
             e.preventDefault();
             download();

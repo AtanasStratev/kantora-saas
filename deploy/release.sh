@@ -1,0 +1,36 @@
+#!/bin/bash
+# Puts a version on the server (docs/runbooks/server.md). Its images are already loaded.
+#   deploy/release.sh <version> [file with the settings]
+# Before the change: a copy of the database. If the new version does not start healthy, the
+# previous one comes back; the migrations stay, so each must also work with the version before it.
+set -euo pipefail
+cd "$(dirname "$0")"
+VERSION=${1:?version}
+SETTINGS=${2:-/etc/kantora/server.env}
+STATE=${STATE_FILE:-/etc/kantora/release}
+PREVIOUS=$(cat "$STATE" 2>/dev/null || true)
+dc() { RELEASE=$1; shift; RELEASE=$RELEASE docker compose --env-file "$SETTINGS" -f compose.yml ${COMPOSE_EXTRA:+-f "$COMPOSE_EXTRA"} "$@"; }
+backrest() { dc "$VERSION" exec -T -u postgres postgres pgbackrest --stanza=kantora "$@"; }
+
+for image in web worker tools postgres; do
+  docker image inspect "kantora/$image:$VERSION" > /dev/null || { echo "Missing image: $image"; exit 1; }
+done
+
+dc "$VERSION" run --rm -T secrets
+# While the database is changed, only it runs: the old program must not meet a half-done change.
+[ -z "$PREVIOUS" ] || dc "$PREVIOUS" stop web panel worker
+dc "$VERSION" up -d --wait postgres
+backrest stanza-create
+backrest --type=$([ -z "$PREVIOUS" ] && echo full || echo incr) backup
+
+start() { dc "$1" up -d --wait --wait-timeout 120 --remove-orphans; }
+if dc "$VERSION" run --rm -T tools && start "$VERSION"; then
+  echo "$VERSION" > "$STATE"
+  echo "Version $VERSION works."
+else
+  echo "Version $VERSION did not start."
+  if [ -n "$PREVIOUS" ]; then
+    start "$PREVIOUS" && echo "Version $PREVIOUS is back."
+  fi
+  exit 1
+fi

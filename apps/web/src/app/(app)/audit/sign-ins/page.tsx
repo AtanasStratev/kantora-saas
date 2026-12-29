@@ -1,6 +1,6 @@
 import { can, isRole } from '@kantora/domain';
 import { signInEvents, withTenant } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { z } from 'zod';
 import { SignInEvents } from '@/components/SignInEvents';
 import { Button, EmptyState, inputClass } from '@/components/ui';

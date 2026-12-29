@@ -1,6 +1,6 @@
 import { can, formatAmount, formatDate, formatQuantity, isRole, pageOf } from '@kantora/domain';
 import Decimal from 'decimal.js';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
 import { Pager } from '@/components/Pager';

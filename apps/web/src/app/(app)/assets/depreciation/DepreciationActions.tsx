@@ -25,6 +25,7 @@ export function AccrueButton({ periodId, label }: { periodId: string; label: str
 
   return (
     <form
+      method="post"
       className="rounded border border-line bg-surface-raised p-4"
       onSubmit={(e) => {
         e.preventDefault();

@@ -49,6 +49,7 @@ export function ChangeForm({ assetId, hasTax }: { assetId: string; hasTax: boole
 
   return (
     <form
+      method="post"
       className="rounded border border-line bg-surface-raised p-4"
       aria-label="Нова промяна"
       onSubmit={(e) => {

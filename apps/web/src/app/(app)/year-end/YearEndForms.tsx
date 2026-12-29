@@ -55,6 +55,7 @@ export function MarkByPrefix() {
   }
   return (
     <form
+      method="post"
       className="mb-3 flex flex-wrap items-end gap-2"
       aria-label="Отбелязване по номер"
       onSubmit={(e) => {
@@ -146,6 +147,7 @@ export function CloseYearForm({
   }
   return (
     <form
+      method="post"
       className="rounded border border-line bg-surface-raised p-4"
       aria-label="Приключване на годината"
       onSubmit={(e) => {

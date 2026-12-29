@@ -81,6 +81,7 @@ export function EqualisationInputForm({
   }
   return (
     <form
+      method="post"
       onSubmit={onSubmit}
       noValidate
       aria-label={`Данни за изравняването: ${name}`}
@@ -189,7 +190,13 @@ export function CalculateEqualisationForm({
     router.refresh();
   }
   return (
-    <form onSubmit={onSubmit} noValidate aria-label="Изчисляване на изравняването" className="mb-4">
+    <form
+      method="post"
+      onSubmit={onSubmit}
+      noValidate
+      aria-label="Изчисляване на изравняването"
+      className="mb-4"
+    >
       <ErrorText>{error}</ErrorText>
       {problems.length > 0 ? (
         <ul className="mb-3 list-disc pl-5 text-sm text-negative" aria-label="Пречки">

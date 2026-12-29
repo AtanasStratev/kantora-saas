@@ -29,7 +29,7 @@ export function NewCompanyForm() {
   }
 
   return (
-    <form ref={form} onSubmit={onSubmit} noValidate>
+    <form method="post" ref={form} onSubmit={onSubmit} noValidate>
       <ErrorText>{error}</ErrorText>
       <Field label="Наименование" id="company-name" required autoComplete="off" />
       <Field

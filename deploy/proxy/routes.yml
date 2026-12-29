@@ -1,0 +1,51 @@
+# What the internet may ask for (ADR-0073). Read by Traefik as a template: the names of the sites
+# and the certificate service come from the environment.
+{{- $public := env "PUBLIC_HOST" }}
+{{- $panel := env "PANEL_HOST" }}
+{{- $acme := env "CERT_RESOLVER" }}
+http:
+  routers:
+    public:
+      rule: 'Host(`{{ $public }}`) && !Method(`TRACE`) && !Method(`CONNECT`)'
+      entryPoints: [websecure]
+      service: web
+      middlewares: [rate, open]
+      tls: { options: strict{{ if $acme }}, certResolver: {{ $acme }}{{ end }} }
+    # Only the pages of the panel and those for signing in: nothing of the accounting.
+    panel:
+      rule: >-
+        Host(`{{ $panel }}`) && !Method(`TRACE`) && !Method(`CONNECT`) &&
+        (Path(`/`) || PathRegexp(`^/(panel|login|2fa|forgot-password|reset-password|health|_next|api/auth)(/|$)`))
+      entryPoints: [websecure]
+      service: panel
+      middlewares: [rate, open]
+      tls: { options: strict{{ if $acme }}, certResolver: {{ $acme }}{{ end }} }
+    # Files of the program: the same for everyone and cheap, so they are not counted.
+    files:
+      rule: '(Host(`{{ $public }}`) || Host(`{{ $panel }}`)) && Method(`GET`) && PathPrefix(`/_next/static/`)'
+      priority: 1000
+      entryPoints: [websecure]
+      service: web
+      tls: { options: strict{{ if $acme }}, certResolver: {{ $acme }}{{ end }} }
+  middlewares:
+    # Per address; a whole office may be behind one.
+    rate:
+      rateLimit: { average: 50, burst: 300 }
+    open:
+      inFlightReq: { amount: 100 }
+  services:
+    web:
+      loadBalancer: { servers: [{ url: 'http://web:3000' }] }
+    panel:
+      loadBalancer: { servers: [{ url: 'http://panel:3000' }] }
+tls:
+  options:
+    strict:
+      minVersion: VersionTLS12
+      cipherSuites:
+        - TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+        - TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+        - TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+        - TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+        - TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
+        - TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256

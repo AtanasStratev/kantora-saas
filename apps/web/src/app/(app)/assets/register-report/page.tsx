@@ -1,6 +1,6 @@
 import { can, formatAmount, formatDate, isRole } from '@kantora/domain';
 import { assetRegister } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { ExportLinks } from '@/components/ExportLinks';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';

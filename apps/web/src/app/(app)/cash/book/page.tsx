@@ -1,6 +1,6 @@
 import { can, cashColumn, formatAmount, formatDate, isRole } from '@kantora/domain';
 import { cashBookReport } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { PrintButton } from '@/components/PrintButton';
 import { EmptyState } from '@/components/ui';
 import { pickDesk } from '@/lib/cash';

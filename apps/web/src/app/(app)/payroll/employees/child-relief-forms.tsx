@@ -27,7 +27,12 @@ export function ChildReliefForm({ employeeId }: { employeeId: string }) {
     }
   }
   return (
-    <form onSubmit={onSubmit} noValidate aria-label="Декларация за облекчение за деца">
+    <form
+      method="post"
+      onSubmit={onSubmit}
+      noValidate
+      aria-label="Декларация за облекчение за деца"
+    >
       <Field label="Дата на декларацията" id="cr-date" type="date" required />
       <div className="mb-3 flex flex-col gap-1 text-xs text-fg-muted">
         <label htmlFor="cr-children">Ненавършили пълнолетие деца</label>

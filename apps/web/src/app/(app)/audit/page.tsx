@@ -14,7 +14,7 @@ import {
   compareNames,
 } from '@kantora/domain';
 import { auditLog, lastAuditCheck, withTenant, type AuditFilter, type AuditRow } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { z } from 'zod';
 import { Button, EmptyState, inputClass } from '@/components/ui';
 import { getAppContext } from '@/lib/context';

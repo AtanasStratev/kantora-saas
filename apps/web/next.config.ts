@@ -23,6 +23,19 @@ const config: NextConfig = {
   // its .wasm file next to itself and runs it in a worker thread (ADR-0060).
   serverExternalPackages: ['@node-rs/argon2', 'pg', 'pdfkit', 'xmllint-wasm'],
   poweredByHeader: false,
+  // The container image (deploy/Dockerfile) takes only the files the server needs.
+  ...(process.env.NEXT_STANDALONE === '1'
+    ? {
+        output: 'standalone' as const,
+        outputFileTracingRoot: resolve(process.cwd(), '../..'),
+        // Read from disk by lib/export/pdf.ts, which the tracing cannot see.
+        outputFileTracingIncludes: {
+          '/**': [
+            './node_modules/dejavu-fonts-ttf/{package.json,ttf/DejaVuSans.ttf,ttf/DejaVuSans-Bold.ttf}',
+          ],
+        },
+      }
+    : {}),
   // `next dev` prints the arguments of server actions, with what was typed in the form.
   logging: { serverFunctions: false },
   // Project rules for AI assistants live in the root CLAUDE.md, not in a generated file.

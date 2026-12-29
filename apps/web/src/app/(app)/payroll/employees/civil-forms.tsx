@@ -39,7 +39,7 @@ export function NewCivilPaymentForm({ contractId }: { contractId: string }) {
     router.refresh();
   }
   return (
-    <form onSubmit={onSubmit} noValidate aria-label="Ново плащане">
+    <form method="post" onSubmit={onSubmit} noValidate aria-label="Ново плащане">
       <ErrorText>{error}</ErrorText>
       <Field label="Дата на плащането" id={`${p}-date`} type="date" />
       <Field label="Брутна сума (€)" id={`${p}-amount`} inputMode="decimal" autoComplete="off" />

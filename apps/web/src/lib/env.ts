@@ -1,5 +1,6 @@
 import 'server-only';
 import { z } from 'zod';
+import { isHttps, isPrivateDatabaseUrl, isPrivateMailUrl } from './connection-urls';
 
 /** The development keys published in .env.example (ADR-0024): refused in production. */
 const DEV_FIELD_KEYS = [
@@ -17,6 +18,9 @@ const Env = z
     // without it the pages of the panel do not exist.
     PANEL_DATABASE_URL: z.string().default(''),
     BETTER_AUTH_URL: z.url(),
+    // Only for the process of the panel: the address of the public site, for links in the letters
+    // to people of an office. Empty: the same as BETTER_AUTH_URL.
+    PUBLIC_URL: z.union([z.literal(''), z.url()]).default(''),
     BETTER_AUTH_SECRET: z.string().min(32, 'BETTER_AUTH_SECRET must be at least 32 characters'),
     // Development/e2e only: multiplies the auth rate limits so repeated test runs do not
     // lock themselves out. Production refuses to start with anything but 1.
@@ -58,6 +62,23 @@ const Env = z
     },
     { message: 'BETTER_AUTH_URL must be https in production' },
   )
+  .refine((e) => e.NODE_ENV !== 'production' || e.PUBLIC_URL === '' || isHttps(e.PUBLIC_URL), {
+    message: 'PUBLIC_URL must be https in production',
+  })
+  .refine((e) => e.NODE_ENV !== 'production' || (e.PANEL_DATABASE_URL === '') === !e.PUBLIC_URL, {
+    message: 'PUBLIC_URL and PANEL_DATABASE_URL are set together in production',
+  })
+  .refine(
+    (e) =>
+      e.NODE_ENV !== 'production' ||
+      [e.APP_DATABASE_URL, e.AUTH_DATABASE_URL, e.PANEL_DATABASE_URL].every(
+        (u) => u === '' || isPrivateDatabaseUrl(u),
+      ),
+    { message: 'Database connections must use sslmode=verify-full in production' },
+  )
+  .refine((e) => e.NODE_ENV !== 'production' || isPrivateMailUrl(e.SMTP_URL), {
+    message: 'SMTP_URL must be smtps:// in production',
+  })
   .refine((e) => e.NODE_ENV !== 'production' || !e.BETTER_AUTH_SECRET.startsWith('dev_only'), {
     message: 'The development secret must not be used in production',
   })
@@ -80,6 +101,7 @@ const BUILD_PLACEHOLDERS: Env = {
   AUTH_DATABASE_URL: 'postgres://build-placeholder.invalid/none',
   PANEL_DATABASE_URL: '',
   BETTER_AUTH_URL: 'http://build-placeholder.invalid',
+  PUBLIC_URL: '',
   BETTER_AUTH_SECRET: 'build-phase-placeholder-not-a-secret-0000',
   AUTH_RATE_LIMIT_MULTIPLIER: 1,
   SMTP_URL: 'smtp://build-placeholder.invalid:25',

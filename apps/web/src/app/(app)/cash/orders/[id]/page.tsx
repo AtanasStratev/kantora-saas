@@ -1,6 +1,6 @@
 import { can, CASH_ORDER_TITLE, formatAmount, formatDate, isRole } from '@kantora/domain';
 import { cashOrderDocument } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
 import { PrintButton } from '@/components/PrintButton';

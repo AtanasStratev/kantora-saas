@@ -9,7 +9,7 @@ import {
   type TaxCategory,
   type TaxStart,
 } from '@kantora/domain';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, ErrorText, Field, inputClass } from '@/components/ui';
@@ -129,7 +129,7 @@ export function AssetGroupForm({
     router.refresh();
   }
   return (
-    <form ref={form} onSubmit={onSubmit} noValidate>
+    <form method="post" ref={form} onSubmit={onSubmit} noValidate>
       <ErrorText>{error}</ErrorText>
       <Field
         label="Наименование на групата"
@@ -239,7 +239,7 @@ export function AssetPolicyForm({
     router.refresh();
   }
   return (
-    <form onSubmit={onSubmit} noValidate>
+    <form method="post" onSubmit={onSubmit} noValidate>
       <ErrorText>{error}</ErrorText>
       <Field
         label="Праг на същественост по счетоводната политика"

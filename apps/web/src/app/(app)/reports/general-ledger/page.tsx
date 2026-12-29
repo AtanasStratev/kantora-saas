@@ -1,6 +1,6 @@
 import { can, formatAmount, formatDate, isRole } from '@kantora/domain';
 import Decimal from 'decimal.js';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
 import { ExportLinks } from '@/components/ExportLinks';
 import { ReportRangeNav, SCREEN_ROW_LIMIT } from '@/components/ReportRangeNav';

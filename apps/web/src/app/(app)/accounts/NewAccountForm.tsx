@@ -44,7 +44,7 @@ export function NewAccountForm() {
   }
 
   return (
-    <form ref={form} onSubmit={onSubmit} noValidate>
+    <form method="post" ref={form} onSubmit={onSubmit} noValidate>
       <ErrorText>{error}</ErrorText>
       <Field label="Код" id="account-code" required autoComplete="off" autoFocus />
       <Field label="Наименование" id="account-name" required autoComplete="off" />

@@ -71,6 +71,21 @@ jobs:
           set -a; . ./.env; set +a
           pnpm db:restore-check
 
+  server:
+    name: The whole server in containers (ADR-0073)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:server
+
   e2e:
     name: End-to-end (Playwright, axe, screenshots)
     runs-on: ubuntu-latest

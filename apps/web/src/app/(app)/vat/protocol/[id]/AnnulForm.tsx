@@ -32,6 +32,7 @@ export function AnnulForm({
   }
   return (
     <form
+      method="post"
       className="max-w-lg rounded border border-line p-4"
       onSubmit={(e) => {
         e.preventDefault();

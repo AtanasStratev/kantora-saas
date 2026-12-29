@@ -74,6 +74,7 @@ export function AdjustmentForm() {
   }
   return (
     <form
+      method="post"
       className="rounded border border-line bg-surface-raised p-4"
       aria-label="Нова корекция"
       onSubmit={(e) => {
@@ -153,6 +154,7 @@ export function LossForm() {
   }
   return (
     <form
+      method="post"
       className="rounded border border-line bg-surface-raised p-4"
       aria-label="Загуба от минала година"
       onSubmit={(e) => {
@@ -266,6 +268,7 @@ export function PostTaxForm({
   }
   return (
     <form
+      method="post"
       className="mb-6 rounded border border-line bg-surface-raised p-4"
       aria-label="Запис на данъчния резултат"
       onSubmit={(ev) => {

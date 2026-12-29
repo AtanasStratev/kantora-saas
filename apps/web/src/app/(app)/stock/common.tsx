@@ -1,6 +1,6 @@
 import 'server-only';
 import { can, isRole, stockMovementType, type Role } from '@kantora/domain';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import type { ReactNode } from 'react';
 import { EmptyState } from '@/components/ui';
 import { getAppContext, type AppContext, type PeriodRef } from '@/lib/context';

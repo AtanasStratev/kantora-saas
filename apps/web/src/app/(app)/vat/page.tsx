@@ -8,7 +8,7 @@ import {
   VAT_KIND_LABEL,
 } from '@kantora/domain';
 import { vatDocuments } from '@kantora/db';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { Pager } from '@/components/Pager';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';

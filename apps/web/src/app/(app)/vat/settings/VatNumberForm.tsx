@@ -13,6 +13,7 @@ export function VatNumberForm({ vatNumber, canEdit }: { vatNumber: string; canEd
   const [busy, setBusy] = useState(false);
   return (
     <form
+      method="post"
       className="mb-6"
       onSubmit={(e) => {
         e.preventDefault();

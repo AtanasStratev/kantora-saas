@@ -73,6 +73,7 @@ export function StatementImport({
   return (
     <div>
       <form
+        method="post"
         className="mb-4 flex flex-wrap items-end gap-3"
         onSubmit={(e) => {
           e.preventDefault();
@@ -196,6 +197,7 @@ export function StatementImport({
           </section>
 
           <form
+            method="post"
             onSubmit={(e) => {
               e.preventDefault();
               send('preview');

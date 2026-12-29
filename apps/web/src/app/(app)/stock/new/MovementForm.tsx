@@ -97,6 +97,7 @@ export function MovementForm({
 
   return (
     <form
+      method="post"
       onSubmit={(e) => {
         e.preventDefault();
         void submit();

@@ -48,7 +48,7 @@ export function SaftAccountForm({
 
   const errId = `saft-err-${accountId}`;
   return (
-    <form onSubmit={onSubmit} className="flex flex-wrap items-center gap-2">
+    <form method="post" onSubmit={onSubmit} className="flex flex-wrap items-center gap-2">
       <input
         name="code"
         defaultValue={code ?? suggestedCode ?? ''}

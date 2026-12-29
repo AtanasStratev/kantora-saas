@@ -35,7 +35,7 @@ export function NewBankAccountForm({ accounts }: { accounts: { id: string; label
   }
 
   return (
-    <form ref={form} onSubmit={onSubmit} noValidate>
+    <form method="post" ref={form} onSubmit={onSubmit} noValidate>
       <ErrorText>{error}</ErrorText>
       <Field label="Наименование" id="ba-name" required autoComplete="off" autoFocus />
       <Field label="Банка" id="ba-bank" autoComplete="off" />

@@ -1,5 +1,5 @@
 import { can, isRole } from '@kantora/domain';
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { loadCounterparties } from '@/lib/ledger-data';

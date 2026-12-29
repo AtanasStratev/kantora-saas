@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/components/Link';
 import { z } from 'zod';
 import { requirePanel } from '@/lib/panel';
 import { PanelHistory } from '../PanelHistory';
