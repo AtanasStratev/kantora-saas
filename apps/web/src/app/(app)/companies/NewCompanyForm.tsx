@@ -37,7 +37,7 @@ export function NewCompanyForm() {
         id="company-eik"
         inputMode="numeric"
         autoComplete="off"
-        hint="9 или 13 цифри. Контролната сума се проверява във Фаза 2."
+        hint="9 или 13 цифри. Проверява се само броят им."
       />
       <Button type="submit" disabled={busy}>
         {busy ? 'Създаване…' : 'Създай фирма'}

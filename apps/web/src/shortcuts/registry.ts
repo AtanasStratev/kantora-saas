@@ -9,6 +9,7 @@ export type ShortcutId =
   | 'switchPeriod'
   | 'cycleTheme'
   | 'help'
+  | 'screenHelp'
   | 'goHome'
   | 'goCompanies'
   | 'goTeam'
@@ -49,13 +50,14 @@ export const SHORTCUTS: Shortcut[] = [
   {
     id: 'palette',
     keys: ['Ctrl', 'K'],
-    label: 'Командна палитра: търсене на всичко',
+    label: 'Търсене: фирма, страница, сметка, контрагент, документ, помощ',
     group: 'Общи',
   },
   { id: 'switchCompany', keys: ['Ctrl', 'Shift', 'K'], label: 'Смяна на фирма', group: 'Общи' },
   { id: 'switchPeriod', keys: ['Alt', 'P'], label: 'Смяна на период', group: 'Общи' },
   { id: 'cycleTheme', keys: ['Alt', 'T'], label: 'Смяна на темата', group: 'Общи' },
   { id: 'help', keys: ['?'], label: 'Всички клавишни комбинации', group: 'Общи' },
+  { id: 'screenHelp', keys: ['F1'], label: 'Помощ за този екран', group: 'Общи' },
   { id: 'goHome', keys: ['g', 'h'], sequence: true, label: 'Към началото', group: 'Навигация' },
   { id: 'goCompanies', keys: ['g', 'f'], sequence: true, label: 'Към фирмите', group: 'Навигация' },
   {

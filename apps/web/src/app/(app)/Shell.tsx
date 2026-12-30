@@ -6,6 +6,8 @@ import Link from '@/components/Link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Badge, Kbd } from '@/components/ui';
+import { HelpContent } from '@/help/HelpContent';
+import { HELP_TOPICS, helpTopic, topicForPath, type HelpTopic } from '@/help/topics';
 import type { AppContext } from '@/lib/context';
 import { periodLabel } from '@/lib/period';
 import { signOutFully } from '../SignOutButton';
@@ -13,6 +15,7 @@ import { isTypingTarget, SHORTCUTS, shortcut, type ShortcutId } from '@/shortcut
 import { applyTheme } from '@/theme/ThemeHotkey';
 import { THEME_LABEL, THEMES } from '@/theme/theme';
 import { selectCompany, selectOffice, selectPeriod } from './context-actions';
+import { searchRecords, type FoundRecord } from './search-actions';
 
 const NAV = [
   { href: '/', label: 'Начало', key: 'goHome' as const },
@@ -64,6 +67,7 @@ const NAV = [
   { href: '/audit', label: 'Одитен журнал', key: null, ownerOnly: true },
   { href: '/data', label: 'Експорт на данни', key: null, exportOnly: true },
   { href: '/subscription', label: 'Абонамент', key: null, ownerOnly: true },
+  { href: '/help', label: 'Помощ', key: null },
 ];
 
 type PaletteMode = 'all' | 'company' | 'period';
@@ -84,6 +88,8 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
   const pathname = usePathname();
   const [palette, setPalette] = useState<PaletteMode | null>(null);
   const [help, setHelp] = useState(false);
+  /** The help topic open over the screen. */
+  const [topic, setTopic] = useState<string | null>(null);
   const pendingG = useRef<number | null>(null);
 
   const go = useCallback((href: string) => router.push(href), [router]);
@@ -122,6 +128,12 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
       if (e.key === 'F2' && !ctrl && !e.altKey && ctx.company) {
         e.preventDefault();
         if (pathname !== '/journal/new') go('/journal/new');
+        return;
+      }
+      // Over the screen, so nothing typed is lost; the browser's own F1 page does not open.
+      if (e.key === 'F1' && !ctrl && !e.altKey) {
+        e.preventDefault();
+        setTopic(topicForPath(pathname)?.id ?? 'help');
         return;
       }
       if (isTypingTarget(e.target) || ctrl || e.altKey) return;
@@ -219,6 +231,13 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
           <button type="button" onClick={() => setPalette('all')} className="underline">
             Търсене <Keys id="palette" />
           </button>
+          <button
+            type="button"
+            onClick={() => setTopic(topicForPath(pathname)?.id ?? 'help')}
+            className="underline"
+          >
+            Помощ <Keys id="screenHelp" />
+          </button>
           <button type="button" onClick={() => setHelp(true)} className="underline">
             Клавиши <Keys id="help" />
           </button>
@@ -299,11 +318,16 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
           <Keys id="cycleTheme" /> тема
         </span>
         <span>
+          <Keys id="screenHelp" /> помощ
+        </span>
+        <span>
           <Keys id="help" /> всички клавиши
         </span>
       </footer>
 
       <Palette
+        // A new search each time it opens.
+        key={palette ?? 'closed'}
         mode={palette}
         nav={nav}
         ctx={ctx}
@@ -319,18 +343,23 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
           setPalette(null);
           setHelp(true);
         }}
+        onTopic={(id) => {
+          setPalette(null);
+          setTopic(id);
+        }}
         onSignOut={async () => {
           setPalette(null);
           await signOutFully();
         }}
       />
       <HelpDialog open={help} onOpenChange={setHelp} />
+      <TopicDialog id={topic} onTopic={setTopic} />
     </div>
   );
 }
 
 const PLACEHOLDER: Record<PaletteMode, string> = {
-  all: 'Търсене на фирма, период, страница или действие…',
+  all: 'Фирма, страница, сметка, контрагент, № на документ, помощ…',
   company: 'Име или ЕИК на фирмата (кирилица или латиница)…',
   period: 'Месец или година…',
 };
@@ -345,6 +374,7 @@ function Palette({
   onOffice,
   onNavigate,
   onHelp,
+  onTopic,
   onSignOut,
 }: {
   mode: PaletteMode | null;
@@ -356,15 +386,37 @@ function Palette({
   onOffice: (id: string) => void;
   onNavigate: (href: string) => void;
   onHelp: () => void;
+  onTopic: (id: string) => void;
   onSignOut: () => void;
 }) {
   const show = (m: PaletteMode) => mode === 'all' || mode === m;
+  const [search, setSearch] = useState('');
+  const [found, setFound] = useState<{ search: string; records: FoundRecord[] } | null>(null);
+  const companyId = ctx.company?.id;
+  useEffect(() => {
+    if (mode !== 'all' || !companyId || search.trim() === '') return;
+    let current = true;
+    const timer = window.setTimeout(() => {
+      searchRecords(search).then(
+        (records) => current && setFound({ search, records }),
+        () => undefined, // The pages and the companies are found without the server.
+      );
+    }, 200);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, [mode, companyId, search]);
+  // The answer to an earlier text is not shown under the new one.
+  const records = found && found.search === search ? found.records : [];
   const itemCls =
     'flex cursor-default justify-between rounded px-2 py-1 data-[selected=true]:bg-surface-selected';
   return (
     <Command.Dialog
       open={mode !== null}
-      onOpenChange={(o) => !o && onClose()}
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
       label="Командна палитра"
       // Only what the user sees (labels, names, ЕИК) is searched: the item values are ids and
       // paths, and a path's letters could match a query as a subsequence („изход“ found
@@ -376,6 +428,8 @@ function Palette({
       contentClassName="fixed top-24 left-1/2 z-50 w-[36rem] max-w-[92vw] -translate-x-1/2 rounded border border-line-strong bg-surface-raised text-fg shadow-lg"
     >
       <Command.Input
+        value={search}
+        onValueChange={setSearch}
         placeholder={mode ? PLACEHOLDER[mode] : ''}
         className="w-full border-b border-line bg-transparent px-3 py-2 outline-none"
       />
@@ -435,6 +489,27 @@ function Palette({
                   {p.locked ? ' · заключен' : ''}
                   {ctx.period?.id === p.id ? ' · текущ' : ''}
                 </span>
+              </Command.Item>
+            ))}
+          </Command.Group>
+        ) : null}
+
+        {mode === 'all' && records.length > 0 ? (
+          <Command.Group
+            heading={`В ${ctx.company?.name ?? 'избраната фирма'}`}
+            className="text-xs text-fg-muted [&_[cmdk-item]]:text-sm [&_[cmdk-item]]:text-fg"
+          >
+            {records.map((r) => (
+              <Command.Item
+                key={r.href + r.label}
+                value={`record-${r.href}-${r.label}`}
+                // The server already matched them.
+                keywords={[search]}
+                onSelect={() => onNavigate(r.href)}
+                className={itemCls}
+              >
+                <span>{r.label}</span>
+                <span className="ml-3 truncate text-xs text-fg-muted">{r.detail}</span>
               </Command.Item>
             ))}
           </Command.Group>
@@ -517,7 +592,7 @@ function Palette({
               </Command.Item>
               <Command.Item
                 value="action-help"
-                keywords={['клавиши', 'помощ']}
+                keywords={['клавиши']}
                 onSelect={onHelp}
                 className={itemCls}
               >
@@ -533,10 +608,79 @@ function Palette({
                 Изход
               </Command.Item>
             </Command.Group>
+            {search.trim() === '' ? null : (
+              <Command.Group
+                heading="Помощ"
+                className="text-xs text-fg-muted [&_[cmdk-item]]:text-sm [&_[cmdk-item]]:text-fg"
+              >
+                {HELP_TOPICS.filter((t) => topicFits(t, search)).map((t) => (
+                  <Command.Item
+                    key={t.id}
+                    value={`help-${t.id}`}
+                    keywords={['помощ', t.title, t.words]}
+                    onSelect={() => onTopic(t.id)}
+                    className={itemCls}
+                  >
+                    <span>{t.title}</span>
+                    <span className="text-xs text-fg-muted">помощ</span>
+                  </Command.Item>
+                ))}
+              </Command.Group>
+            )}
           </>
         ) : null}
       </Command.List>
     </Command.Dialog>
+  );
+}
+
+/** Letters scattered through a long text match almost anything: help needs a whole piece. */
+function topicFits(t: HelpTopic, search: string): boolean {
+  return matchScore(`помощ ${t.title} ${t.words}`, search) >= 60;
+}
+
+/** Help over the screen: what was typed underneath stays. */
+function TopicDialog({ id, onTopic }: { id: string | null; onTopic: (id: string | null) => void }) {
+  const topic = id ? helpTopic(id) : undefined;
+  return (
+    <RD.Root open={!!topic} onOpenChange={(o) => !o && onTopic(null)}>
+      <RD.Portal>
+        <RD.Overlay className="fixed inset-0 z-40 bg-overlay" />
+        {topic ? (
+          <RD.Content className="fixed top-0 right-0 z-50 h-full w-[30rem] max-w-[92vw] overflow-auto border-l border-line-strong bg-surface-raised p-6 text-fg">
+            <RD.Title className="mb-1 text-lg font-semibold">{topic.title}</RD.Title>
+            <RD.Description className="mb-4 text-sm text-fg-muted">{topic.intro}</RD.Description>
+            <HelpContent
+              topic={topic}
+              related={
+                <ul className="flex flex-col">
+                  {(topic.see ?? []).map((other) => (
+                    <li key={other}>
+                      <button
+                        type="button"
+                        className="py-1 text-left text-accent underline"
+                        onClick={() => onTopic(other)}
+                      >
+                        {helpTopic(other)?.title}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              }
+            />
+            <p className="mt-6 flex justify-between border-t border-line pt-3 text-sm">
+              {/* A new tab: following it here would throw away an unfinished document. */}
+              <a className="text-accent underline" href="/help" target="_blank" rel="noopener">
+                Всички теми (в нов раздел)
+              </a>
+              <RD.Close className="text-accent underline">
+                Затвори <Kbd>Esc</Kbd>
+              </RD.Close>
+            </p>
+          </RD.Content>
+        ) : null}
+      </RD.Portal>
+    </RD.Root>
   );
 }
 

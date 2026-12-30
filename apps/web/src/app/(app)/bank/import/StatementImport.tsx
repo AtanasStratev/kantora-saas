@@ -279,7 +279,7 @@ export function StatementImport({
               </h2>
               {p.committed ? (
                 <p role="status" className="mb-3 text-sm text-positive">
-                  Извлечението е внесено. Разнасянето на плащанията следва.
+                  Извлечението е внесено. Отворете го от „Банка“, за да разнесете плащанията.
                 </p>
               ) : null}
               {p.problems.length ? (
