@@ -1,5 +1,6 @@
 import { expect as baseExpect, type Page } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 // Same RFC 6238 implementation the developers use by hand (scripts/dev-totp.mjs).
 import { totp } from '../../scripts/dev-totp.mjs';
 import { latestLink } from '../../scripts/mailpit.mjs';
@@ -20,13 +21,18 @@ export function newIdentity(prefix: string): Omit<TestUser, 'secret'> {
   };
 }
 
-/** A code that was not used yet: each works once (ADR-0071), so wait for the next when needed. */
-const usedCodes = new Set<string>();
+/**
+ * A code that was not used yet: each works once (ADR-0071), so wait for the next when needed. Kept
+ * in a file, because global-setup.ts and every restarted worker are processes of their own.
+ */
+const USED_CODES = 'test-results/.auth/used-codes.txt';
 export async function freshCode(secret: string): Promise<string> {
   for (;;) {
     const code = totp(secret);
-    if (!usedCodes.has(`${secret} ${code}`)) {
-      usedCodes.add(`${secret} ${code}`);
+    const line = `${secret} ${code}\n`;
+    if (!existsSync(USED_CODES) || !readFileSync(USED_CODES, 'utf8').includes(line)) {
+      mkdirSync('test-results/.auth', { recursive: true });
+      appendFileSync(USED_CODES, line);
       return code;
     }
     await new Promise((r) => setTimeout(r, 1000));

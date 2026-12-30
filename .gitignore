@@ -7,6 +7,7 @@ playwright-report/
 test-results/
 test-results-prod/
 test-results-server/
+legal-word/
 *.tsbuildinfo
 .env
 .env.*

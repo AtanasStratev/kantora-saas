@@ -1,4 +1,5 @@
 import { Card } from '@/components/ui';
+import { LegalLinks } from '@/legal/LegalPage';
 import { RegisterForm } from './RegisterForm';
 
 export default async function RegisterPage({
@@ -10,6 +11,7 @@ export default async function RegisterPage({
   return (
     <Card title={invite ? 'Регистрация по покана' : 'Регистрация на кантора'}>
       <RegisterForm {...(invite ? { invite } : {})} {...(email ? { email } : {})} />
+      <LegalLinks />
     </Card>
   );
 }
