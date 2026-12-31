@@ -1,27 +1,9 @@
-import { formatDate } from '@kantora/domain';
+import { formatDate, parameterLabel, yearCoverage, type YearCoverage } from '@kantora/domain';
 import { withTenant } from '@kantora/db';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
-
-/** Human names for parameter keys; unknown keys are shown as-is. */
-const LABEL: Record<string, string> = {
-  eur_bgn_conversion_rate: 'Фиксиран курс лев/евро (лева за 1 евро)',
-  bgn_per_eur_currency_board:
-    'Курс на лева към еврото при паричния съвет (за сделки в евро до 2025 г.)',
-  min_wage_monthly: 'Минимална месечна работна заплата (евро)',
-  min_wage_hourly: 'Минимална часова работна заплата (евро)',
-  max_insurable_income: 'Максимален месечен осигурителен доход (евро)',
-  min_insurable_income_table: 'Минимален осигурителен доход по дейности и групи професии',
-  work_accident_rate_table: 'Вноска за „Трудова злополука и професионална болест“ по КИД-2025 (%)',
-  guaranteed_claims_rate: 'Вноска за „Гарантирани вземания“ (%)',
-  social_contribution_rates: 'Осигурителни вноски на работодател и служител (%)',
-  health_contribution_rate: 'Здравноосигурителна вноска (%)',
-  income_tax_rate: 'Данък върху доходите на физическите лица (%)',
-  civil_contract_expense_rate: 'Нормативно признати разходи по граждански договор (%)',
-  non_working_days: 'Неработни дни (празници и неприсъствени дни)',
-};
 
 const comma = (v: string) => v.replace('.', ',');
 const SPLIT_LABEL: Record<string, string> = {
@@ -144,6 +126,38 @@ type Row = {
   verified_at: string;
 };
 
+/** One line per year: whether the program can work with it, and what it still waits for. */
+function YearStatus({ coverage }: { coverage: YearCoverage }) {
+  const { year, missing, ending } = coverage;
+  return (
+    <li>
+      <strong>{year} г.:</strong>{' '}
+      {missing.length === 0 ? (
+        'всички стойности, които законът определя за годината, са въведени.'
+      ) : (
+        <>
+          още липсват {missing.length}. Заплати за {year} г. не се изчисляват, докато текстовете не
+          бъдат обнародвани и въведени.
+          <ul className="ml-5 list-disc text-fg-muted">
+            {missing.map((k) => (
+              <li key={k}>{parameterLabel(k)}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {ending.length > 0 && (
+        <ul className="ml-5 list-disc text-fg-muted">
+          {ending.map((e) => (
+            <li key={e.key}>
+              Важи само до {formatDate(e.on)}: {parameterLabel(e.key)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
 export default async function ParametersPage() {
   const ctx = await getAppContext();
   if (!ctx.office) return null;
@@ -161,6 +175,18 @@ export default async function ParametersPage() {
     },
   );
 
+  const thisYear = Number(
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Sofia', year: 'numeric' }).format(
+      new Date(),
+    ),
+  );
+  const versions = rows.map((r) => ({
+    key: r.key,
+    validFrom: r.valid_from,
+    validTo: r.valid_to,
+    verifiedAt: r.verified_at,
+  }));
+
   return (
     <div>
       <h1 className="mb-1 text-xl font-semibold">Параметри по закон</h1>
@@ -169,6 +195,16 @@ export default async function ParametersPage() {
         нищо със стойност без източник. Промени се правят само от поддръжката след проверка в
         официалния текст.
       </p>
+      <section aria-labelledby="years" className="mb-4 max-w-3xl text-sm">
+        <h2 id="years" className="mb-1 font-semibold">
+          Готовност по години
+        </h2>
+        <ul className="space-y-1">
+          {[thisYear, thisYear + 1].map((y) => (
+            <YearStatus key={y} coverage={yearCoverage(versions, y)} />
+          ))}
+        </ul>
+      </section>
       <p className="mb-4 text-sm">
         <Link href="/parameters/saft" className="text-accent underline">
           Номенклатури на НАП за SAF-T
@@ -197,7 +233,7 @@ export default async function ParametersPage() {
             {rows.map((r) => (
               <tr key={`${r.key}-${r.valid_from}`} className="border-b border-line align-top">
                 <td className="px-2 py-1">
-                  {LABEL[r.key] ?? r.key}
+                  {parameterLabel(r.key)}
                   <div className="text-xs text-fg-muted">{r.key}</div>
                 </td>
                 <td className="px-2 py-1 text-right tabular-nums">

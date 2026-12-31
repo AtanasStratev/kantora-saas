@@ -35,6 +35,10 @@ const THEMES = ['light', 'dark', 'black'] as const;
  */
 async function useTheme(page: Page, theme: (typeof THEMES)[number]) {
   const html = page.locator('html');
+  // On a long page React attaches the key handler after `load`; an earlier Alt+T is lost.
+  await page.waitForFunction(() =>
+    Object.keys(document.body).some((k) => k.startsWith('__reactFiber')),
+  );
   for (let i = 0; i < 5 && (await html.getAttribute('data-theme')) !== theme; i++) {
     const before = await html.getAttribute('data-theme');
     // Wait for the save (a server action POST) to finish: a reload would cancel it.

@@ -1,8 +1,8 @@
 /**
  * The 2026 payroll parameters in the DATABASE (migration 20261224110000, ADR-0045): every
  * month of 2026 has all of them; the values match the texts in docs/legal/payroll/; the
- * calendar equals the Labour Code rules plus the one-off day; 2027 is refused until its
- * budget is in.
+ * calendar equals the Labour Code rules plus the one-off day; a year is refused until its
+ * budget is in. Since 2026-12-30 also 2027 (migration 20261231100000, ADR-0076).
  */
 import Decimal from 'decimal.js';
 import pg from 'pg';
@@ -85,19 +85,83 @@ describe('payroll parameters 2026 (ADR-0045)', () => {
     );
   });
 
-  it('2027 is refused until its budget and calendar are entered', async () => {
-    const r = await payrollParametersOn(app, '2027-01-01');
+  it('2028 is refused until its budget and calendar are entered', async () => {
+    const r = await payrollParametersOn(app, '2028-01-01');
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.missing).toEqual(
         expect.arrayContaining([
+          'min_wage_monthly',
+          'min_wage_hourly',
           'max_insurable_income',
           'min_insurable_income_table',
           'health_contribution_rate',
           'non_working_days',
         ]),
       );
-      expect(r.missing).not.toContain('min_wage_monthly');
     }
+  });
+});
+
+describe('payroll parameters 2027 (ADR-0076)', () => {
+  it('one period for the whole year, as in ЗБДОО 2027, ПМС № 235/2026 and ЗБНЗОК 2027', async () => {
+    for (let m = 1; m <= 12; m++) {
+      const p = await get(`2027-${String(m).padStart(2, '0')}-01`);
+      expect(p.minWageMonthly).toBe('660');
+      expect(p.minWageHourly).toBe('3.98');
+      expect(p.maxInsurableIncome).toBe('2400');
+      expect(p.minSelfInsured).toBe('660');
+      expect(p.guaranteedClaimsRate).toBe('0');
+      expect(p.health).toEqual({ employer: '4.8', employee: '3.2' });
+    }
+    expect((await get('2026-12-31')).minWageMonthly).toBe('620.2');
+    expect((await get('2027-12-31')).maxInsurableIncome).toBe('2400');
+  });
+
+  it('the tables, checked against the page of Държавен вестник', async () => {
+    const p = await get('2027-01-15');
+    const dec = await get('2026-12-15');
+    expect(p.minIncome.rows).toHaveLength(86);
+    // The same activities under the same numbers: the row in the company settings stays right.
+    const plain = (s: string) =>
+      s
+        .toLowerCase()
+        .replace(/[^а-яa-z0-9]/g, '')
+        .slice(0, 20);
+    expect(p.minIncome.rows.map((r) => [r.n, plain(r.label)])).toEqual(
+      dec.minIncome.rows.map((r) => [r.n, plain(r.label)]),
+    );
+    // Row 1: 996,00 879,00 820,00 762,00 660,00 660,00 703,00 703,00 660,00.
+    expect(p.minIncome.rows[0]?.amounts).toEqual([
+      '996.00',
+      '879.00',
+      '820.00',
+      '762.00',
+      '660.00',
+      '660.00',
+      '703.00',
+      '703.00',
+      '660.00',
+    ]);
+    expect(minInsurableIncome(p.minIncome, 84, 1)).toBe('1020.00');
+    expect(minInsurableIncome(p.minIncome, 84, 2)).toBeNull();
+    expect(minInsurableIncome(p.minIncome, 86, 2)).toBe('879.00');
+    // No minimum is below the minimum wage.
+    for (const r of p.minIncome.rows)
+      for (const a of r.amounts) if (a) expect(new Decimal(a).gte(660)).toBe(true);
+    expect(p.workAccident.rows).toHaveLength(87);
+    // КСО, чл. 6, ал. 1, т. 7: from 0,4 to 1,1.
+    for (const r of p.workAccident.rows)
+      expect(new Decimal(r.rate).gte('0.4') && new Decimal(r.rate).lte('1.1')).toBe(true);
+    expect(workAccidentRate(p.workAccident, '28')).toBe('1.1');
+    expect(workAccidentRate(p.workAccident, '06')).toBe('0.4');
+    expect(workAccidentRate(p.workAccident, '69')).toBe('0.4');
+  });
+
+  it('the calendar is the Labour Code rules, without a one-off day', async () => {
+    const p = await get('2027-05-01');
+    expect(p.nonWorkingDays.map((d) => d.date)).toEqual(
+      laborCodeNonWorkingDays(2027).map((d) => d.date),
+    );
   });
 });

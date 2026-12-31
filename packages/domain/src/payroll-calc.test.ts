@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   bornBefore1960,
   calculatePay,
+  childReliefRefs,
   monthlyChildRelief,
   PayInputError,
   workingDaysBetween,
@@ -180,7 +181,10 @@ describe('advance relief for children (ЗДБРБ 2026, ПЗР § 3, ал. 4–7
   it('lowers what the tax is computed on; the tax base stays', () => {
     // 2000 → employee 275.60, base 1724.40; − 255.65 = 1468.75; 10 % = 146.875 → 146.88
     const r = calculatePay(
-      input({ periods: noSeniority, childRelief: { amount: '255.65', basis: '§ 3, ал. 4, т. 1' } }),
+      input({
+        periods: noSeniority,
+        childRelief: { amount: '255.65', basis: '§ 3, ал. 4, т. 1', refs: childReliefRefs(2026) },
+      }),
     );
     expect(r.taxBase).toBe('1724.40');
     expect(amount(r, 'child_relief')).toBe('255.65');
@@ -191,10 +195,25 @@ describe('advance relief for children (ЗДБРБ 2026, ПЗР § 3, ал. 4–7
   });
   it('up to the base (§ 3, ал. 6)', () => {
     const r = calculatePay(
-      input({ periods: noSeniority, childRelief: { amount: '3000', basis: '§ 3, ал. 4' } }),
+      input({
+        periods: noSeniority,
+        childRelief: { amount: '3000', basis: '§ 3, ал. 4', refs: childReliefRefs(2026) },
+      }),
     );
     expect(amount(r, 'child_relief')).toBe('1724.40');
     expect(r.tax).toBe('0.00');
+    expect(r.lines.find((l) => l.code === 'child_relief')?.basis).toContain('(§ 3, ал. 6)');
+  });
+  it('from 2027 it cites ЗДДФЛ itself (ДВ бр. 110/2026)', () => {
+    const refs = childReliefRefs(2027);
+    const r = calculatePay(
+      input({ periods: noSeniority, childRelief: { amount: '3000', basis: refs.amount, refs } }),
+    );
+    const basis = (code: string) => r.lines.find((l) => l.code === code)?.basis;
+    expect(basis('child_relief')).toBe(
+      'ЗДДФЛ, чл. 22г¹, ал. 1, т. 1; до размера на основата (чл. 22г¹, ал. 3)',
+    );
+    expect(basis('taxed_base')).toContain('(чл. 22г¹, ал. 4)');
   });
   it('monthly amounts by children', () => {
     const a = { one: '255.65', two: '511.29', three: '766.94', disabledChild: '511.29' };

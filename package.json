@@ -26,6 +26,7 @@
     "db:seed": "node scripts/seed-demo.mjs",
     "db:seed:payroll": "vitest run --config vitest.seed.config.ts packages/db/src/seed-payroll-demo.seed.ts",
     "db:seed:saft": "vitest run --config vitest.seed.config.ts packages/db/src/seed-saft-demo.seed.ts",
+    "legal:check": "node scripts/legal-check.mjs",
     "db:restore-check": "node scripts/restore-rehearsal.mjs"
   },
   "devDependencies": {

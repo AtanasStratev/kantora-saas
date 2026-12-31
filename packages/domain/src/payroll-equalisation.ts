@@ -24,7 +24,7 @@
 import Decimal from 'decimal.js';
 import { z } from 'zod';
 import { formatAmount } from './input-format';
-import type { PayLine } from './payroll-calc';
+import { childReliefRefs, type PayLine } from './payroll-calc';
 import { roundHalfUp, toMoneyString } from './rounding';
 
 const Money = z.string().regex(/^\d+(\.\d{1,2})?$/);
@@ -270,7 +270,7 @@ export function calculateEqualisation(
   const advance = d(own.advanceChildRelief ?? '');
   if (!advance.isZero()) {
     notes.push(
-      `Ползвано авансово облекчение за деца ${eur(advance)} (ЗДБРБ 2026, § 3, ал. 4). ` +
+      `Ползвано авансово облекчение за деца ${eur(advance)} (${childReliefRefs(year).amount}). ` +
         (lines.some((l) => l.code === 'relief_children' || l.code === 'relief_disabled_child')
           ? 'Годишното облекчение е приложено.'
           : 'Без годишното облекчение (данни и документи) данъкът върху него се удържа при изравняването.'),

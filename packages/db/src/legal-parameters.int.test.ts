@@ -1,5 +1,10 @@
 /** Legal parameters in the database (PROMPT.md 3.1). */
-import { BGN_PER_EUR } from '@kantora/domain';
+import {
+  BGN_PER_EUR,
+  LEGAL_PARAMETERS,
+  yearCoverage,
+  type ParameterVersion,
+} from '@kantora/domain';
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 
@@ -86,5 +91,38 @@ describe('legal parameters', () => {
       `SELECT value_json FROM app.legal_parameter WHERE key = 'tax_depreciation_norm_cat6_max'`,
     );
     expect(cat6.rows[0]!.value_json).toEqual({ numerator: 100, denominator: 3 });
+  });
+
+  it('every key is known, with its way of renewal; 2026 and 2027 are whole (ADR-0076)', async () => {
+    const { rows } = await app.query<ParameterVersion>(
+      `SELECT key, valid_from::text AS "validFrom", valid_to::text AS "validTo",
+              verified_at::date::text AS "verifiedAt" FROM app.legal_parameter`,
+    );
+    expect([...new Set(rows.map((r) => r.key))].sort()).toEqual(
+      Object.keys(LEGAL_PARAMETERS).sort(),
+    );
+    for (const year of [2026, 2027])
+      expect(yearCoverage(rows, year)).toEqual({ year, missing: [], ending: [] });
+    // A value set yearly ends with its year: a new year never starts with an old one.
+    const crossing = rows.filter(
+      (r) =>
+        LEGAL_PARAMETERS[r.key]?.renewal === 'yearly' &&
+        r.validTo?.slice(0, 4) !== r.validFrom.slice(0, 4),
+    );
+    expect(crossing).toEqual([]);
+  });
+
+  it('reverse charge for grain goes on until the end of 2030 (ДВ бр. 110/2026, § 104)', async () => {
+    const on = async (day: string) =>
+      (
+        await app.query<{ v: string | null }>(
+          `SELECT app.legal_numeric('vat_reverse_charge_annex2_part2', $1::date)::text AS v`,
+          [day],
+        )
+      ).rows[0]?.v ?? null;
+    expect(Number(await on('2026-12-31'))).toBe(1);
+    expect(Number(await on('2027-01-01'))).toBe(1);
+    expect(Number(await on('2030-12-31'))).toBe(1);
+    expect(await on('2031-01-01')).toBeNull();
   });
 });

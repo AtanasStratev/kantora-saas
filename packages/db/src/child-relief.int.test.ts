@@ -177,6 +177,36 @@ describe('advance relief for children (ADR-0052)', () => {
     expect(Math.round(diff)).toBeLessThanOrEqual(2557);
   });
 
+  it('2027: a new declaration, the amounts and the article of ЗДДФЛ', async () => {
+    const jan = async () => {
+      const r = await payPreview(app, owner, keys, anna, contract, 2027, 1);
+      if (!r.ok) throw new Error(r.error);
+      return r.result;
+    };
+    // The declaration of 2026 does not go over to the next year.
+    expect((await jan()).lines.some((l) => l.code === 'child_relief')).toBe(false);
+    const declare = (children: number, disabledChildren: number) =>
+      saveChildReliefDeclaration(app, owner, anna, {
+        declaredOn: '2027-01-04',
+        children,
+        disabledChildren,
+      });
+    expect(await declare(1, 0)).toEqual({ ok: true });
+    const one = await jan();
+    expect(one.taxBase).toBe('1724.40');
+    const line = one.lines.find((l) => l.code === 'child_relief');
+    expect(line?.amount).toBe('416.66');
+    expect(line?.basis).toContain('ЗДДФЛ, чл. 22г¹, ал. 1, т. 1: 1 дете');
+    // 1724.40 − 416.66 = 1307.74 → 130.774 → 130.77
+    expect(one.tax).toBe('130.77');
+    // 1250 + 1000 = 2250, more than the base: the whole base and no tax.
+    expect(await declare(3, 1)).toEqual({ ok: true });
+    const three = await jan();
+    expect(three.lines.find((l) => l.code === 'child_relief')?.amount).toBe('1724.40');
+    expect(three.tax).toBe('0.00');
+    expect(await deleteChildReliefDeclaration(app, owner, anna, 2027)).toEqual({ ok: true });
+  });
+
   it('only payroll sees and changes it; withdrawing it removes the relief', async () => {
     const chief = await member('chief_accountant');
     expect(await childReliefDeclarations(app, chief, anna)).toEqual([]);

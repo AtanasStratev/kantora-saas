@@ -1,11 +1,18 @@
-import { formatDate, monthlyChildRelief, type ChildReliefMonthly } from '@kantora/domain';
+import {
+  childReliefRefs,
+  formatDate,
+  monthlyChildRelief,
+  type ChildReliefMonthly,
+  type ChildReliefRefs,
+} from '@kantora/domain';
 import { DatabaseError, type Pool } from 'pg';
 import { z } from 'zod';
 import type { ReportTenant } from './reports';
 import { withTenant } from './tenant';
 
 /**
- * Advance use of the reliefs for children (ЗДБРБ 2026, ПЗР § 3, ал. 4–8; ADR-0052): one
+ * Advance use of the reliefs for children (ЗДБРБ 2026, ПЗР § 3, ал. 4–8;
+ * from 2027 ЗДДФЛ, чл. 22г¹; ADR-0052, ADR-0076): one
  * declaration per person and year; from its month the monthly tax base is lowered.
  */
 export type ChildReliefDeclaration = {
@@ -151,7 +158,7 @@ export async function childReliefForMonth(
   employeeId: string,
   year: number,
   lastDay: string,
-): Promise<{ amount: string; basis: string } | { error: string } | null> {
+): Promise<{ amount: string; basis: string; refs: ChildReliefRefs } | { error: string } | null> {
   const d = (await childReliefDeclarations(pool, tenant, employeeId)).find(
     (x) => x.year === year && x.declaredOn <= lastDay,
   );
@@ -164,8 +171,10 @@ export async function childReliefForMonth(
       : '',
     d.disabledChildren > 0 ? `${d.disabledChildren} с увреждане` : '',
   ].filter(Boolean);
+  const refs = childReliefRefs(year);
   return {
+    refs,
     amount: monthlyChildRelief(d.children, d.disabledChildren, amounts),
-    basis: `ЗДБРБ ${year}, ПЗР § 3, ал. 4: ${parts.join(', ')}; декларация от ${formatDate(d.declaredOn)}`,
+    basis: `${refs.amount}: ${parts.join(', ')}; декларация от ${formatDate(d.declaredOn)}`,
   };
 }

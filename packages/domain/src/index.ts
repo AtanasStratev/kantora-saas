@@ -7,6 +7,7 @@ export * from './paging';
 export * from './audit';
 export * from './log-safety';
 export * from './legal-parameters';
+export * from './legal-watch';
 export * from './journal';
 export * from './templates';
 export * from './fx';

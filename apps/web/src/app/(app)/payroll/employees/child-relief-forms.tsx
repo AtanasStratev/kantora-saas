@@ -49,7 +49,7 @@ export function ChildReliefForm({ employeeId }: { employeeId: string }) {
         inputMode="numeric"
         autoComplete="off"
         defaultValue="0"
-        hint="Декларира се, че условията на чл. 22в и 22г ЗДДФЛ са изпълнени, другият родител няма да ползва облекчението авансово и няма да го ползва при друг работодател (§ 3, ал. 5)."
+        hint="Декларира се, че условията на чл. 22в и 22г ЗДДФЛ са изпълнени, другият родител няма да ползва облекчението авансово и няма да го ползва при друг работодател (за 2026 г.: § 3, ал. 5; от 2027 г.: чл. 22г¹, ал. 2)."
       />
       <ErrorText>{error}</ErrorText>
       <Button inline type="submit" disabled={busy}>

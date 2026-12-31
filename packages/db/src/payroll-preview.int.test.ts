@@ -172,10 +172,27 @@ describe('pay preview (ADR-0046)', () => {
     expect(r.result.insurableIncome).toBe('2167.90');
   });
 
-  it('refuses months without parameters and before 2026', async () => {
+  it('January 2027: the values of the new year', async () => {
     const r = await payPreview(app, owner, keys, empId, contractId, 2027, 1);
+    if (!r.ok) throw new Error(r.error);
+    // 21 weekdays, 1 January is a Friday.
+    expect(r.workingDays).toBe(20);
+    expect(r.minInsurableIncome).toBe('879.00');
+    // 2200 + 3 % = 2266.00
+    expect(r.result.gross).toBe('2266.00');
+    // 8.38 % → 189.8908 → 189.89; 2.2 % → 49.852 → 49.85; 3.2 % → 72.512 → 72.51
+    expect(r.result.employeeContributions).toBe('312.25');
+    // 2266 − 312.25 = 1953.75 → 195.375 → 195.38
+    expect(r.result.tax).toBe('195.38');
+    expect(r.result.net).toBe('1758.37');
+    // ТЗПБ for КИД 69 stays 0.4 % → 9.064 → 9.06
+    expect(r.result.lines.find((l) => l.code === 'employer_tzpb')?.amount).toBe('9.06');
+  });
+
+  it('refuses months without parameters and before 2026', async () => {
+    const r = await payPreview(app, owner, keys, empId, contractId, 2028, 1);
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toContain('Няма параметри по закон за 01.2027 г.');
+    if (!r.ok) expect(r.error).toContain('Няма параметри по закон за 01.2028 г.');
     expect((await payPreview(app, owner, keys, empId, contractId, 2025, 12)).ok).toBe(false);
   });
 

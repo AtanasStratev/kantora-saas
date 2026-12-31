@@ -58,10 +58,16 @@ test('payroll settings and a trial month, keyboard first (ADR-0046)', async ({ p
   await expect(page.getByText(/Отработени 19 от 20 работни дни/)).toBeVisible();
   const previewUrl = page.url();
 
-  // A month without parameters is refused with the reason.
+  // The first month of 2027 (ADR-0076): 2000 + 3 % = 2060; contributions 172.63 + 45.32 + 65.92;
+  // tax 10 % of 1776.13 = 177.61; net 1598.52.
   await page.getByLabel('Месец').fill('2027-01');
   await page.getByLabel('Месец').press('Enter');
-  await expect(page.getByText(/Няма параметри по закон за 01\.2027 г\./)).toBeVisible();
+  await expect(table.getByRole('row', { name: /Нетно възнаграждение 1 598,52/ })).toBeVisible();
+
+  // A month without parameters is refused with the reason.
+  await page.getByLabel('Месец').fill('2028-01');
+  await page.getByLabel('Месец').press('Enter');
+  await expect(page.getByText(/Няма параметри по закон за 01\.2028 г\./)).toBeVisible();
 
   await checkThemes(page, context, { 'pay-preview': previewUrl });
 });
