@@ -1,4 +1,4 @@
-import { can, formatAmount, isRole } from '@kantora/domain';
+import { formatAmount } from '@kantora/domain';
 import Decimal from 'decimal.js';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
@@ -7,6 +7,7 @@ import { ExportLinks } from '@/components/ExportLinks';
 import { ReportRangeNav } from '@/components/ReportRangeNav';
 import { periodLabel } from '@/lib/period';
 import { monthRange, NOT_RECONCILED, RECONCILED, rangeLabel, trialBalance } from '@/lib/reports';
+import { allowed } from '@/lib/allowed';
 
 /**
  * Оборотна ведомост for months [from..to] of the selected period's fiscal year.
@@ -26,7 +27,7 @@ export default async function TrialBalancePage({
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

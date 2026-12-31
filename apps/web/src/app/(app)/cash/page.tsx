@@ -1,4 +1,4 @@
-import { can, CASH_ORDER_TITLE, formatAmount, formatDate, isRole } from '@kantora/domain';
+import { can, CASH_ORDER_TITLE, formatAmount, formatDate } from '@kantora/domain';
 import { cashOrders } from '@kantora/db';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
@@ -8,6 +8,7 @@ import { appPool } from '@/lib/db';
 import { loadAccounts } from '@/lib/ledger-data';
 import { periodLabel } from '@/lib/period';
 import { AnnulButton, NewCashDeskForm } from './forms';
+import { allowed } from '@/lib/allowed';
 
 /** Каса (ADR-0025): the orders of the month for a desk; the cash book; the desks. */
 export default async function CashPage({
@@ -22,7 +23,7 @@ export default async function CashPage({
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

@@ -1,10 +1,11 @@
-import { auditTime, can, formatDate, isRole } from '@kantora/domain';
+import { auditTime, can, formatDate } from '@kantora/domain';
 import { exportHistory, withTenant, type ExportHistoryRow } from '@kantora/db';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { AskForDeletion, CancelDeletion } from './DeleteOffice';
 import { ExportForm } from './ExportForm';
+import { allowed } from '@/lib/allowed';
 
 const RUNNING_MS = 30 * 60 * 1000;
 const isRunning = (r: ExportHistoryRow) =>
@@ -21,7 +22,7 @@ function size(bytes: string): string {
 export default async function DataPage() {
   const ctx = await getAppContext();
   const role = ctx.office?.role;
-  if (!ctx.office || !isRole(role) || !can(role, 'data.export')) {
+  if (!ctx.office || !allowed(role, 'data.export')) {
     return (
       <EmptyState
         title="Нямате достъп до експорта на данни"

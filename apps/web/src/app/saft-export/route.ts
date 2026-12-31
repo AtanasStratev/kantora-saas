@@ -1,7 +1,5 @@
 import {
-  can,
   isIsoDate,
-  isRole,
   saftAnnualFileName,
   saftMonthlyFileName,
   saftOnDemandFileName,
@@ -22,6 +20,7 @@ import { fieldKeys } from '@/lib/field-keys';
 import { SAFT_SOFTWARE } from '@/lib/saft';
 import { logError } from '@/lib/server-log';
 import { refuseOtherSite } from '@/lib/same-site';
+import { allowed } from '@/lib/allowed';
 
 /**
  * The monthly (ADR-0057), the annual (`kind=annual`, ADR-0058) or the on-request
@@ -53,7 +52,7 @@ export async function GET(req: Request) {
   const ctx = await getAppContext();
   const role = ctx.office?.role;
   if (!ctx.office || !ctx.company) return fail(400, 'Изберете фирма.');
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return fail(403, 'Нямате достъп до счетоводството.');
   }
   const tenant = { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id };

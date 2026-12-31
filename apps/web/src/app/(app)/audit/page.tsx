@@ -8,8 +8,6 @@ import {
   auditTableLabel,
   auditTime,
   auditValue,
-  can,
-  isRole,
   type AuditRef,
   compareNames,
 } from '@kantora/domain';
@@ -20,6 +18,7 @@ import { Button, EmptyState, inputClass } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { AuditCheckStatus } from './AuditCheckStatus';
+import { allowed } from '@/lib/allowed';
 
 /** A wrong value in the address is ignored, like an empty field of the form. */
 const Search = z.object({
@@ -61,7 +60,7 @@ export default async function AuditPage({
 }) {
   const ctx = await getAppContext();
   const role = ctx.office?.role;
-  if (!ctx.office || !isRole(role) || !can(role, 'audit.view')) {
+  if (!ctx.office || !allowed(role, 'audit.view')) {
     return (
       <EmptyState
         title="Одитният журнал е за собственика на кантората"

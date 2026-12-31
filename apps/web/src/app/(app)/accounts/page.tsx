@@ -1,10 +1,11 @@
-import { can, isRole } from '@kantora/domain';
+import { can } from '@kantora/domain';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { loadAccounts } from '@/lib/ledger-data';
 import { AccountNeed, AccountUnit } from '../counterparties/forms';
 import { NewAccountForm } from './NewAccountForm';
+import { allowed } from '@/lib/allowed';
 
 export default async function AccountsPage() {
   const ctx = await getAppContext();
@@ -18,7 +19,7 @@ export default async function AccountsPage() {
       />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

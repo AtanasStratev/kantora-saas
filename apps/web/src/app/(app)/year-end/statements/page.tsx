@@ -1,4 +1,4 @@
-import { can, formatAmount, formatDate, isRole, type FsRow } from '@kantora/domain';
+import { can, formatAmount, formatDate, type FsRow } from '@kantora/domain';
 import { financialStatements, type FsStatement } from '@kantora/db';
 import Link from '@/components/Link';
 import { ExportLinks } from '@/components/ExportLinks';
@@ -13,6 +13,7 @@ import {
   unitLabel,
 } from '@/lib/financial-statements';
 import { CategorySelect, FrameworkSelect, PriorImportForm, RemovePrior } from './StatementForms';
+import { allowed } from '@/lib/allowed';
 
 /**
  * Годишен финансов отчет по НСС и данни за ГОД на НСИ (ЗСч, чл. 23, 29; СС 1; ADR-0040).
@@ -30,7 +31,7 @@ export default async function StatementsPage({
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

@@ -1,8 +1,8 @@
-import { can, isRole } from '@kantora/domain';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { AssetImportForm } from './AssetImportForm';
+import { allowed } from '@/lib/allowed';
 
 /** Import of assets taken over from another program (ADR-0036). */
 export default async function AssetImportPage() {
@@ -11,7 +11,7 @@ export default async function AssetImportPage() {
   if (!ctx.office || !ctx.company) {
     return <EmptyState title="Изберете фирма" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />;
   }
-  if (!isRole(role) || !can(role, 'accounting.post')) {
+  if (!allowed(role, 'accounting.post')) {
     return (
       <EmptyState
         title="Нямате право да въвеждате активи"

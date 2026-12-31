@@ -1,10 +1,11 @@
-import { can, isRole, SAFT_ACCOUNT_TYPE_LABEL } from '@kantora/domain';
+import { can, SAFT_ACCOUNT_TYPE_LABEL } from '@kantora/domain';
 import { saftMapping, saftReadinessFor, saftVersionOn, withTenant } from '@kantora/db';
 import Link from '@/components/Link';
 import { Badge, EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { FillSuggestionsButton, SaftAccountForm } from './forms';
+import { allowed } from '@/lib/allowed';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -20,7 +21,7 @@ export default async function SaftMappingPage() {
       />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

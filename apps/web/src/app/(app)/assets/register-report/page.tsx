@@ -1,4 +1,4 @@
-import { can, formatAmount, formatDate, isRole } from '@kantora/domain';
+import { formatAmount, formatDate } from '@kantora/domain';
 import { assetRegister } from '@kantora/db';
 import Link from '@/components/Link';
 import { ExportLinks } from '@/components/ExportLinks';
@@ -6,6 +6,7 @@ import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { periodLabel } from '@/lib/period';
+import { allowed } from '@/lib/allowed';
 
 /**
  * Регистър на ДМА към края на избрания месец, равнен с главната книга (ADR-0037): сметките
@@ -19,7 +20,7 @@ export default async function AssetRegisterReportPage() {
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

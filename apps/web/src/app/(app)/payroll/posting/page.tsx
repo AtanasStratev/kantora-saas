@@ -1,4 +1,4 @@
-import { can, formatAmount, isRole, PAYROLL_STATUS_LABEL, postingSides } from '@kantora/domain';
+import { can, formatAmount, PAYROLL_STATUS_LABEL, postingSides } from '@kantora/domain';
 import {
   payrollPostingQueue,
   payrollPostingSettings,
@@ -11,6 +11,7 @@ import { appPool } from '@/lib/db';
 import { loadAccounts } from '@/lib/ledger-data';
 import { monthName } from '@/lib/payroll-register';
 import { PostEqualisationButton, PostingSettingsForm, PostRunButton } from './forms';
+import { allowed } from '@/lib/allowed';
 
 /**
  * The payroll register in the ledger (ADR-0050): the accounts and the approved versions to
@@ -22,7 +23,7 @@ export default async function PayrollPostingPage() {
   if (!ctx.office || !ctx.company) {
     return <EmptyState title="Изберете фирма" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />;
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

@@ -28,6 +28,11 @@ export async function runAuditCheck(
       const c = await checkAuditChain(pool, officeId);
       sum.chains++;
       sum.rows += c.rows;
+      // The log goes to another region every hour, where nobody on this server can rewrite it: a log
+      // written anew together with its checks no longer agrees with these lines (ADR-0077).
+      if (c.headId && c.headHash) {
+        log('info', 'audit.head', { officeId, headId: c.headId, hash: c.headHash });
+      }
       if (c.result !== 'ok') {
         sum.broken++;
         log('error', 'audit.chain.broken', { officeId, result: c.result, rowId: c.brokenId });

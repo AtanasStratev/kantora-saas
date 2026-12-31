@@ -1,4 +1,4 @@
-import { can, isRole, VIES_COUNTRIES } from '@kantora/domain';
+import { VIES_COUNTRIES } from '@kantora/domain';
 import { changeableProtocols, withTenant } from '@kantora/db';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
@@ -6,6 +6,7 @@ import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { loadAccounts, loadCounterparties } from '@/lib/ledger-data';
 import { ProtocolForm } from './ProtocolForm';
+import { allowed } from '@/lib/allowed';
 
 /** Нов протокол по чл. 117 ЗДДС (ADR-0064). */
 export default async function NewProtocolPage() {
@@ -16,7 +17,7 @@ export default async function NewProtocolPage() {
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.post')) {
+  if (!allowed(role, 'accounting.post')) {
     return (
       <EmptyState
         title="Нямате право да осчетоводявате"

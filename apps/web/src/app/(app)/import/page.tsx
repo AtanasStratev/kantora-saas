@@ -1,9 +1,9 @@
-import { can, isRole } from '@kantora/domain';
 import { withTenant } from '@kantora/db';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { ImportForm } from './ImportForm';
+import { allowed } from '@/lib/allowed';
 
 /** Внос от Excel по шаблона на програмата (ADR-0017). */
 export default async function ImportPage() {
@@ -12,7 +12,7 @@ export default async function ImportPage() {
   if (!ctx.office || !ctx.company) {
     return <EmptyState title="Изберете фирма" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />;
   }
-  if (!isRole(role) || !can(role, 'company.edit')) {
+  if (!allowed(role, 'company.edit')) {
     return (
       <EmptyState
         title="Вносът е за собственика и главния счетоводител"

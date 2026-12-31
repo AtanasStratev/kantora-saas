@@ -24,13 +24,19 @@ done
 
 dc "$VERSION" run --rm -T secrets
 # While the database is changed, only it runs: the old program must not meet a half-done change.
-[ -z "$PREVIOUS" ] || dc "$PREVIOUS" stop web panel worker
-dc "$VERSION" up -d --wait postgres
-backrest stanza-create
-backrest --type=$([ -z "$PREVIOUS" ] && echo full || echo incr) backup
-
+if [ -n "$PREVIOUS" ]; then
+  dc "$PREVIOUS" stop web panel worker
+  # Their log goes with them: what the other region does not have yet is sent now (ADR-0077).
+  bash logs.sh "$SETTINGS" || echo 'The log was not sent to the other region.'
+fi
+# The copy is only the one on this server: a region that does not answer must not stop a version.
+copy() {
+  dc "$VERSION" up -d --wait postgres || return 1
+  [ -n "$PREVIOUS" ] || backrest stanza-create || return 1
+  backrest --repo=1 --type=$([ -z "$PREVIOUS" ] && echo full || echo incr) backup
+}
 start() { dc "$1" up -d --wait --wait-timeout 120 --remove-orphans; }
-if dc "$VERSION" run --rm -T tools && start "$VERSION"; then
+if copy && dc "$VERSION" run --rm -T tools && start "$VERSION"; then
   echo "$VERSION" > "$STATE"
   echo "Version $VERSION works."
 else

@@ -1,4 +1,4 @@
-import { can, formatAmount, formatDate, formatQuantity, isRole } from '@kantora/domain';
+import { can, formatAmount, formatDate, formatQuantity } from '@kantora/domain';
 import { withTenant } from '@kantora/db';
 import Link from '@/components/Link';
 import { notFound } from 'next/navigation';
@@ -7,13 +7,14 @@ import { Badge, EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { ReverseButton } from './ReverseButton';
+import { allowed } from '@/lib/allowed';
 
 export default async function EntryPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
   const ctx = await getAppContext();
   const role = ctx.office?.role;
-  if (!ctx.office || !ctx.company || !isRole(role) || !can(role, 'accounting.view')) {
+  if (!ctx.office || !ctx.company || !allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до тази статия"

@@ -1,4 +1,3 @@
-import { can, isRole } from '@kantora/domain';
 import { bankAccounts } from '@kantora/db';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
@@ -6,6 +5,7 @@ import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { fieldKeys } from '@/lib/field-keys';
 import { StatementImport } from './StatementImport';
+import { allowed } from '@/lib/allowed';
 
 /** Внос на банково извлечение от CSV или Excel със съпоставяне на колоните (ADR-0026). */
 export default async function StatementImportPage({
@@ -18,7 +18,7 @@ export default async function StatementImportPage({
   if (!ctx.office || !ctx.company) {
     return <EmptyState title="Изберете фирма" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />;
   }
-  if (!isRole(role) || !can(role, 'accounting.post')) {
+  if (!allowed(role, 'accounting.post')) {
     return (
       <EmptyState
         title="Нямате право да внасяте извлечения"

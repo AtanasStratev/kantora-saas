@@ -1,4 +1,4 @@
-import { can, formatAmount, formatDate, isRole, pageOf } from '@kantora/domain';
+import { formatAmount, formatDate, pageOf } from '@kantora/domain';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
 import { ExportLinks } from '@/components/ExportLinks';
@@ -15,6 +15,7 @@ import {
   registerDescription,
   type RegisterLine,
 } from '@/lib/reports';
+import { allowed } from '@/lib/allowed';
 
 /**
  * Хронологичен регистър (ЗСч, чл. 3, ал. 2; чл. 4, ал. 4): every line of every posted
@@ -33,7 +34,7 @@ export default async function RegisterPage({
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

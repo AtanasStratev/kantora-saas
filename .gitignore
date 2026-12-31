@@ -23,3 +23,6 @@ backups/
 
 # Pilot data (real company data): never committed
 pilot-data/
+
+# From a place in the log to the source, for each version sent to a server (deploy/ship.sh)
+release-maps/

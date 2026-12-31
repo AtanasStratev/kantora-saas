@@ -1,4 +1,4 @@
-import { can, formatAmount, isRole, PAYROLL_STATUS_LABEL } from '@kantora/domain';
+import { can, formatAmount, PAYROLL_STATUS_LABEL } from '@kantora/domain';
 import { payrollRun, payrollRuns } from '@kantora/db';
 import Link from '@/components/Link';
 import { Badge, Button, EmptyState, inputClass } from '@/components/ui';
@@ -8,6 +8,7 @@ import { fieldKeys } from '@/lib/field-keys';
 import { todaySofia } from '@/lib/fx/rates';
 import { monthName } from '@/lib/payroll-register';
 import { ApproveRunButton, CalculateRunForm, DeleteDraftButton } from './run-forms';
+import { allowed } from '@/lib/allowed';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const when = (iso: string) =>
@@ -29,7 +30,7 @@ export default async function PayrollRunsPage({
   if (!ctx.office || !ctx.company) {
     return <EmptyState title="Изберете фирма" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />;
   }
-  if (!isRole(role) || !can(role, 'payroll.view')) {
+  if (!allowed(role, 'payroll.view')) {
     return (
       <EmptyState
         title="Нямате достъп до ТРЗ"

@@ -1,5 +1,5 @@
 'use server';
-import { can, isRole, ROLE_LABEL, type Role } from '@kantora/domain';
+import { isRole, ROLE_LABEL, type Role } from '@kantora/domain';
 import { resetMemberTwoFactor, withTenant } from '@kantora/db';
 import { createHash, randomBytes } from 'node:crypto';
 import { DatabaseError } from 'pg';
@@ -11,13 +11,14 @@ import { env } from '@/lib/env';
 import { inviteBack } from '@/lib/lost-phone';
 import { sendMail, templates } from '@/lib/mail';
 import { logError } from '@/lib/server-log';
+import { allowed } from '@/lib/allowed';
 
 type Result = { error?: string };
 
 /** Every team action re-checks the permission; RLS enforces it again in the database. */
 async function ownerContext() {
   const ctx = await getAppContext();
-  if (!ctx.office || !isRole(ctx.office.role) || !can(ctx.office.role, 'team.manage')) {
+  if (!ctx.office || !allowed(ctx.office.role, 'team.manage')) {
     return null;
   }
   return { userId: ctx.user.id, officeId: ctx.office.id, ctx };

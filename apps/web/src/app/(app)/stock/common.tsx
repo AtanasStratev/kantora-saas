@@ -1,9 +1,10 @@
 import 'server-only';
-import { can, isRole, stockMovementType, type Role } from '@kantora/domain';
+import { stockMovementType, type Role } from '@kantora/domain';
 import Link from '@/components/Link';
 import type { ReactNode } from 'react';
 import { EmptyState } from '@/components/ui';
 import { getAppContext, type AppContext, type PeriodRef } from '@/lib/context';
+import { allowed } from '@/lib/allowed';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -37,7 +38,7 @@ export async function stockScope(): Promise<StockScope | { screen: ReactNode }> 
       ),
     };
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return {
       screen: (
         <EmptyState

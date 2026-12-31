@@ -1,4 +1,4 @@
-import { can, formatDate, isRole } from '@kantora/domain';
+import { formatDate } from '@kantora/domain';
 import { fixedAsset } from '@kantora/db';
 import Link from '@/components/Link';
 import { notFound } from 'next/navigation';
@@ -8,6 +8,7 @@ import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { AssetForm } from '../AssetForm';
 import { formOptions } from '../data';
+import { allowed } from '@/lib/allowed';
 
 /** Correction of a registered asset (ADR-0031). */
 export default async function AssetPage({ params }: { params: Promise<{ id: string }> }) {
@@ -16,7 +17,7 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
   if (!ctx.office || !ctx.company) {
     return <EmptyState title="Изберете фирма" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />;
   }
-  if (!isRole(role) || !can(role, 'accounting.post')) {
+  if (!allowed(role, 'accounting.post')) {
     return (
       <EmptyState
         title="Нямате право да променяте активи"

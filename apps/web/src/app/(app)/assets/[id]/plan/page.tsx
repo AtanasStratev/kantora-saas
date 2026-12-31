@@ -4,7 +4,6 @@ import {
   formatAmount,
   formatDate,
   formatUsefulLife,
-  isRole,
   TAX_BASIS_LABEL,
   TAX_START_LABEL,
   taxCategoryRoman,
@@ -19,6 +18,7 @@ import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { ChangeForm, RemoveChange } from './ChangeForm';
+import { allowed } from '@/lib/allowed';
 
 const th = 'px-2 py-1 font-normal';
 const num = 'px-2 py-1 text-right tabular-nums';
@@ -65,7 +65,7 @@ export default async function AssetPlanPage({ params }: { params: Promise<{ id: 
   if (!ctx.office || !ctx.company) {
     return <EmptyState title="Изберете фирма" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />;
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

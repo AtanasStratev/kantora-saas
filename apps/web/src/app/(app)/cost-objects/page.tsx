@@ -1,8 +1,9 @@
-import { can, isRole } from '@kantora/domain';
+import { can } from '@kantora/domain';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { loadCostObjects } from '@/lib/ledger-data';
 import { CostObjectActive, NewCostObjectForm } from '../counterparties/forms';
+import { allowed } from '@/lib/allowed';
 
 /** Обекти (места на разходи) of the company (ADR-0014). Managed like the chart of accounts. */
 export default async function CostObjectsPage() {
@@ -17,7 +18,7 @@ export default async function CostObjectsPage() {
       />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

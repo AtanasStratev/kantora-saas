@@ -1,12 +1,4 @@
-import {
-  can,
-  formatAmount,
-  formatDate,
-  isProtocol,
-  isRole,
-  pageOf,
-  VAT_KIND_LABEL,
-} from '@kantora/domain';
+import { can, formatAmount, formatDate, isProtocol, pageOf, VAT_KIND_LABEL } from '@kantora/domain';
 import { vatDocuments } from '@kantora/db';
 import Link from '@/components/Link';
 import { Pager } from '@/components/Pager';
@@ -14,6 +6,7 @@ import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { periodLabel } from '@/lib/period';
+import { allowed } from '@/lib/allowed';
 
 /**
  * Документи по ДДС за периода (по дата на данъчното събитие). Дневниците, справката-
@@ -31,7 +24,7 @@ export default async function VatPage({
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

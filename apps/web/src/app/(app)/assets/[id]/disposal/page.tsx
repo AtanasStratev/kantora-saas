@@ -1,4 +1,4 @@
-import { can, DISPOSAL_KIND_LABEL, formatAmount, formatDate, isRole } from '@kantora/domain';
+import { DISPOSAL_KIND_LABEL, formatAmount, formatDate } from '@kantora/domain';
 import { assetDisposals, assetSettings, disposalPreview, fixedAsset } from '@kantora/db';
 import Link from '@/components/Link';
 import { notFound } from 'next/navigation';
@@ -8,6 +8,7 @@ import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { loadAccounts } from '@/lib/ledger-data';
 import { DisposalForm, DisposalValuesView, UndoDisposal } from './DisposalForm';
+import { allowed } from '@/lib/allowed';
 
 /** Disposal of an asset: sale, scrapping, shortage (ADR-0035). */
 export default async function AssetDisposalPage({ params }: { params: Promise<{ id: string }> }) {
@@ -16,7 +17,7 @@ export default async function AssetDisposalPage({ params }: { params: Promise<{ 
   if (!ctx.office || !ctx.company) {
     return <EmptyState title="Изберете фирма" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />;
   }
-  if (!isRole(role) || !can(role, 'accounting.post')) {
+  if (!allowed(role, 'accounting.post')) {
     return (
       <EmptyState
         title="Нямате право да отписвате активи"

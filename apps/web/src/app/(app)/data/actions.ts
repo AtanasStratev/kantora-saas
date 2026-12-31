@@ -1,5 +1,5 @@
 'use server';
-import { can, isRole, type Permission } from '@kantora/domain';
+import { type Permission } from '@kantora/domain';
 import {
   cancelOfficeDeletion,
   requestExport,
@@ -12,13 +12,14 @@ import { z } from 'zod';
 import { confirmPassword } from '@/lib/confirm-password';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
+import { allowed } from '@/lib/allowed';
 
 type Failed = { error: string };
 
 async function officeScope(permission: Permission) {
   const ctx = await getAppContext();
   const role = ctx.office?.role;
-  if (!ctx.office || !isRole(role) || !can(role, permission)) return null;
+  if (!ctx.office || !allowed(role, permission)) return null;
   return { userId: ctx.user.id, officeId: ctx.office.id };
 }
 

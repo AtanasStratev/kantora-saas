@@ -1,11 +1,4 @@
-import {
-  can,
-  formatAmount,
-  formatDate,
-  formatUsefulLife,
-  isRole,
-  taxCategoryRoman,
-} from '@kantora/domain';
+import { can, formatAmount, formatDate, formatUsefulLife, taxCategoryRoman } from '@kantora/domain';
 import { assetGroups, fixedAssets } from '@kantora/db';
 import Decimal from 'decimal.js';
 import Link from '@/components/Link';
@@ -13,6 +6,7 @@ import { z } from 'zod';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
+import { allowed } from '@/lib/allowed';
 
 /** ДМА: регистър на активите (ADR-0031), by group. */
 export default async function AssetRegisterPage({
@@ -25,7 +19,7 @@ export default async function AssetRegisterPage({
   if (!ctx.office || !ctx.company) {
     return <EmptyState title="Изберете фирма" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />;
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

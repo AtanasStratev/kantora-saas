@@ -1,7 +1,6 @@
 import {
   can,
   isIsoDate,
-  isRole,
   saftAnnualFileName,
   saftMonthlyFileName,
   saftOnDemandFileName,
@@ -29,6 +28,7 @@ import { fieldKeys } from '@/lib/field-keys';
 import { SAFT_SOFTWARE } from '@/lib/saft';
 import type { SaftProfileInput } from '../saft-actions';
 import { SaftProfileForm } from './forms';
+import { allowed } from '@/lib/allowed';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -256,7 +256,7 @@ export default async function SaftPage({
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

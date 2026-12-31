@@ -1,4 +1,4 @@
-import { can, formatAmount, formatDate, isRole } from '@kantora/domain';
+import { formatAmount, formatDate } from '@kantora/domain';
 import Decimal from 'decimal.js';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
@@ -13,6 +13,7 @@ import {
   NOT_RECONCILED,
   rangeLabel,
 } from '@/lib/reports';
+import { allowed } from '@/lib/allowed';
 
 /**
  * Главна книга: the systematic register (ЗСч, чл. 16, ал. 1, т. 3). Every account of the
@@ -31,7 +32,7 @@ export default async function GeneralLedgerPage({
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

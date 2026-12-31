@@ -5,7 +5,7 @@ name: kantora-server
 x-safe: &safe
   restart: unless-stopped
   security_opt: ['no-new-privileges:true']
-  logging: { driver: local, options: { max-size: 20m, max-file: '10' } }
+  # The log goes where Docker is told (setup.sh): to the journal of the server, for 30 days.
 
 x-node: &node
   <<: *safe
@@ -133,6 +133,15 @@ services:
     volumes: ['tools_secrets:/run/kantora:ro']
     networks: [data]
 
+  # Sends the log to the storage in another region (logs.sh). Not on the network of the database.
+  offsite:
+    <<: *node
+    restart: 'no'
+    profiles: [tools]
+    image: kantora/tools:${RELEASE}
+    volumes: ['offsite_secrets:/run/kantora:ro']
+    networks: [copies]
+
   # A copy of the database as it was at a given minute, beside the real one (restore.sh).
   restored:
     <<: *safe
@@ -143,10 +152,11 @@ services:
     entrypoint: ['bash', '-c']
     command:
       - >-
-        pgbackrest --stanza=kantora --type=time --target="$$TARGET" --target-action=promote restore
+        pgbackrest --stanza=kantora $${REPO:+--repo=$$REPO} --type=time --target="$$TARGET" --target-action=promote restore
         && exec postgres -c config_file=/etc/kantora/postgresql.conf -c archive_mode=off
     environment:
       TARGET: ${TARGET:-}
+      REPO: ${REPO:-}
       PGBACKREST_CONFIG_INCLUDE_PATH: /run/kantora/pgbackrest.d
     volumes:
       - restored:/var/lib/postgresql/data
@@ -167,16 +177,19 @@ services:
   secrets:
     profiles: [tools]
     image: kantora/postgres:${RELEASE}
-    entrypoint: ['bash', '/secrets.sh']
+    entrypoint: ['bash']
+    command: ['/secrets.sh']
     network_mode: none
     volumes:
       - ./secrets.sh:/secrets.sh:ro
+      - ./offsite-secrets.sh:/offsite-secrets.sh:ro
       - ca:/secrets/ca
       - postgres_secrets:/secrets/postgres
       - web_secrets:/secrets/web
       - panel_secrets:/secrets/panel
       - worker_secrets:/secrets/worker
       - tools_secrets:/secrets/tools
+      - offsite_secrets:/secrets/offsite
 
 networks:
   # The others get addresses from the upper half: .2 is the proxy, the only one we trust.
@@ -195,3 +208,4 @@ volumes:
   panel_secrets:
   worker_secrets:
   tools_secrets:
+  offsite_secrets:

@@ -1,4 +1,4 @@
-import { can, isRole, PERSON_ID_LABEL } from '@kantora/domain';
+import { can, PERSON_ID_LABEL } from '@kantora/domain';
 import { employees, payrollSetting } from '@kantora/db';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
@@ -6,6 +6,7 @@ import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { fieldKeys } from '@/lib/field-keys';
 import { NewEmployeeForm, PayrollSettingsForm } from './forms';
+import { allowed } from '@/lib/allowed';
 
 /**
  * Служители of the company (docs/phase7-plan.md step 2, ADR-0044): owner and payroll only.
@@ -17,7 +18,7 @@ export default async function EmployeesPage() {
   if (!ctx.office || !ctx.company) {
     return <EmptyState title="Изберете фирма" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />;
   }
-  if (!isRole(role) || !can(role, 'payroll.view')) {
+  if (!allowed(role, 'payroll.view')) {
     return (
       <EmptyState
         title="Нямате достъп до ТРЗ"

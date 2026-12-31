@@ -1,4 +1,3 @@
-import { can, isRole } from '@kantora/domain';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
@@ -10,6 +9,7 @@ import {
 } from '@/lib/ledger-data';
 import { periodLabel } from '@/lib/period';
 import { EntryForm } from './EntryForm';
+import { allowed } from '@/lib/allowed';
 
 export default async function NewEntryPage() {
   const ctx = await getAppContext();
@@ -19,7 +19,7 @@ export default async function NewEntryPage() {
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.post')) {
+  if (!allowed(role, 'accounting.post')) {
     return (
       <EmptyState
         title="Нямате право да осчетоводявате"

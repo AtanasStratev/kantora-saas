@@ -1,4 +1,4 @@
-import { can, formatAmount, isRole } from '@kantora/domain';
+import { can, formatAmount } from '@kantora/domain';
 import { depreciationPreview, depreciationRuns } from '@kantora/db';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
@@ -6,6 +6,7 @@ import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { periodLabel } from '@/lib/period';
 import { AccrueButton, UndoButton } from './DepreciationActions';
+import { allowed } from '@/lib/allowed';
 
 /**
  * ДМА: месечно начисляване на амортизациите (ADR-0033) за избрания период (Alt+P). Shows
@@ -25,7 +26,7 @@ export default async function DepreciationPage({
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

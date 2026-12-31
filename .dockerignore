@@ -16,4 +16,5 @@
 **/.env
 **/.env.*
 **/*.test.ts
+**/*.test.mjs
 **/*.seed.ts

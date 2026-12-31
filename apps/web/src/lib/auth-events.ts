@@ -72,8 +72,11 @@ const text = (body: unknown, key: string): string => {
   return typeof v === 'string' ? v : '';
 };
 const emailOf = (body: unknown) => text(body, 'email').trim().toLowerCase();
-const refuse = (status: 'BAD_REQUEST' | 'UNAUTHORIZED' | 'TOO_MANY_REQUESTS', code: string) =>
-  new APIError(status, { code, message: code });
+const refuse = (status: 'BAD_REQUEST' | 'UNAUTHORIZED' | 'TOO_MANY_REQUESTS', code: string) => {
+  // The watch of the server counts these (ADR-0077). Whose they are is in auth.event.
+  if (status === 'TOO_MANY_REQUESTS') log('warn', 'sign-in.stopped', { code });
+  return new APIError(status, { code, message: code });
+};
 
 /** The person behind a code: signed in, or between the password and the code. */
 async function codeUser(ctx: Ctx): Promise<{ id: string; signedIn: boolean } | null> {
@@ -209,6 +212,7 @@ export const authHooks = (pool: Pool) => {
           const user = await codeUser(ctx);
           if (user) {
             const locked = error.status === 'TOO_MANY_REQUESTS';
+            if (locked) log('warn', 'sign-in.stopped', { code: 'TOO_MANY_CODES' });
             await event(ctx, user.id, locked ? 'too_many' : 'code_wrong', method);
           }
           return;

@@ -1,4 +1,4 @@
-import { can, isRole, NO_CHOICES } from '@kantora/domain';
+import { NO_CHOICES } from '@kantora/domain';
 import { vatReturnPackage } from '@kantora/db';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
@@ -6,6 +6,7 @@ import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { periodLabel } from '@/lib/period';
 import { VatReturnForm } from './VatReturnForm';
+import { allowed } from '@/lib/allowed';
 
 /**
  * Справка-декларация по ЗДДС for the month and the files for НАП (ППЗДДС приложение
@@ -20,7 +21,7 @@ export default async function VatReturnPage() {
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

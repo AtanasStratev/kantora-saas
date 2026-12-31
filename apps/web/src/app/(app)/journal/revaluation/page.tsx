@@ -9,6 +9,7 @@ import { fxConverter } from '@/lib/fx/rates';
 import { loadAccounts, loadCounterparties } from '@/lib/ledger-data';
 import { periodLabel } from '@/lib/period';
 import { RevaluationForm } from './RevaluationForm';
+import { allowed } from '@/lib/allowed';
 
 const signed = (v: string) => {
   const d = new Decimal(v);
@@ -34,7 +35,7 @@ export default async function RevaluationPage({
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

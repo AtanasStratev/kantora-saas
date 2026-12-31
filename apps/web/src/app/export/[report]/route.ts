@@ -1,4 +1,3 @@
-import { can, isRole } from '@kantora/domain';
 import { z } from 'zod';
 import { getAppContext } from '@/lib/context';
 import { toPdf } from '@/lib/export/pdf';
@@ -29,6 +28,7 @@ import {
   trialBalance,
   trialBalanceTable,
 } from '@/lib/reports';
+import { allowed } from '@/lib/allowed';
 
 /**
  * Excel / PDF of what a report screen shows (phase 2 step 7). Same queries as the screens
@@ -65,7 +65,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ report: 
   const ctx = await getAppContext();
   const role = ctx.office?.role;
   if (!ctx.office || !ctx.company || !ctx.period) return fail(400, 'Изберете фирма и период.');
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return fail(403, 'Нямате достъп до счетоводството.');
   }
   const period = ctx.period;

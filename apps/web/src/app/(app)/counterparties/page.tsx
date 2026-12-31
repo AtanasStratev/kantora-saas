@@ -1,9 +1,10 @@
-import { can, isRole } from '@kantora/domain';
+import { can } from '@kantora/domain';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { loadCounterparties } from '@/lib/ledger-data';
 import { CounterpartyActive, NewCounterpartyForm } from './forms';
+import { allowed } from '@/lib/allowed';
 
 /** Контрагенти of the company (ADR-0014). New ones also from the entry grid. */
 export default async function CounterpartiesPage() {
@@ -18,7 +19,7 @@ export default async function CounterpartiesPage() {
       />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

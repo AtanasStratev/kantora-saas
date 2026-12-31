@@ -1,10 +1,11 @@
-import { can, formatAmount, isRole } from '@kantora/domain';
+import { can, formatAmount } from '@kantora/domain';
 import { fsMappingState, type FsMappingAccount, type FsStatement } from '@kantora/db';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { AccountLines, CopyMappingForm, PrefixMapForm, type LineOption } from '../StatementForms';
+import { allowed } from '@/lib/allowed';
 
 /**
  * Съпоставяне сметка → ред на ГФО (ADR-0040). Settings of the company, valid for every
@@ -23,7 +24,7 @@ export default async function FsMappingPage({
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

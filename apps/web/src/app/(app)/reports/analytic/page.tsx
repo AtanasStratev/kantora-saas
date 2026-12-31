@@ -1,4 +1,4 @@
-import { can, formatAmount, formatQuantity, isRole } from '@kantora/domain';
+import { formatAmount, formatQuantity } from '@kantora/domain';
 import Decimal from 'decimal.js';
 import Link from '@/components/Link';
 import { z } from 'zod';
@@ -19,6 +19,7 @@ import {
   rangeLabel,
   type AnalyticBy,
 } from '@/lib/reports';
+import { allowed } from '@/lib/allowed';
 
 const bal = (v: string) => {
   const d = new Decimal(v);
@@ -49,7 +50,7 @@ export default async function AnalyticPage({
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"
@@ -111,14 +112,14 @@ export default async function AnalyticPage({
   }
 
   const unit = account.quantityUnit;
-  const allowed = ANALYTIC_BY.filter((b) =>
+  const groupings = ANALYTIC_BY.filter((b) =>
     b === 'cost_object'
       ? account.needs.costObject
       : b === 'total'
         ? unit !== null
         : account.needs.counterparty || account.needs.document,
   );
-  const by: AnalyticBy = allowed.find((b) => b === sp.by) ?? allowed[0] ?? 'counterparty';
+  const by: AnalyticBy = groupings.find((b) => b === sp.by) ?? groupings[0] ?? 'counterparty';
   const rep = await analyticReport(tenant, account.id, by, period.id, from, to);
   const onlyOpen = sp.open === '1';
   const isOpen = (r: (typeof rep.rows)[number]) => r.closing !== '0.00' || r.qty_closing !== '0';
@@ -146,7 +147,7 @@ export default async function AnalyticPage({
         {rangeLabel(from, to, period.year)} · в {period.ledgerCurrency}
       </p>
       <nav aria-label="Аналитичност" className="mb-2 flex flex-wrap gap-2 text-sm">
-        {allowed.map((b) => (
+        {groupings.map((b) => (
           <Link
             key={b}
             className={`rounded border px-2 py-0.5 ${b === by ? 'border-accent font-semibold' : 'border-line'}`}

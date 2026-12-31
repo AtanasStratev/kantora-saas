@@ -1,4 +1,4 @@
-import { can, cashColumn, formatAmount, formatDate, isRole } from '@kantora/domain';
+import { cashColumn, formatAmount, formatDate } from '@kantora/domain';
 import { cashBookReport } from '@kantora/db';
 import Link from '@/components/Link';
 import { PrintButton } from '@/components/PrintButton';
@@ -7,6 +7,7 @@ import { pickDesk } from '@/lib/cash';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { periodLabel } from '@/lib/period';
+import { allowed } from '@/lib/allowed';
 
 /**
  * Касова книга (ADR-0025): every posted line of the desk's cash account, day by day. It is
@@ -25,7 +26,7 @@ export default async function CashBookPage({
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

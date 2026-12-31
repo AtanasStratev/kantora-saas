@@ -1,4 +1,4 @@
-import { can, formatAmount, formatDate, isRole, PAGE_ROWS } from '@kantora/domain';
+import { can, formatAmount, formatDate, PAGE_ROWS } from '@kantora/domain';
 import { carryForwardState, yearEndState } from '@kantora/db';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
@@ -14,6 +14,7 @@ import {
   UndoCarryForward,
   UndoYearClose,
 } from './YearEndForms';
+import { allowed } from '@/lib/allowed';
 
 /**
  * Годишно приключване на избраната година (ADR-0038): откриване на следващата година и
@@ -27,7 +28,7 @@ export default async function YearEndPage() {
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

@@ -1,11 +1,4 @@
-import {
-  MATCH_REASON_LABEL,
-  can,
-  formatAmount,
-  formatDate,
-  formatIban,
-  isRole,
-} from '@kantora/domain';
+import { MATCH_REASON_LABEL, can, formatAmount, formatDate, formatIban } from '@kantora/domain';
 import { matchScreen } from '@kantora/db';
 import Link from '@/components/Link';
 import { notFound } from 'next/navigation';
@@ -16,6 +9,7 @@ import { appPool } from '@/lib/db';
 import { fieldKeys } from '@/lib/field-keys';
 import { loadAccounts, loadCounterparties } from '@/lib/ledger-data';
 import { MatchForm, UndoMatch } from './MatchForm';
+import { allowed } from '@/lib/allowed';
 
 /**
  * Разнасяне of one statement line (ADR-0027): the suggestions first (Enter confirms the
@@ -36,7 +30,7 @@ export default async function TransactionPage({
   if (!ctx.office || !ctx.company) {
     return <EmptyState title="Изберете фирма" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />;
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

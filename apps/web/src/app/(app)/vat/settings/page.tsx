@@ -1,4 +1,4 @@
-import { can, isRole } from '@kantora/domain';
+import { can } from '@kantora/domain';
 import { loadCompanyVatNumber, loadVatSettings, protocolNumbering, withTenant } from '@kantora/db';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
@@ -8,6 +8,7 @@ import { loadAccounts } from '@/lib/ledger-data';
 import { ProtocolNumberForm } from './ProtocolNumberForm';
 import { VatNumberForm } from './VatNumberForm';
 import { VatSettingsForm } from './VatSettingsForm';
+import { allowed } from '@/lib/allowed';
 
 /** Which accounts VAT documents post to (ADR-0018). The chart is data: no numbers in code. */
 export default async function VatSettingsPage() {
@@ -16,7 +17,7 @@ export default async function VatSettingsPage() {
   if (!ctx.office || !ctx.company) {
     return <EmptyState title="Изберете фирма" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />;
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

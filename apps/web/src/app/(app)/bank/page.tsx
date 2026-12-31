@@ -1,4 +1,4 @@
-import { can, formatAmount, formatDate, formatIban, isRole } from '@kantora/domain';
+import { can, formatAmount, formatDate, formatIban } from '@kantora/domain';
 import { bankAccounts, bankStatements } from '@kantora/db';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
@@ -7,6 +7,7 @@ import { appPool } from '@/lib/db';
 import { fieldKeys } from '@/lib/field-keys';
 import { loadAccounts } from '@/lib/ledger-data';
 import { BankAccountActive, NewBankAccountForm } from './forms';
+import { allowed } from '@/lib/allowed';
 
 /**
  * Банкови сметки of the company (docs/phase4-plan.md step 3, ADR-0024). The IBAN is
@@ -18,7 +19,7 @@ export default async function BankPage() {
   if (!ctx.office || !ctx.company) {
     return <EmptyState title="Изберете фирма" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />;
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

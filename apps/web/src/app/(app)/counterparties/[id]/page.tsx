@@ -1,4 +1,4 @@
-import { can, formatAmount, formatDate, isRole } from '@kantora/domain';
+import { can, formatAmount, formatDate } from '@kantora/domain';
 import { vatNumberChecks } from '@kantora/db';
 import Decimal from 'decimal.js';
 import Link from '@/components/Link';
@@ -13,6 +13,7 @@ import { periodLabel } from '@/lib/period';
 import { counterpartyStatement, monthRange, rangeLabel } from '@/lib/reports';
 import { CounterpartySaftForm } from '../forms';
 import { ViesCheck } from './ViesCheck';
+import { allowed } from '@/lib/allowed';
 
 const bal = (v: string) => {
   const d = new Decimal(v);
@@ -37,7 +38,7 @@ export default async function CounterpartyStatementPage({
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

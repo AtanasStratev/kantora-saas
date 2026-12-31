@@ -1,4 +1,4 @@
-import { can, formatAmount, formatDate, isRole, pageOf } from '@kantora/domain';
+import { can, formatAmount, formatDate, pageOf } from '@kantora/domain';
 import Link from '@/components/Link';
 import { Pager } from '@/components/Pager';
 import { Badge, EmptyState } from '@/components/ui';
@@ -7,6 +7,7 @@ import { ExportLinks } from '@/components/ExportLinks';
 import { journalList } from '@/lib/reports';
 import { periodLabel } from '@/lib/period';
 import { PeriodLockButton } from './PeriodLockButton';
+import { allowed } from '@/lib/allowed';
 
 export default async function JournalPage({
   searchParams,
@@ -20,7 +21,7 @@ export default async function JournalPage({
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

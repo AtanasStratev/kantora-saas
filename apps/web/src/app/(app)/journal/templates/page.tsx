@@ -1,9 +1,10 @@
-import { can, formatAmount, isRole } from '@kantora/domain';
+import { can, formatAmount } from '@kantora/domain';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { loadAccounts, loadTemplates } from '@/lib/ledger-data';
 import { DeleteTemplateButton } from './DeleteTemplateButton';
+import { allowed } from '@/lib/allowed';
 
 /** Entry templates of the company: what each one fills in, and deletion. */
 export default async function TemplatesPage() {
@@ -12,7 +13,7 @@ export default async function TemplatesPage() {
   if (!ctx.office || !ctx.company) {
     return <EmptyState title="Изберете фирма" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />;
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

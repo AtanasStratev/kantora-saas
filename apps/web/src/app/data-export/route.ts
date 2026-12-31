@@ -1,4 +1,3 @@
-import { can, isRole } from '@kantora/domain';
 import { finishExport, startExport, withTenant, type ExportRequest } from '@kantora/db';
 import { createHash } from 'node:crypto';
 import { DatabaseError } from 'pg';
@@ -8,6 +7,7 @@ import { appPool } from '@/lib/db';
 import { folderName, writeFullExport } from '@/lib/full-export';
 import { logError } from '@/lib/server-log';
 import { refuseOtherSite } from '@/lib/same-site';
+import { allowed } from '@/lib/allowed';
 
 /**
  * The download of a full export asked for on /data with the password (ADR-0068). The address
@@ -24,7 +24,7 @@ export async function GET(req: Request) {
   if (!id.success) return fail(400, 'Невалидна заявка.');
   const ctx = await getAppContext();
   const { office } = ctx;
-  if (!office || !isRole(office.role) || !can(office.role, 'data.export')) {
+  if (!office || !allowed(office.role, 'data.export')) {
     return fail(403, 'Нямате право да свалите тези данни.');
   }
   const tenant = { userId: ctx.user.id, officeId: office.id };

@@ -1,15 +1,16 @@
-import { can, formatDate, isRole, subscriptionLabel } from '@kantora/domain';
+import { formatDate, subscriptionLabel } from '@kantora/domain';
 import { subscriptionPayments, withTenant } from '@kantora/db';
 import { SubscriptionPayments } from '@/components/SubscriptionPayments';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
+import { allowed } from '@/lib/allowed';
 
 /** Абонамент (ADR-0072): the term and what was paid. Changed only by us, in the panel. */
 export default async function SubscriptionPage() {
   const ctx = await getAppContext();
   const role = ctx.office?.role;
-  if (!ctx.office || !ctx.subscription || !isRole(role) || !can(role, 'team.manage')) {
+  if (!ctx.office || !ctx.subscription || !allowed(role, 'team.manage')) {
     return (
       <EmptyState
         title="Абонамента вижда собственикът на кантората"

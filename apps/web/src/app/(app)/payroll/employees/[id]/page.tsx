@@ -1,11 +1,4 @@
-import {
-  can,
-  formatAmount,
-  formatDate,
-  formatIban,
-  isRole,
-  PERSON_ID_LABEL,
-} from '@kantora/domain';
+import { can, formatAmount, formatDate, formatIban, PERSON_ID_LABEL } from '@kantora/domain';
 import { employee, type Contract } from '@kantora/db';
 import Link from '@/components/Link';
 import { notFound } from 'next/navigation';
@@ -19,6 +12,7 @@ import { AbsencesSection } from './absences-section';
 import { ChildReliefSection } from './child-relief-section';
 import { CivilPaymentsSection, CivilPreviewSection } from './civil-section';
 import { todaySofia } from '@/lib/fx/rates';
+import { allowed } from '@/lib/allowed';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -58,7 +52,7 @@ export default async function EmployeePage({
   if (!ctx.office || !ctx.company) {
     return <EmptyState title="Изберете фирма" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />;
   }
-  if (!isRole(role) || !can(role, 'payroll.view')) {
+  if (!allowed(role, 'payroll.view')) {
     return (
       <EmptyState
         title="Нямате достъп до ТРЗ"

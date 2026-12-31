@@ -1,4 +1,4 @@
-import { can, formatAmount, isRole } from '@kantora/domain';
+import { can, formatAmount } from '@kantora/domain';
 import { viesPackage } from '@kantora/db';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
@@ -6,6 +6,7 @@ import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { periodLabel } from '@/lib/period';
 import { ViesForm } from './ViesForm';
+import { allowed } from '@/lib/allowed';
 
 /**
  * VIES-декларация for the month (ППЗДДС чл. 117, приложение № 15; ADR-0021): one row per
@@ -20,7 +21,7 @@ export default async function ViesPage() {
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

@@ -16,9 +16,21 @@ apt-get upgrade -qy
 # Docker comes from Ubuntu itself, so the automatic updates cover it too.
 apt-get install -qy docker.io docker-compose-v2 ufw unattended-upgrades
 
+# Every log is in the journal of the server and stays 30 days, as the terms promise (ADR-0077).
+mkdir -p /etc/systemd/journald.conf.d
+cat > /etc/systemd/journald.conf.d/kantora.conf <<'CONF'
+[Journal]
+Storage=persistent
+MaxRetentionSec=30day
+MaxFileSec=1day
+SystemMaxUse=4G
+RateLimitIntervalSec=0
+CONF
+systemctl restart systemd-journald
+
 # Containers stay up while Docker is updated.
 mkdir -p /etc/docker
-NEW='{ "live-restore": true, "log-driver": "local" }'
+NEW='{ "live-restore": true, "log-driver": "journald" }'
 if [ "$(cat /etc/docker/daemon.json 2>/dev/null)" != "$NEW" ]; then
   echo "$NEW" > /etc/docker/daemon.json
   systemctl restart docker
@@ -53,7 +65,7 @@ ufw default allow outgoing > /dev/null
 for port in 22 80 443; do ufw allow "$port/tcp" > /dev/null; done
 ufw --force enable
 
-mkdir -p /etc/kantora /opt/kantora/releases
+mkdir -p /etc/kantora /opt/kantora/releases /var/lib/kantora
 if [ ! -s /etc/kantora/server.env ]; then
   cat > /etc/kantora/server.env <<CONF
 # Settings without secrets (docs/runbooks/server.md).
@@ -85,6 +97,34 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 CONF
+# The watch every five minutes and the log to the other region every hour (ADR-0077).
+unit() { # name, what it is, when
+  cat > "/etc/systemd/system/kantora-$1.service" <<CONF
+[Unit]
+Description=$2
+After=docker.service
+ConditionPathExists=/etc/kantora/release
+[Service]
+Type=oneshot
+TimeoutStartSec=280
+ExecStart=/bin/bash -c 'exec /bin/bash "/opt/kantora/releases/\$\$(cat /etc/kantora/release)/$1.sh"'
+CONF
+  cat > "/etc/systemd/system/kantora-$1.timer" <<CONF
+[Unit]
+Description=$2
+[Timer]
+OnCalendar=$3
+Persistent=true
+[Install]
+WantedBy=timers.target
+CONF
+}
+unit watch 'Watch of the server' '*:0/5'
+unit logs 'Log to the other region' '*:07'
+if [ ! -f /etc/kantora/watch.env ]; then
+  install -m 600 /dev/null /etc/kantora/watch.env
+  echo '# ALERT_URL=   the address that hears from the watch (docs/runbooks/watch.md)' > /etc/kantora/watch.env
+fi
 systemctl daemon-reload
-systemctl enable -q --now kantora-backup.timer
+systemctl enable -q --now kantora-backup.timer kantora-watch.timer kantora-logs.timer
 echo 'The server is ready for a version.'

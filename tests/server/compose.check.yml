@@ -5,3 +5,25 @@ x-stand-in: &stand-in
 services:
   web: *stand-in
   panel: *stand-in
+  # In place of the storage in another region (ADR-0077): the same protocol, on this computer.
+  storage:
+    image: versity/versitygw:v1.12.0
+    profiles: [storage]
+    command:
+      [
+        --port,
+        ':7443',
+        --cert,
+        /ca/storage.crt,
+        --key,
+        /ca/storage.key,
+        --region,
+        nl-ams,
+        posix,
+        /data/buckets,
+      ]
+    environment: { ROOT_ACCESS_KEY: rehearsal, ROOT_SECRET_KEY: rehearsal-only }
+    volumes: ['ca:/ca:ro', 'storage:/data']
+    networks: [copies]
+volumes:
+  storage:

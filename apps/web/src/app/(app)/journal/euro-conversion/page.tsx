@@ -1,4 +1,4 @@
-import { can, formatAmount, isRole, compareCodes } from '@kantora/domain';
+import { can, formatAmount, compareCodes } from '@kantora/domain';
 import { euroConversionState, withTenant } from '@kantora/db';
 import Decimal from 'decimal.js';
 import Link from '@/components/Link';
@@ -7,6 +7,7 @@ import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { loadAccounts } from '@/lib/ledger-data';
 import { AddYearButton, ConversionClassSelect, ConvertForm } from './EuroForms';
+import { allowed } from '@/lib/allowed';
 
 const CLASS_LABEL: Record<string, string> = {
   standard: 'обикновено (чл. 12–13)',
@@ -36,7 +37,7 @@ export default async function EuroConversionPage({
   if (!ctx.office || !ctx.company) {
     return <EmptyState title="Изберете фирма" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />;
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

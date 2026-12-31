@@ -1,4 +1,4 @@
-import { can, CASH_ORDER_TITLE, formatAmount, formatDate, isRole } from '@kantora/domain';
+import { CASH_ORDER_TITLE, formatAmount, formatDate } from '@kantora/domain';
 import { cashOrderDocument } from '@kantora/db';
 import Link from '@/components/Link';
 import { notFound } from 'next/navigation';
@@ -7,6 +7,7 @@ import { PrintButton } from '@/components/PrintButton';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
+import { allowed } from '@/lib/allowed';
 
 /**
  * The printed cash order. Content by ЗСч чл. 6, ал. 3: name and number (Arabic digits),
@@ -21,7 +22,7 @@ export default async function CashOrderPrintPage({ params }: { params: Promise<{
   if (!ctx.office || !ctx.company) {
     return <EmptyState title="Изберете фирма" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />;
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

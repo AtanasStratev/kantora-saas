@@ -1,4 +1,4 @@
-import { can, formatAmount, formatDate, formatQuantity, isRole, pageOf } from '@kantora/domain';
+import { formatAmount, formatDate, formatQuantity, pageOf } from '@kantora/domain';
 import Decimal from 'decimal.js';
 import Link from '@/components/Link';
 import { notFound } from 'next/navigation';
@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { ExportLinks } from '@/components/ExportLinks';
 import { accountCard, monthRange } from '@/lib/reports';
+import { allowed } from '@/lib/allowed';
 
 /** Картон на сметка: the entries behind a trial balance figure, with a running balance. */
 export default async function AccountCardPage({
@@ -21,13 +22,7 @@ export default async function AccountCardPage({
   if (!z.uuid().safeParse(id).success) notFound();
   const ctx = await getAppContext();
   const role = ctx.office?.role;
-  if (
-    !ctx.office ||
-    !ctx.company ||
-    !ctx.period ||
-    !isRole(role) ||
-    !can(role, 'accounting.view')
-  ) {
+  if (!ctx.office || !ctx.company || !ctx.period || !allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до тази сметка"

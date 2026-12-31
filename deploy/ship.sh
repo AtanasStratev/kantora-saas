@@ -21,6 +21,7 @@ if [ -z "${SKIP_BUILD:-}" ]; then
   for t in web worker tools; do
     docker build -q --platform linux/amd64 -f deploy/Dockerfile --target "$t" -t "kantora/$t:$VERSION" .
   done
+  docker build -q --platform linux/amd64 -f deploy/Dockerfile --target maps -o "release-maps/$VERSION" .
 fi
 echo 'Sending'
 docker save "${IMAGES[@]}" | gzip -1 | remote 'gunzip | docker load'

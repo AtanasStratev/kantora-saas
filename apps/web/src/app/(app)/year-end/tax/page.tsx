@@ -1,4 +1,4 @@
-import { can, formatAmount, isRole } from '@kantora/domain';
+import { can, formatAmount } from '@kantora/domain';
 import { corporateTaxState } from '@kantora/db';
 import Link from '@/components/Link';
 import { ExportLinks } from '@/components/ExportLinks';
@@ -8,6 +8,7 @@ import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { loadAccounts } from '@/lib/ledger-data';
 import { AdjustmentForm, LossForm, PostTaxForm, RemoveButton, RevokeTax } from './TaxForms';
+import { allowed } from '@/lib/allowed';
 
 /**
  * Данъчен финансов резултат и корпоративен данък за годината на избрания период
@@ -21,7 +22,7 @@ export default async function CorporateTaxPage() {
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

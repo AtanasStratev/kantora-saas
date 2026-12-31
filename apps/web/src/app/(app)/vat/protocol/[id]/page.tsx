@@ -1,4 +1,4 @@
-import { can, formatAmount, formatDate, isRole, needsQuantity, vatTotals } from '@kantora/domain';
+import { can, formatAmount, formatDate, needsQuantity, vatTotals } from '@kantora/domain';
 import { vatProtocolDocument } from '@kantora/db';
 import Link from '@/components/Link';
 import { notFound } from 'next/navigation';
@@ -9,6 +9,7 @@ import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { monthLabel } from '@/lib/months';
 import { AnnulForm } from './AnnulForm';
+import { allowed } from '@/lib/allowed';
 
 /** The protocol as a paper, with the content of чл. 117, ал. 2 and ал. 4 ЗДДС (ADR-0064). */
 export default async function ProtocolPage({ params }: { params: Promise<{ id: string }> }) {
@@ -19,7 +20,7 @@ export default async function ProtocolPage({ params }: { params: Promise<{ id: s
   if (!ctx.office || !ctx.company) {
     return <EmptyState title="Изберете фирма" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />;
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

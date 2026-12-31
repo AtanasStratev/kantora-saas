@@ -2,7 +2,6 @@ import {
   ASSET_KIND_LABEL,
   can,
   formatUsefulLife,
-  isRole,
   TAX_START_LABEL,
   taxCategoryRoman,
 } from '@kantora/domain';
@@ -13,6 +12,7 @@ import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { loadAccounts } from '@/lib/ledger-data';
 import { AssetGroupForm, AssetPolicyForm } from './forms';
+import { allowed } from '@/lib/allowed';
 
 /** ДМА: настройки (ADR-0030). Asset groups with their accounts; the asset policy. */
 export default async function AssetSettingsPage({
@@ -25,7 +25,7 @@ export default async function AssetSettingsPage({
   if (!ctx.office || !ctx.company) {
     return <EmptyState title="Изберете фирма" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />;
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

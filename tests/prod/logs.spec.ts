@@ -201,6 +201,27 @@ test('a known ЕГН never reaches the log, and a failure can be found by its co
     await signIn(page, owner);
     await expect(page.locator('header')).toContainText('Кантора Дневник');
 
+    // --- What the role does not have is refused, and the log says so without saying who.
+    // Only here, in the database of this test: an office must keep an owner.
+    const as = async (role: string) => {
+      await db.query('SET session_replication_role = replica');
+      await db.query(
+        `UPDATE app.office_membership SET role = $1::app.office_role
+         WHERE user_id = (SELECT id FROM auth."user" WHERE email = $2)`,
+        [role, owner.email],
+      );
+      await db.query('SET session_replication_role = origin');
+    };
+    await as('payroll');
+    await page.goto('/audit');
+    await expect(page.getByText('Одитният журнал е за собственика на кантората')).toBeVisible();
+    await as('owner');
+    expect(lines().find((l) => l.event === 'access.refused')).toMatchObject({
+      level: 'warn',
+      permission: 'audit.view',
+      role: 'payroll',
+    });
+
     // --- The log.
     const entry = lines().find((l) => l.event === 'request.error' && l.requestId === requestId);
     expect(entry).toMatchObject({ code: '22000', digest: code, method: 'GET', kind: 'render' });

@@ -1,4 +1,3 @@
-import { can, isRole } from '@kantora/domain';
 import { payrollRun } from '@kantora/db';
 import { z } from 'zod';
 import { getAppContext } from '@/lib/context';
@@ -9,6 +8,7 @@ import { toXlsx } from '@/lib/export/xlsx';
 import { fieldKeys } from '@/lib/field-keys';
 import { registerTable, slipTable } from '@/lib/payroll-register';
 import { refuseOtherSite } from '@/lib/same-site';
+import { allowed } from '@/lib/allowed';
 
 /**
  * The payroll register in Excel / PDF and one pay slip in PDF (ADR-0049). Owner and payroll
@@ -31,7 +31,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ runId: s
   const ctx = await getAppContext();
   const role = ctx.office?.role;
   if (!ctx.office || !ctx.company) return fail(400, 'Изберете фирма.');
-  if (!isRole(role) || !can(role, 'payroll.view')) return fail(403, 'Нямате достъп до ТРЗ.');
+  if (!allowed(role, 'payroll.view')) return fail(403, 'Нямате достъп до ТРЗ.');
   const tenant = { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id };
   const run = await payrollRun(appPool, tenant, fieldKeys(), runId);
   if (!run) return fail(404, 'Няма такава ведомост.');

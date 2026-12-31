@@ -1,4 +1,3 @@
-import { can } from '@kantora/domain';
 import { stockItems, stockMethod, warehouses, withTenant } from '@kantora/db';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
@@ -6,6 +5,7 @@ import { appPool } from '@/lib/db';
 import { loadAccounts, loadCounterparties } from '@/lib/ledger-data';
 import { monthRange, stockScope } from '../common';
 import { MovementForm } from './MovementForm';
+import { allowed } from '@/lib/allowed';
 
 /** A new stock movement (ADR-0056). */
 export default async function NewStockMovementPage() {
@@ -14,7 +14,7 @@ export default async function NewStockMovementPage() {
   if (!s.period) {
     return <EmptyState title="Изберете период" next="Смяна на период:" shortcut="Alt+P" />;
   }
-  if (!can(s.role, 'accounting.post')) {
+  if (!allowed(s.role, 'accounting.post')) {
     return (
       <EmptyState
         title="Нямате право да осчетоводявате"

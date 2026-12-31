@@ -14,6 +14,9 @@ export type AuditCheck = {
   rows: number;
   /** The first row that does not match (`changed` only). */
   brokenId: string | null;
+  /** The last row read and its hash: written outside the database too (ADR-0077). */
+  headId: string | null;
+  headHash: string | null;
 };
 
 /** null: the chain of records of no office. */
@@ -26,13 +29,16 @@ export async function auditChains(
   return r.rows.map((x) => ({ officeId: x.office_id, checkedAt: x.checked_at }));
 }
 
-const COLUMNS = `office_id, checked_at, result, row_count::int AS rows, broken_id::text`;
+const COLUMNS = `office_id, checked_at, result, row_count::int AS rows, broken_id::text,
+  head_id::text, encode(head_hash, 'hex') AS head_hash`;
 type Row = {
   office_id: string | null;
   checked_at: Date;
   result: AuditCheckResult;
   rows: number;
   broken_id: string | null;
+  head_id: string | null;
+  head_hash: string | null;
 };
 const toCheck = (r: Row): AuditCheck => ({
   officeId: r.office_id,
@@ -40,6 +46,8 @@ const toCheck = (r: Row): AuditCheck => ({
   result: r.result,
   rows: r.rows,
   brokenId: r.broken_id,
+  headId: r.head_id,
+  headHash: r.head_hash,
 });
 
 export async function checkAuditChain(pool: Pool, officeId: string | null): Promise<AuditCheck> {

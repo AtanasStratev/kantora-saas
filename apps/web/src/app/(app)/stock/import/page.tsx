@@ -1,13 +1,13 @@
-import { can } from '@kantora/domain';
 import { EmptyState } from '@/components/ui';
 import { monthRange, StockTabs, stockScope } from '../common';
 import { StockImportForm } from './StockImportForm';
+import { allowed } from '@/lib/allowed';
 
 /** Warehouse import from Excel: warehouses, items, opening stock (ADR-0056). */
 export default async function StockImportPage() {
   const s = await stockScope();
   if ('screen' in s) return s.screen;
-  if (!can(s.role, 'accounting.post')) {
+  if (!allowed(s.role, 'accounting.post')) {
     return (
       <EmptyState
         title="Нямате право да въвеждате в склада"

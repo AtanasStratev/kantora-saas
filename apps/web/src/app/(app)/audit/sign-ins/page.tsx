@@ -1,4 +1,3 @@
-import { can, isRole } from '@kantora/domain';
 import { signInEvents, withTenant } from '@kantora/db';
 import Link from '@/components/Link';
 import { z } from 'zod';
@@ -6,6 +5,7 @@ import { SignInEvents } from '@/components/SignInEvents';
 import { Button, EmptyState, inputClass } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
+import { allowed } from '@/lib/allowed';
 
 const Search = z.object({
   user: z.uuid().optional().catch(undefined),
@@ -24,7 +24,7 @@ export default async function SignInsPage({
 }) {
   const ctx = await getAppContext();
   const role = ctx.office?.role;
-  if (!ctx.office || !isRole(role) || !can(role, 'audit.view')) {
+  if (!ctx.office || !allowed(role, 'audit.view')) {
     return (
       <EmptyState
         title="Входовете на екипа вижда собственикът на кантората"

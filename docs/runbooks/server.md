@@ -14,7 +14,8 @@ https://panel.kantora.localhost:8443, писмата на http://localhost:8026.
    сървъра `bash /root/setup.sh <име на сайта> <име на панела>`. Може да се пуска повторно.
 3. Настройките без тайни са в `/etc/kantora/server.env`; прави ги същият скрипт.
 4. `deploy/ship.sh root@<адрес>` от компютъра за разработка. Първото пускане прави и тайните.
-5. **Копие на тайните при собственика** (`docs/runbooks/keys.md`). Без ключа за копията и ключовете за
+5. Известията и копията в друг регион: `docs/runbooks/watch.md`.
+6. **Копие на тайните при собственика** (`docs/runbooks/keys.md`). Без ключа за копията и ключовете за
    полетата копията не могат да се прочетат.
 
 ## Нова версия
@@ -30,7 +31,8 @@ https://panel.kantora.localhost:8443, писмата на http://localhost:8026.
 
 ## Нощното копие
 `systemctl list-timers kantora-backup.timer`; резултатът: `journalctl -u kantora-backup.service`.
-Веднага: `systemctl start kantora-backup.service`. Засега копията са на същата машина.
+Веднага: `systemctl start kantora-backup.service`. След `offsite.sh`
+копието отива и в друг регион; дали става, следи проверката `copies` (`docs/runbooks/watch.md`).
 
 ## Наш профил за панела
 Регистрация на публичния адрес, потвърден имейл, код от телефона, без кантора. После на сървъра:

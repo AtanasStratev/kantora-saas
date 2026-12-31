@@ -1,10 +1,10 @@
-import { can, isRole } from '@kantora/domain';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
 import { pickDesk } from '@/lib/cash';
 import { getAppContext } from '@/lib/context';
 import { loadAccounts, loadCounterparties } from '@/lib/ledger-data';
 import { CashOrderForm } from './CashOrderForm';
+import { allowed } from '@/lib/allowed';
 
 /** A new cash order (ADR-0025), keyboard first: Ctrl+Enter posts it. */
 export default async function NewCashOrderPage({
@@ -19,7 +19,7 @@ export default async function NewCashOrderPage({
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.post')) {
+  if (!allowed(role, 'accounting.post')) {
     return (
       <EmptyState
         title="Нямате право да осчетоводявате"

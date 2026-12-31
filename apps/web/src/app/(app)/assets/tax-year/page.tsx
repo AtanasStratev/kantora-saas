@@ -1,10 +1,11 @@
-import { can, formatAmount, isRole, taxCategoryRoman, type TaxCategory } from '@kantora/domain';
+import { formatAmount, taxCategoryRoman, type TaxCategory } from '@kantora/domain';
 import { assetTaxYear } from '@kantora/db';
 import Link from '@/components/Link';
 import { ExportLinks } from '@/components/ExportLinks';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
+import { allowed } from '@/lib/allowed';
 
 /**
  * Счетоводни и данъчни амортизации за годината на избрания период (ЗКПО, чл. 54 и 66):
@@ -18,7 +19,7 @@ export default async function AssetTaxYearPage() {
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

@@ -1,4 +1,4 @@
-import { can, formatAmount, formatDate, isRole, pageOf } from '@kantora/domain';
+import { formatAmount, formatDate, pageOf } from '@kantora/domain';
 import Link from '@/components/Link';
 import { Pager } from '@/components/Pager';
 import { EmptyState } from '@/components/ui';
@@ -6,6 +6,7 @@ import { ExportLinks } from '@/components/ExportLinks';
 import { getAppContext } from '@/lib/context';
 import { periodLabel } from '@/lib/period';
 import { LEDGER_TITLE, vatLedger, visibleFields } from '@/lib/vat-ledger';
+import { allowed } from '@/lib/allowed';
 
 /**
  * Дневник за покупките и дневник за продажбите за месеца (ППЗДДС приложение № 12, ADR-0019).
@@ -23,7 +24,7 @@ export default async function VatLedgerPage({
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

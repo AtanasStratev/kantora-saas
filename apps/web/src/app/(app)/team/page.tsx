@@ -1,14 +1,15 @@
-import { can, isRole } from '@kantora/domain';
+import { isRole } from '@kantora/domain';
 import { withTenant } from '@kantora/db';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { TeamManager, type InvitationRow, type MemberRow } from './TeamManager';
+import { allowed } from '@/lib/allowed';
 
 export default async function TeamPage() {
   const ctx = await getAppContext();
   const role = ctx.office?.role;
-  if (!ctx.office || !isRole(role) || !can(role, 'team.manage')) {
+  if (!ctx.office || !allowed(role, 'team.manage')) {
     return (
       <EmptyState
         title="Екипът се управлява от собственика на кантората"

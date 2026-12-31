@@ -1,10 +1,11 @@
-import { can, formatAmount, isRole } from '@kantora/domain';
+import { formatAmount } from '@kantora/domain';
 import { vatReconciliation } from '@kantora/db';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
 import { periodLabel } from '@/lib/period';
+import { allowed } from '@/lib/allowed';
 
 const TITLE = { sales: 'Дневник за продажбите', purchases: 'Дневник за покупките' } as const;
 const COMPARED = {
@@ -25,7 +26,7 @@ export default async function VatReconciliationPage() {
       <EmptyState title="Изберете фирма и период" next="Смяна на фирма:" shortcut="Ctrl+Shift+K" />
     );
   }
-  if (!isRole(role) || !can(role, 'accounting.view')) {
+  if (!allowed(role, 'accounting.view')) {
     return (
       <EmptyState
         title="Нямате достъп до счетоводството"

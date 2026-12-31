@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { request } from 'node:http';
 import pg from 'pg';
 import { newIdentity, registerOwner, signIn } from '../e2e/helpers';
@@ -150,6 +150,10 @@ test('content policy, cookies, address of the visitor, closed addresses, limits'
     const sixth = await wrong(owner.email);
     expect(sixth.status()).toBe(429);
     expect(((await sixth.json()) as { code: string }).code).toBe('TOO_MANY_WRONG_PASSWORDS');
+    // The watch of the server counts these lines (ADR-0077).
+    expect(readFileSync('test-results-prod/server.log', 'utf8')).toMatch(
+      /"event":"sign-in\.stopped",.*"code":"TOO_MANY_WRONG_PASSWORDS"/,
+    );
     expect((await wrong(newIdentity('nobody').email)).status()).toBe(401);
     await visitor.close();
     await db.query('DELETE FROM auth.attempt');
