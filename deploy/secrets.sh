@@ -22,6 +22,7 @@ for who in owner app auth worker panel; do once $S/ca/$who.password "$(hex)"; do
 once $S/ca/superuser.password "$(hex)"
 once $S/ca/auth_secret "$(key)"
 once $S/ca/field_keys "v1:$(key)"
+once $S/ca/field_current v1
 once $S/ca/index_key "$(key)"
 once $S/ca/backup_key "$(key)"
 
@@ -32,7 +33,10 @@ for v in web panel; do
   url app > $S/$v/APP_DATABASE_URL
   url auth > $S/$v/AUTH_DATABASE_URL
   cp $S/ca/auth_secret $S/$v/BETTER_AUTH_SECRET
+  # After a change (new-key.sh); the library reads the old codes with the secret from before.
+  [ ! -s $S/ca/auth_secrets ] || cp $S/ca/auth_secrets $S/$v/BETTER_AUTH_SECRETS
   cp $S/ca/field_keys $S/$v/FIELD_ENCRYPTION_KEYS
+  cp $S/ca/field_current $S/$v/FIELD_ENCRYPTION_CURRENT
   cp $S/ca/index_key $S/$v/FIELD_INDEX_KEY
   # The mailbox of the trial server, until there is a real one (docs/runbooks/server.md).
   once $S/$v/SMTP_URL 'smtp://mail:1025'
@@ -40,6 +44,12 @@ done
 url panel > $S/panel/PANEL_DATABASE_URL
 url worker > $S/worker/WORKER_DATABASE_URL
 url owner > $S/tools/DATABASE_URL
+# Only this one, for minutes a year, has both the keys and the whole database.
+url owner > $S/rekey/DATABASE_URL
+cp $S/ca/field_keys $S/rekey/FIELD_ENCRYPTION_KEYS
+cp $S/ca/field_current $S/rekey/FIELD_ENCRYPTION_CURRENT
+cp $S/ca/index_key $S/rekey/FIELD_INDEX_KEY
+[ ! -s $S/ca/index_key_previous ] || cp $S/ca/index_key_previous $S/rekey/FIELD_INDEX_KEY_PREVIOUS
 for who in app auth worker panel; do cp $S/ca/$who.password "$S/tools/${who^^}_PASSWORD"; done
 
 mkdir -p $S/postgres/pgbackrest.d
@@ -52,6 +62,6 @@ if [ ! -s $S/postgres/pgbackrest.d/repo.conf ]; then
   } > $S/postgres/pgbackrest.d/repo.conf
 fi
 
-for v in web panel worker tools; do cp $S/ca/ca.crt $S/$v/; chown -R 1000:1000 $S/$v; done
+for v in web panel worker tools rekey; do cp $S/ca/ca.crt $S/$v/; chown -R 1000:1000 $S/$v; done
 chown -R postgres:postgres $S/postgres
 echo 'Secrets are ready.'

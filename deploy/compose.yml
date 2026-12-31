@@ -18,7 +18,6 @@ x-site: &site
   image: kantora/web:${RELEASE}
   environment: &site-env
     MAIL_FROM: ${MAIL_FROM}
-    FIELD_ENCRYPTION_CURRENT: v1
     TRUSTED_PROXIES: 172.30.10.2/32
     BETTER_AUTH_URL: https://${PUBLIC_HOST}${PORT_SUFFIX:-}
   tmpfs: ['/tmp', '/srv/apps/web/.next/cache:uid=1000,gid=1000']
@@ -95,6 +94,9 @@ services:
 
   postgres:
     <<: *safe
+    # As the first process PostgreSQL would take the end of a failed copy program for a crash of its own
+    # and restart, with every connection cut (ADR-0078).
+    init: true
     image: kantora/postgres:${RELEASE}
     environment:
       POSTGRES_PASSWORD_FILE: /run/kantora/superuser_password
@@ -132,6 +134,35 @@ services:
     image: kantora/tools:${RELEASE}
     volumes: ['tools_secrets:/run/kantora:ro']
     networks: [data]
+
+  # Writes the encrypted fields anew after a new key (new-key.sh).
+  rekey:
+    <<: *node
+    restart: 'no'
+    profiles: [tools]
+    image: kantora/tools:${RELEASE}
+    command: ['dist/rekey.js']
+    volumes: ['rekey_secrets:/run/kantora:ro']
+    networks: [data]
+
+  # The real database again from the copies (rebuild.sh).
+  rebuild:
+    <<: *safe
+    restart: 'no'
+    profiles: [tools]
+    image: kantora/postgres:${RELEASE}
+    entrypoint: ['bash', '/rebuild-database.sh']
+    environment:
+      TARGET: ${TARGET:-}
+      REPO: ${REPO:-1}
+      PGBACKREST_CONFIG_INCLUDE_PATH: /run/kantora/pgbackrest.d
+    volumes:
+      - ./rebuild-database.sh:/rebuild-database.sh:ro
+      - database:/var/lib/postgresql/data
+      - before:/before
+      - copies:/var/lib/pgbackrest
+      - postgres_secrets:/run/kantora:ro
+    networks: [copies]
 
   # Sends the log to the storage in another region (logs.sh). Not on the network of the database.
   offsite:
@@ -183,6 +214,7 @@ services:
     volumes:
       - ./secrets.sh:/secrets.sh:ro
       - ./offsite-secrets.sh:/offsite-secrets.sh:ro
+      - ./rotate-secrets.sh:/rotate-secrets.sh:ro
       - ca:/secrets/ca
       - postgres_secrets:/secrets/postgres
       - web_secrets:/secrets/web
@@ -190,6 +222,7 @@ services:
       - worker_secrets:/secrets/worker
       - tools_secrets:/secrets/tools
       - offsite_secrets:/secrets/offsite
+      - rekey_secrets:/secrets/rekey
 
 networks:
   # The others get addresses from the upper half: .2 is the proxy, the only one we trust.
@@ -199,6 +232,8 @@ networks:
 
 volumes:
   database:
+  before:
+  rekey_secrets:
   restored:
   copies:
   certificates:

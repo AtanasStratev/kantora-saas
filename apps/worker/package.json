@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/main.ts --bundle --sourcemap=external --platform=node --format=esm --target=node24 --external:pg --external:pg-boss --external:xmllint-wasm --alias:@kantora/db=../../packages/db/src/index.ts --alias:@kantora/domain=../../packages/domain/src/index.ts --outfile=dist/main.js",
+    "build": "esbuild src/main.ts src/rekey.ts --bundle --sourcemap=external --platform=node --format=esm --target=node24 --external:pg --external:pg-boss --external:xmllint-wasm --alias:@kantora/db=../../packages/db/src/index.ts --alias:@kantora/domain=../../packages/domain/src/index.ts --outdir=dist",
     "dev": "pnpm build && node dist/main.js",
     "typecheck": "tsc -p tsconfig.json"
   },

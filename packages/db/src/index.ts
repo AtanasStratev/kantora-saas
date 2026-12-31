@@ -13,6 +13,7 @@ export * from './vies';
 export * from './vat-reconciliation';
 export * from './vies-check';
 export * from './field-crypto';
+export * from './rekey';
 export * from './bank-accounts';
 export * from './employees';
 export * from './payroll-parameters';

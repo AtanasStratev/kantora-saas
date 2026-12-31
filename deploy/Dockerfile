@@ -16,7 +16,7 @@ COPY . .
 RUN NEXT_STANDALONE=1 pnpm --filter @kantora/web build \
   && pnpm --filter @kantora/worker build \
   && pnpm --filter @kantora/worker deploy --prod --legacy /out/worker \
-  && mkdir -p /out/maps && cp --parents $(find apps/web/.next/server -name '*.map') apps/worker/dist/main.js.map /out/maps/ \
+  && mkdir -p /out/maps && cp --parents $(find apps/web/.next/server -name '*.map') apps/worker/dist/*.map /out/maps/ \
   && find apps/web/.next/standalone -path '*/.next/*' -name '*.map' -delete && rm -f /out/worker/dist/*.map \
   && mkdir -p /out/dbmate && cp "$(find node_modules/.pnpm -path '*@dbmate/linux-*/bin/dbmate' | head -1)" /out/dbmate/
 
@@ -42,12 +42,13 @@ CMD ["server.js"]
 FROM runtime AS worker
 COPY --from=build /out/worker/package.json ./package.json
 COPY --from=build /out/worker/node_modules ./node_modules
-COPY --from=build /out/worker/dist ./dist
+COPY --from=build /out/worker/dist/main.js ./dist/main.js
 CMD ["dist/main.js"]
 
 FROM runtime AS tools
 COPY --from=build /out/worker/package.json ./package.json
 COPY --from=build /out/worker/node_modules ./node_modules
+COPY --from=build /out/worker/dist/rekey.js ./dist/rekey.js
 COPY --from=build /out/dbmate/dbmate /usr/local/bin/dbmate
 COPY db/migrations ./db/migrations
 COPY scripts/panel-operator.mjs ./scripts/panel-operator.mjs
