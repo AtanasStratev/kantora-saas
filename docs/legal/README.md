@@ -454,6 +454,7 @@ kik-info.com. Преди продукция: сверка с Държавен в
 | `payroll/ZBNZOK-2027-DV115.txt` | Закон за бюджета на НЗОК за 2027 г., ДВ бр. 115/22.12.2026 (https://dv.parliament.bg/DVWeb/showMaterialDV.jsp?idMat=248406); чл. 2: 8 на сто | обнародван текст | 2B18C9F6E6E8ED6082575E00B61E3B92ACA30F57D044E89D850B5F3D51666300 |
 | `payroll/PMS235-2026-MRZ-DV100.txt` | ПМС № 235 от 29.10.2026 г. за минималната работна заплата, ДВ бр. 100/03.11.2026 (https://dv.parliament.bg/DVWeb/showMaterialDV.jsp?idMat=247238) | обнародван текст | 10BC9B80EACEC23E627986168111A8922291845EF63451732CF20480FCB8111C |
 | `payroll/KSO-lex-bg-2026-12-30.txt` | Кодекс за социалното осигуряване (https://lex.bg/laws/ldoc/1597824512) | ДВ бр. 115/22.12.2026 | 760325B5EDE4C30C8D0DCA6F2099E3788AFEABA3956555F91EE7A38F7DE6FC60 |
+| `vat/PPZDDS-izm-DV116-2026.txt` | ПИД на ППЗДДС, ДВ бр. 116/23.12.2026 (https://dv.parliament.bg/DVWeb/showMaterialDV.jsp?idMat=248680); съвпада с изданието на kik-info. Без дата на влизане в сила в самия акт | обнародван текст | 07B3D21C158AF3204C9E7FB68548D860D031D46F90D9CEE576C2478A186C1F77 |
 | `vat/ZID-ZDDS-DV110-2026.txt` | ЗИД на ЗДДС, ДВ бр. 110/08.12.2026 (https://dv.parliament.bg/DVWeb/showMaterialDV.jsp?idMat=248036); част от промените са от 01.07.2028 | обнародван текст | C4ED058FD0D5B3E45C84A4EE547338C60A397DC68821E8D62C089588B73FB118 |
 | `vat/ZDDS-lex-bg-2026-12-30.txt` | ЗДДС (https://lex.bg/laws/ldoc/2135533201); **показва и редакцията от 01.07.2028** | ДВ бр. 110/08.12.2026 | 4CCB79685E31B841E0E1404FFDC61211B49F044C870C2B6E9EC684514D9B802B |
 

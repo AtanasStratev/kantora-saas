@@ -1,7 +1,8 @@
 /**
  * The purchase and sales ledgers (ADR-0019): the columns of ППЗДДС приложение № 12
- * (docs/legal/vat), and which column each amount of a document goes to. Pure. Field codes
- * and the sums of 02-10, 02-20 and 03-30 are copied from the annex, not invented.
+ * (docs/legal/vat, with ДВ бр. 116/2026), and which column each amount of a document goes
+ * to. Pure. Field codes and the sums of 02-10, 02-20 and 03-30 are copied from the annex,
+ * not invented.
  */
 import Decimal from 'decimal.js';
 import { VIES_COUNTRIES } from './vies-check';
@@ -33,7 +34,7 @@ export const TREATMENT_LABEL: Record<VatTreatment, string> = {
   zero_icd: '0 % ВОД на стоки (кл. 15)',
   zero_140_146_173: '0 % по чл. 140, чл. 146, ал. 1 и чл. 173 ЗДДС (кл. 16)',
   services_21_2: 'Услуги по чл. 21, ал. 2 ЗДДС в друга държава членка (кл. 17)',
-  supply_69_2: 'Доставки по чл. 69, ал. 2 ЗДДС (кл. 18)',
+  supply_69_2: 'Чл. 69, ал. 2 и дистанционни продажби в друга държава членка (кл. 18)',
   exempt: 'Освободени доставки и освободени ВОП (кл. 19)',
   triangular_sale: 'Посредник в тристранна операция (кл. 25)',
   no_credit: 'Без право на данъчен кредит или без данък (кл. 30)',
@@ -155,7 +156,12 @@ export const SALES_FIELDS: readonly { code: SalesField; label: string }[] = [
   { code: '02-15', label: 'ДО на доставките със ставка 0 % на ВОД на стоки' },
   { code: '02-16', label: 'ДО 0 % по чл. 140, чл. 146, ал. 1 и чл. 173' },
   { code: '02-17', label: 'ДО на услуги по чл. 21, ал. 2 в друга държава членка' },
-  { code: '02-18', label: 'ДО на доставки по чл. 69, ал. 2' },
+  // Reworded by ДВ бр. 116/2026, §§ 28–30 (docs/legal/vat); the same amounts as before.
+  {
+    code: '02-18',
+    label:
+      'ДО на доставки с право на данъчен кредит по чл. 69, ал. 2 и дистанционни продажби в друга държава членка',
+  },
   { code: '02-19', label: 'ДО на освободени доставки и освободени ВОП' },
   { code: '02-25', label: 'ДО като посредник в тристранни операции' },
 ];
