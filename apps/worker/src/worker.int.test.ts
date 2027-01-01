@@ -233,7 +233,9 @@ describe('the background process', () => {
       const id = await w.boss.send(queue);
       await expect
         .poll(async () => (await w.boss.findJobs(queue, { id: id! }))[0]?.state, {
-          timeout: 120_000, // it reads every chain of the test database
+          // It reads every chain of the test database, and a development one collects thousands of
+          // offices of earlier tests (about 20 ms each).
+          timeout: 540_000,
           interval: 500,
         })
         .toBe('completed');
@@ -255,7 +257,7 @@ describe('the background process', () => {
     });
     expect(await auditCheckOverdue(worker)).toBe(false);
     expect(await auditCheckOverdue(worker, Date.now() + 26 * 3_600_000)).toBe(true);
-  }, 150_000);
+  }, 600_000);
 
   it('deletes an office whose term is over and leaves one that still waits (ADR-0068)', async () => {
     const [due, waiting] = [await office(), await office()];

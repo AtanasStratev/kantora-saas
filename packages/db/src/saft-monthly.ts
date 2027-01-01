@@ -131,16 +131,18 @@ export async function saveSaftCompanyProfile(c: PoolClient, p: SaftCompanyProfil
   );
 }
 
-/** City and related-party flag of a counterparty (S.AD.5, S.C.7). */
+/** City, related-party flag and, when given, country of a counterparty (S.AD.5, S.C.7). */
 export async function setCounterpartySaft(
   c: PoolClient,
   id: string,
   city: string | null,
   relatedParty: boolean,
+  country: string | null = null,
 ): Promise<boolean> {
   const r = await c.query(
-    'UPDATE app.counterparty SET city = $2, related_party = $3 WHERE id = $1',
-    [id, city?.trim() || null, relatedParty],
+    `UPDATE app.counterparty SET city = $2, related_party = $3, country = coalesce($4, country)
+     WHERE id = $1`,
+    [id, city?.trim() || null, relatedParty, country],
   );
   return (r.rowCount ?? 0) > 0;
 }
@@ -298,10 +300,18 @@ export async function writeSaftMonthly(
   // Pairs (counterparty, account) from the period's lines and from the period's VAT
   // documents (their settlement line may be in an earlier month: purchases enter the ledger
   // of a later month, ЗДДС чл. 72).
+  // A customs document is settled with the customs (NRA's answers, v2, III.5: AccountID 458),
+  // and its supplier is listed with the balance of the supplier account; a report of sales is
+  // settled on the account of the turnover and lists nobody (ADR-0079).
   const docSettlement = `
-    SELECT DISTINCT ON (d.id) d.id AS document_id, d.counterparty_id, l.account_id
+    SELECT DISTINCT ON (d.id) d.id AS document_id, d.counterparty_id,
+           coalesce(d.settlement_account_id, l.account_id) AS account_id,
+           CASE WHEN d.settlement_account_id IS NULL THEN l.account_id
+                WHEN d.counterparty_id IS NOT NULL THEN
+                  (SELECT s.supplier_account_id FROM app.vat_setting s WHERE s.company_id = d.company_id)
+           END AS party_account_id
     FROM app.vat_document d
-    JOIN app.journal_line l ON l.entry_id = d.entry_id AND l.counterparty_id = d.counterparty_id
+    LEFT JOIN app.journal_line l ON l.entry_id = d.entry_id AND l.counterparty_id = d.counterparty_id
     WHERE d.id IN (SELECT r.document_id FROM app.vat_ledger_record r WHERE r.listed AND r.month = $1::date)
     ORDER BY d.id, l.amount DESC, l.line_no`;
   const pairs = await c.query<{
@@ -318,7 +328,8 @@ export async function writeSaftMonthly(
        WHERE e.period_id = $2 AND NOT l.is_opening AND l.counterparty_id IS NOT NULL
          AND (a.needs_counterparty OR a.saft_account_code ~ '^4[01]')
        UNION
-       SELECT counterparty_id, account_id FROM (${docSettlement}) s)
+       SELECT counterparty_id, party_account_id FROM (${docSettlement}) s
+       WHERE party_account_id IS NOT NULL)
      SELECT pr.counterparty_id, pr.account_id, a.saft_account_code AS saft_code,
             coalesce(sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)
                      FILTER (WHERE p.start_date < $1::date OR l.is_opening), 0)::text AS opening,
@@ -337,7 +348,8 @@ export async function writeSaftMonthly(
     (
       await c.query<{ id: string }>(
         `SELECT counterparty_id AS id FROM app.vat_document
-         WHERE status = 'posted' AND direction = 'sale' AND ledger_month = $1::date`,
+         WHERE status = 'posted' AND direction = 'sale' AND ledger_month = $1::date
+           AND counterparty_id IS NOT NULL`,
         [from],
       )
     ).rows.map((r) => r.id),
@@ -348,7 +360,7 @@ export async function writeSaftMonthly(
   const docParties = await c.query<{ id: string }>(
     `SELECT DISTINCT d.counterparty_id AS id
      FROM app.vat_ledger_record r JOIN app.vat_document d ON d.id = r.document_id
-     WHERE r.listed AND r.month = $1::date`,
+     WHERE r.listed AND r.month = $1::date AND d.counterparty_id IS NOT NULL`,
     [from],
   );
   const partyIds = [
@@ -389,6 +401,18 @@ export async function writeSaftMonthly(
       : { customerId: '0', supplierId: id };
   };
   const own = { customerId: ownId, supplierId: ownId };
+  /** A report of sales names the filer itself as the customer (order З-ЦУ-30-1247, IV.7). */
+  const partyOf = (counterpartyId: string | null) => {
+    if (!counterpartyId) {
+      const street = [profile.street, profile.number].filter(Boolean).join(' ');
+      return { id: ownId, name: company.name, street, city: profile.city, country: 'BG' };
+    }
+    const p = parties.get(counterpartyId);
+    const id = partyIdOf.get(counterpartyId);
+    return p && id
+      ? { id, name: p.name, street: p.address, city: p.city ?? '', country: p.country }
+      : null;
+  };
 
   const write = async (s: string) => {
     await o.write(s);
@@ -727,7 +751,7 @@ export async function writeSaftMonthly(
         tax_event_date: string;
         entry_date: string;
         entry_number: number;
-        counterparty_id: string;
+        counterparty_id: string | null;
         settlement_account: string | null;
         settlement_saft: string | null;
       }>(
@@ -769,16 +793,15 @@ export async function writeSaftMonthly(
         [docs.rows.map((d) => d.id)],
       );
       for (const d of docs.rows) {
-        const p = parties.get(d.counterparty_id);
-        const id = partyIdOf.get(d.counterparty_id);
-        if (!p || !id) continue;
+        const party = partyOf(d.counterparty_id);
+        if (!party) continue;
         await write(
           invoiceXml({
             number: d.number,
             direction,
             kind: d.kind,
             sign: d.sign,
-            party: { id, name: p.name, street: p.address, city: p.city ?? '', country: p.country },
+            party,
             saftCode: d.settlement_saft ?? '',
             period: o.month,
             year: o.year,

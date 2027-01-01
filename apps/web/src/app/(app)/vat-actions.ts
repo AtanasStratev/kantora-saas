@@ -20,6 +20,7 @@ import {
   saveViesSettings,
   vatReturnPackage,
   viesPackage,
+  withdrawVatDocument,
 } from '@kantora/db';
 import { zipSync } from 'fflate';
 import { z } from 'zod';
@@ -62,18 +63,21 @@ const Quantity = z
 
 const DocInput = z.object({
   direction: z.enum(['purchase', 'sale']),
-  kind: z.enum(['invoice', 'debit_note', 'credit_note']),
+  kind: z.enum(['invoice', 'debit_note', 'credit_note', 'customs', 'sales_report']),
   number: z.string().trim().min(1, 'Въведете номер на документа.').max(50),
   issueDate: z.iso.date('Въведете дата на издаване.'),
   taxEventDate: z.iso.date('Въведете дата на данъчното събитие.'),
-  counterpartyId: z.uuid('Изберете контрагент.'),
-  relatedId: z.union([z.uuid(), z.literal('')]).transform((v) => v || null),
+  counterpartyId: id,
+  relatedId: id,
+  /** customs and sales_report only (ADR-0079). */
+  settlementAccountId: id.default(null),
   ledgerMonth: z.union([z.iso.date(), z.literal('')]).default(''),
   goodsDescription: z.string().trim().max(200).default(''),
   lines: z
     .array(
       z.object({
-        accountId: z.uuid('Изберете сметка.'),
+        // Empty for the VAT with credit of a customs document.
+        accountId: z.union([z.uuid(), z.literal('')], 'Изберете сметка.'),
         description: z.string().max(500),
         net: Money,
         treatment: z.enum([
@@ -111,7 +115,13 @@ export async function saveVatDocument(
   if ('error' in scope) return { error: scope.error };
   const p = DocInput.safeParse(input);
   if (!p.success) return { error: p.error.issues[0]?.message ?? 'Невалидни данни.' };
-  if (p.data.kind !== 'invoice' && !p.data.relatedId) {
+  const { kind, counterpartyId, relatedId } = p.data;
+  if (kind !== 'sales_report' && !counterpartyId) {
+    return {
+      error: kind === 'customs' ? 'Изберете доставчика на стоките.' : 'Изберете контрагент.',
+    };
+  }
+  if ((kind === 'debit_note' || kind === 'credit_note') && !relatedId) {
     return { error: 'Изберете фактурата, която известието коригира.' };
   }
   const { ledgerMonth, goodsDescription, ...rest } = p.data;
@@ -123,6 +133,21 @@ export async function saveVatDocument(
   return r.ok
     ? { documentId: r.documentId, entryNumber: r.entryNumber }
     : { error: 'Документът не е осчетоводен.', problems: r.problems };
+}
+
+const WithdrawInput = z.object({
+  documentId: z.uuid(),
+  reason: z.string().trim().min(3, 'Посочете какво е сгрешено.').max(500),
+});
+
+/** Takes a customs document or a sales report entered by mistake out of its ledger. */
+export async function withdrawDocument(input: z.input<typeof WithdrawInput>): Promise<Result> {
+  const scope = await companyScope('accounting.post');
+  if ('error' in scope) return { error: scope.error };
+  const p = WithdrawInput.safeParse(input);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? 'Невалидни данни.' };
+  const r = await withdrawVatDocument(appPool, scope.tenant, p.data);
+  return r.ok ? {} : { error: 'Документът не е премахнат.', problems: r.problems };
 }
 
 const ProtocolInput = z.object({

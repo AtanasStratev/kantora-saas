@@ -28,6 +28,7 @@ export function NewCounterpartyForm() {
       name: String(d.get('cp-name')),
       eik: String(d.get('cp-eik')),
       vatNumber: String(d.get('cp-vat')),
+      country: String(d.get('cp-country')),
       address: String(d.get('cp-address')),
       city: String(d.get('cp-city')),
     });
@@ -53,6 +54,13 @@ export function NewCounterpartyForm() {
         hint="9 цифри (13 за клон). Контролната цифра още не се проверява."
       />
       <Field label="ДДС номер" id="cp-vat" autoComplete="off" hint="Напр. BG и цифрите" />
+      <Field
+        label="Държава"
+        id="cp-country"
+        autoComplete="off"
+        maxLength={2}
+        hint="Код от 2 букви. Празно: по ДДС номера, иначе BG"
+      />
       <Field label="Населено място" id="cp-city" autoComplete="off" hint="Задължително в SAF-T" />
       <Field label="Адрес" id="cp-address" autoComplete="off" hint="Улица и номер" />
       <Button type="submit" disabled={busy}>
@@ -225,10 +233,12 @@ export function AccountUnit({
 export function CounterpartySaftForm({
   id,
   city,
+  country,
   relatedParty,
 }: {
   id: string;
   city: string | null;
+  country: string;
   relatedParty: boolean;
 }) {
   const router = useRouter();
@@ -246,6 +256,7 @@ export function CounterpartySaftForm({
     const r = await saveCounterpartySaft({
       id,
       city: String(d.get('cp-saft-city') ?? ''),
+      country: String(d.get('cp-saft-country') ?? ''),
       relatedParty: related,
     });
     setBusy(false);
@@ -260,6 +271,15 @@ export function CounterpartySaftForm({
   return (
     <form method="post" onSubmit={onSubmit} noValidate className="max-w-md">
       <ErrorText>{error}</ErrorText>
+      <Field
+        label="Държава"
+        id="cp-saft-country"
+        defaultValue={country}
+        autoComplete="off"
+        maxLength={2}
+        required
+        hint="Код от 2 букви, напр. BG, DE, US"
+      />
       <Field
         label="Населено място"
         id="cp-saft-city"

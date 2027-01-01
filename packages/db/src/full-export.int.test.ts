@@ -36,6 +36,7 @@ import { calculatePayrollRun, approvePayrollRun } from './payroll-runs';
 import { savePayrollSetting } from './payroll-preview';
 import { trialBalance } from './reports';
 import { snapshotPool, withTenant, withUser, type TenantContext } from './tenant';
+import { startCompanyIn } from './test-year';
 
 const admin = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const app = new pg.Pool({ connectionString: process.env.APP_DATABASE_URL });
@@ -61,13 +62,16 @@ async function newUser(): Promise<string> {
   );
   return id;
 }
-const createCompany = (t: TenantContext, name: string) =>
-  withTenant(
+const createCompany = async (t: TenantContext, name: string) => {
+  const id = await withTenant(
     app,
     t,
     async (c) =>
       (await c.query<{ id: string }>('SELECT app.create_company($1) AS id', [name])).rows[0]!.id,
   );
+  await startCompanyIn(admin, id, 2026);
+  return id;
+};
 const register = (userId: string, name: string) =>
   withUser(
     app,

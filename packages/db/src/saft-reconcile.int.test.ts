@@ -4,7 +4,8 @@
  * sales treatment the ledger has a column for that a small office meets (20 %, 9 %, 0 % ВОД,
  * exempt), purchases with full, partial and no credit, a purchase entered in the ledger of a
  * later month (ЗДДС чл. 72), debit and credit notes on both sides, a correction entry, a
- * foreign-currency bank line and a supplier from another member state. The months with a
+ * foreign-currency bank line, a supplier from another member state, an import with its customs
+ * document and a report of the sales without an invoice (ADR-0079). The months with a
  * file (from 01.11.2026, when the NRA nomenclatures apply) are written and read back; what the file says must equal the trial balance, the
  * analytic report by counterparty and the VAT ledgers (saftReconcileMonthly), the months
  * must chain (closing = next opening) and add up to the trial balance of the year.
@@ -56,7 +57,13 @@ const EIK = `9999${String(Date.now()).slice(-5)}`;
 type Ctx = TenantContext & { companyId: string };
 let owner: Ctx;
 const acc: Record<string, string> = {};
-const cp: Record<'s1' | 's2' | 'c1' | 'c2', string> = { s1: '', s2: '', c1: '', c2: '' };
+const cp: Record<'s1' | 's2' | 's3' | 'c1' | 'c2', string> = {
+  s1: '',
+  s2: '',
+  s3: '',
+  c1: '',
+  c2: '',
+};
 let periods: Record<number, string> = {};
 
 const PROFILE: SaftCompanyProfile = {
@@ -160,9 +167,10 @@ const vl = (code: string, net: string, vat: string, treatment: Treatment, rateKe
 });
 async function doc(d: {
   direction: 'sale' | 'purchase';
-  kind: 'invoice' | 'debit_note' | 'credit_note';
+  kind: Parameters<typeof postVatDocument>[2]['kind'];
   number: string;
-  party: keyof typeof cp;
+  party: keyof typeof cp | null;
+  settlement?: string;
   date: string;
   ledgerMonth?: string;
   related?: string | null;
@@ -172,7 +180,8 @@ async function doc(d: {
     direction: d.direction,
     kind: d.kind,
     number: d.number,
-    counterpartyId: cp[d.party],
+    counterpartyId: d.party ? cp[d.party] : null,
+    settlementAccountId: d.settlement ? acc[d.settlement]! : null,
     issueDate: d.date,
     taxEventDate: d.date,
     relatedId: d.related ?? null,
@@ -215,6 +224,8 @@ beforeAll(async () => {
       ['101', '101', 'Passive', false],
       ['401', '401', 'Bifunctional', true],
       ['411', '411', 'Bifunctional', true],
+      ['304', '304', 'Active', false],
+      ['458', '458', 'Bifunctional', false],
       ['4531', '4531', 'Bifunctional', false],
       ['4532', '4532', 'Bifunctional', false],
       ['501', '501', 'Active', false],
@@ -236,6 +247,7 @@ beforeAll(async () => {
     for (const [k, name, eik, vat, country, city] of [
       ['s1', 'Доставчик Едно ООД', '999900031', 'BG999900031', 'BG', 'Пловдив'],
       ['s2', 'Lieferant GmbH', null, 'DE999999999', 'DE', 'Berlin'],
+      ['s3', 'Supplier Inc', null, null, 'US', 'Boston'],
       ['c1', 'Клиент Едно ЕООД', '999900032', 'BG999900032', 'BG', 'Варна'],
       ['c2', 'Kunde AG', null, 'DE999999998', 'DE', 'München'],
     ] as const) {
@@ -328,6 +340,37 @@ beforeAll(async () => {
     ledgerMonth: day(12, 1),
     lines: [vl('601', '200.00', '18.00', 'full_credit', 'vat_rate_reduced_9')],
   });
+  // An import: in November only the customs document (the supplier has no balance yet), in
+  // December the supplier's invoice, which is not in the VAT ledgers.
+  await doc({
+    direction: 'purchase',
+    kind: 'customs',
+    number: '26BG001000123456R7',
+    party: 's3',
+    settlement: '458',
+    date: day(11, 27),
+    lines: [
+      vl('304', '1000.00', '200.01', 'full_credit'),
+      vl('304', '100.00', '20.00', 'no_credit'),
+    ],
+  });
+  await entry(12, 5, 'Фактура на доставчика на вносните стоки', [
+    { code: '304', side: 'D', amount: '1000.00' },
+    { code: '401', side: 'C', amount: '1000.00', cp: cp.s3, doc: 'INV-77' },
+  ]);
+  await doc({
+    direction: 'sale',
+    kind: 'sales_report',
+    number: '12',
+    party: null,
+    settlement: '501',
+    date: day(12, 31),
+    lines: [
+      vl('702', '500.00', '99.98', 'domestic_20'),
+      vl('702', '100.00', '9.00', 'domestic_9'),
+      vl('703', '50.00', '0', 'exempt'),
+    ],
+  });
   await entry(11, 20, 'Получено в брой', [
     { code: '501', side: 'D', amount: '1000.00' },
     { code: '411', side: 'C', amount: '1000.00', cp: cp.c1, doc: '0000000001' },
@@ -393,18 +436,49 @@ describe('the SAF-T monthly files reconcile with the books (ADR-0062)', () => {
     // The fixture did reach the cases it is for.
     const [nov, dec] = [files[11]!.figures, files[12]!.figures];
     expect([...nov.sales.byCode.keys()].sort()).toEqual(['100211', '100215', '100219']);
-    expect([...nov.purchases.byCode.keys()].sort()).toEqual(['100330', '100332']);
-    expect(nov.purchases.count).toBe(1); // the DE purchase is in December's ledger
+    expect([...nov.purchases.byCode.keys()].sort()).toEqual(['100330', '100331', '100332']);
+    expect(nov.purchases.count).toBe(2); // the DE purchase is in December's ledger
+    expect(nov.purchases.byCode.get('100331')?.vat.toFixed(2)).toBe('200.01');
+    expect(nov.purchases.byCode.get('100330')?.base.toFixed(2)).toBe('200.00');
     expect(dec.purchases.count).toBe(2);
     // DE 200 + 18 at 9 %, less the credit note 100 + 20.
     expect(dec.purchases.byCode.get('100331')?.base.toFixed(2)).toBe('100.00');
     expect(dec.purchases.byCode.get('100331')?.vat.toFixed(2)).toBe('-2.00');
-    expect(dec.sales.byCode.get('100213')?.base.toFixed(2)).toBe('100.00');
-    expect(dec.sales.byCode.get('100211')?.base.toFixed(2)).toBe('-200.00');
+    // The debit note and the report; the credit note and the report.
+    expect(dec.sales.byCode.get('100213')?.base.toFixed(2)).toBe('200.00');
+    expect(dec.sales.byCode.get('100211')?.base.toFixed(2)).toBe('300.00');
+    expect(dec.sales.byCode.get('100219')?.base.toFixed(2)).toBe('50.00');
     expect(dec.parties.has('11DE999999998|411')).toBe(true);
     expect(dec.parties.has('11DE999999999|401')).toBe(true);
     // October is in the opening balances: the supplier still owed 200 at 01.11.
     expect(nov.accounts.get('401')?.opening.toFixed(2)).toBe('-200.00');
+  });
+
+  it('a customs document and a report of sales as NRA answered (Q&A v2, III.5)', () => {
+    const invoice = (m: number, number: string) =>
+      files[m]!.xml.split('<nsSAFT:Invoice>').find((x) =>
+        x.startsWith(`<nsSAFT:InvoiceNo>${number}</nsSAFT:InvoiceNo>`),
+      ) ?? '';
+    const values = (xml: string, tag: string) =>
+      [...xml.matchAll(new RegExp(`<nsSAFT:${tag}>([^<]*)</nsSAFT:${tag}>`, 'g'))].map((x) => x[1]);
+    const customs = invoice(11, '26BG001000123456R7').split('</nsSAFT:Invoice>')[0]!;
+    expect(values(customs, 'InvoiceType')).toEqual(['07']);
+    // Settled with the customs (458); the line is the input VAT, or the cost without credit.
+    expect(values(customs, 'AccountID')).toEqual(['458', '4531', '304']);
+    const supplier = values(customs, 'SupplierID')[0]!;
+    expect(supplier).toMatch(/^15/);
+    expect(files[11]!.figures.parties.get(`${supplier}|401`)?.closing.toFixed(2)).toBe('0.00');
+
+    const report = invoice(12, '12').split('</nsSAFT:Invoice>')[0]!;
+    expect(values(report, 'InvoiceType')).toEqual(['81']);
+    expect(values(report, 'CustomerID')).toEqual([`10${EIK}`]);
+    expect(values(report, 'Name')).toEqual(['SAF-T равняване']);
+    expect(values(report, 'AccountID')).toEqual(['501', '702', '702', '703']);
+    expect(values(report, 'ProductCode')).toEqual(['0', '0', '0']);
+    // The filer itself is not in the list of customers.
+    expect([...files[12]!.figures.parties.keys()].some((k) => k.startsWith(`10${EIK}`))).toBe(
+      false,
+    );
   });
 
   it('the months chain: each closing balance is the next opening, for accounts and parties', () => {

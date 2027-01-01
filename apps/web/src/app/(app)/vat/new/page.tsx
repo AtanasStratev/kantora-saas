@@ -1,4 +1,4 @@
-import { withTenant } from '@kantora/db';
+import { settledDefaults, withTenant } from '@kantora/db';
 import Link from '@/components/Link';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
@@ -7,8 +7,13 @@ import { loadAccounts, loadCounterparties } from '@/lib/ledger-data';
 import { VatDocumentForm } from './VatDocumentForm';
 import { allowed } from '@/lib/allowed';
 
-/** Нов документ по ДДС (ADR-0018). */
-export default async function NewVatDocumentPage() {
+/** Нов документ по ДДС (ADR-0018). ?kind=customs or sales_report opens with that kind. */
+export default async function NewVatDocumentPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ kind?: string }>;
+}) {
+  const { kind } = await searchParams;
   const ctx = await getAppContext();
   const role = ctx.office?.role;
   if (!ctx.office || !ctx.company || !ctx.period) {
@@ -25,7 +30,7 @@ export default async function NewVatDocumentPage() {
     );
   }
   const tenant = { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id };
-  const [accounts, counterparties, { rates, invoices }] = await Promise.all([
+  const [accounts, counterparties, { rates, invoices, settled }] = await Promise.all([
     loadAccounts(tenant),
     loadCounterparties(tenant),
     withTenant(appPool, tenant, async (c) => ({
@@ -50,6 +55,7 @@ export default async function NewVatDocumentPage() {
            WHERE kind = 'invoice' AND status = 'posted' ORDER BY issue_date DESC LIMIT 2000`,
         )
       ).rows,
+      settled: await settledDefaults(c),
     })),
   ]);
   const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Sofia' }).format(
@@ -72,6 +78,11 @@ export default async function NewVatDocumentPage() {
         accounts={accounts
           .filter((a) => a.isPostable && a.isActive)
           .map((a) => ({ id: a.id, label: `${a.code} ${a.name}`, unit: a.quantityUnit }))}
+        settlementAccounts={accounts
+          .filter((a) => a.isPostable && a.isActive && !a.needs.counterparty)
+          .map((a) => ({ id: a.id, label: `${a.code} ${a.name}` }))}
+        settledDefaults={settled}
+        initialKind={kind === 'customs' || kind === 'sales_report' ? kind : 'invoice'}
         counterparties={counterparties
           .filter((c) => c.isActive)
           .map((c) => ({

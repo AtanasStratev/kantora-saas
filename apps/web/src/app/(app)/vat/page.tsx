@@ -1,4 +1,12 @@
-import { can, formatAmount, formatDate, isProtocol, pageOf, VAT_KIND_LABEL } from '@kantora/domain';
+import {
+  can,
+  formatAmount,
+  formatDate,
+  isProtocol,
+  isSettledKind,
+  pageOf,
+  VAT_KIND_LABEL,
+} from '@kantora/domain';
 import { vatDocuments } from '@kantora/db';
 import Link from '@/components/Link';
 import { Pager } from '@/components/Pager';
@@ -99,19 +107,24 @@ export default async function VatPage({
                     {d.direction === 'purchase' ? 'Покупка' : 'Продажба'}
                   </td>
                   <td className="px-2 py-1">
-                    {isProtocol(d.kind) ? (
-                      <Link className="text-accent underline" href={`/vat/protocol/${d.id}`}>
+                    {isProtocol(d.kind) || isSettledKind(d.kind) ? (
+                      <Link
+                        className="text-accent underline"
+                        href={`/vat/${isProtocol(d.kind) ? 'protocol' : 'document'}/${d.id}`}
+                      >
                         {VAT_KIND_LABEL[d.kind]} № {d.number}
                       </Link>
                     ) : (
                       `${VAT_KIND_LABEL[d.kind]} № ${d.number}`
                     )}
                     {d.annulled ? (
-                      <span className="block text-xs text-negative">анулиран</span>
+                      <span className="block text-xs text-negative">
+                        {isProtocol(d.kind) ? 'анулиран' : 'извън дневника'}
+                      </span>
                     ) : null}
                   </td>
                   <td className="px-2 py-1 tabular-nums">{formatDate(d.tax_event_date)}</td>
-                  <td className="px-2 py-1">{d.counterparty}</td>
+                  <td className="px-2 py-1">{d.counterparty ?? '—'}</td>
                   <td className="px-2 py-1 text-right tabular-nums">{formatAmount(d.net)}</td>
                   <td className="px-2 py-1 text-right tabular-nums">{formatAmount(d.vat)}</td>
                   <td className="px-2 py-1 text-right tabular-nums">

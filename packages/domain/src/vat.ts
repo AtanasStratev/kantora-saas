@@ -6,16 +6,33 @@
  */
 import Decimal from 'decimal.js';
 import type { EntryProblem, Side } from './journal';
-import { vatAmount } from './rounding';
+import { vatAmount, vatInGross } from './rounding';
 
 const D = Decimal.clone({ precision: 40 });
 
 export type VatDirection = 'purchase' | 'sale';
-/** protocol: чл. 117, ал. 1 (and ал. 4 when the base rises); protocol_decrease: ал. 4. */
+/**
+ * protocol: чл. 117, ал. 1 (and ал. 4 when the base rises); protocol_decrease: ал. 4.
+ * customs: the customs document of an import (чл. 56, ППЗДДС чл. 56); sales_report: the sales
+ * without an invoice (чл. 119, ППЗДДС чл. 112). See ADR-0079.
+ */
 export type VatDocumentKind =
-  'invoice' | 'debit_note' | 'credit_note' | 'protocol' | 'protocol_decrease';
-/** The kinds entered as a document of a supplier or to a customer (not protocols). */
-export type VatInvoiceKind = Exclude<VatDocumentKind, 'protocol' | 'protocol_decrease'>;
+  | 'invoice'
+  | 'debit_note'
+  | 'credit_note'
+  | 'protocol'
+  | 'protocol_decrease'
+  | 'customs'
+  | 'sales_report';
+/** Settled on an account chosen in the document, not with the counterparty. */
+export type VatSettledKind = 'customs' | 'sales_report';
+/** The kinds that name a supplier or a customer and post to its account. */
+export type VatInvoiceKind = Exclude<
+  VatDocumentKind,
+  'protocol' | 'protocol_decrease' | VatSettledKind
+>;
+/** Everything entered on the one document screen (protocols have their own). */
+export type VatEntryKind = VatInvoiceKind | VatSettledKind;
 export const VAT_INVOICE_KINDS: readonly VatInvoiceKind[] = [
   'invoice',
   'debit_note',
@@ -24,12 +41,22 @@ export const VAT_INVOICE_KINDS: readonly VatInvoiceKind[] = [
 export const isProtocol = (k: VatDocumentKind): boolean =>
   k === 'protocol' || k === 'protocol_decrease';
 
+export const isSettledKind = (k: VatDocumentKind): k is VatSettledKind =>
+  k === 'customs' || k === 'sales_report';
+/** What can be entered as a purchase and as a sale. */
+export const VAT_ENTRY_KINDS: Record<VatDirection, readonly VatEntryKind[]> = {
+  purchase: [...VAT_INVOICE_KINDS, 'customs'],
+  sale: [...VAT_INVOICE_KINDS, 'sales_report'],
+};
+
 export const VAT_KIND_LABEL: Record<VatDocumentKind, string> = {
   invoice: 'Фактура',
   debit_note: 'Дебитно известие',
   credit_note: 'Кредитно известие',
   protocol: 'Протокол по чл. 117',
   protocol_decrease: 'Протокол по чл. 117, ал. 4 (намаление)',
+  customs: 'Митнически документ',
+  sales_report: 'Отчет за продажбите',
 };
 
 export type VatLine = {
@@ -63,6 +90,8 @@ export type VatPostingLine = {
   description: string;
   /** Lines on the counterparty account carry the counterparty and the document. */
   withDocument: boolean;
+  /** The document is named, but the amount is not owed to or by the counterparty. */
+  withoutCounterparty?: boolean;
   quantity?: string | null;
 };
 
@@ -77,14 +106,88 @@ export function vatTotals(lines: readonly Pick<VatLine, 'net' | 'vat'>[]) {
 /** The computed VAT of a line (the default in the form). */
 export const lineVat = (net: string, ratePercent: string) => vatAmount(net, ratePercent).toFixed(2);
 
+/** Base and VAT of a turnover that includes the tax (a cash register's daily report). */
+export function splitGross(gross: string, ratePercent: string): { net: string; vat: string } {
+  const vat = vatInGross(gross, ratePercent);
+  return { net: new D(gross).minus(vat.toFixed(2)).toFixed(2), vat: vat.toFixed(2) };
+}
+
+/**
+ * A customs document and a sales report are sums of amounts rounded one by one (positions of
+ * a declaration, receipts), so their VAT is not exactly base × rate. This is not a legal
+ * limit: a larger difference is most likely a typing error.
+ */
+export const SUMMED_VAT_TOLERANCE = '1.00';
+
+/** "Номер на документа" has at most 20 characters (ППЗДДС приложение № 12, 02-05, 03-06). */
+export const VAT_NUMBER_MAX = 20;
+/** The same rule as constraint vat_document_settled_check. */
+const CUSTOMS_NUMBER = /^[0-9A-Za-zА-Яа-я/-]{1,20}$/;
+
+/**
+ * The number after the last sales report: its last digits plus one, with the same width and
+ * the same text before them ("ОБ1-009" → "ОБ1-010"). The company chooses its own numbering.
+ */
+export function nextReportNumber(last: string | null): string {
+  const m = /^(.*?)(\d+)$/.exec(last ?? '');
+  if (!m) return '1';
+  const digits = m[2] ?? '0';
+  const next = `${m[1]}${(BigInt(digits) + 1n).toString().padStart(digits.length, '0')}`;
+  return next.length > VAT_NUMBER_MAX ? '' : next;
+}
+
+/** The number and the dates of a customs document or a sales report. */
+export function settledDocumentProblems(d: {
+  kind: VatSettledKind;
+  number: string;
+  issueDate: string;
+  taxEventDate: string;
+  /** First day of the ledger month. */
+  ledgerMonth: string;
+}): EntryProblem[] {
+  const out: EntryProblem[] = [];
+  if (d.kind === 'customs') {
+    if (!CUSTOMS_NUMBER.test(d.number)) {
+      out.push({
+        code: 'BAD_NUMBER',
+        message:
+          'Номерът на митническия документ е до 20 знака: букви, цифри, „/“ и „-“, без интервали и без датата.',
+      });
+    }
+    if (d.issueDate.slice(0, 7) > d.ledgerMonth.slice(0, 7)) {
+      out.push({
+        code: 'BAD_DATE',
+        message: 'Митническият документ е с дата след месеца на дневника. Изберете по-късен месец.',
+      });
+    }
+    return out;
+  }
+  if (d.number.length > VAT_NUMBER_MAX) {
+    out.push({
+      code: 'BAD_NUMBER',
+      message: `Номерът на отчета е до ${VAT_NUMBER_MAX} знака.`,
+    });
+  }
+  if (d.issueDate < d.taxEventDate || d.issueDate.slice(0, 7) !== d.taxEventDate.slice(0, 7)) {
+    out.push({
+      code: 'BAD_DATE',
+      message:
+        'Отчетът за продажбите се съставя най-късно на последния ден от месеца (ЗДДС, чл. 119).',
+    });
+  }
+  return out;
+}
+
 /**
  * Problems that prevent posting: amounts, the VAT of a sale must be the computed one, a
- * purchase may differ from it by at most one cent per line (the supplier's rounding).
+ * purchase may differ from it by at most one cent per line (the supplier's rounding). A
+ * customs document and a sales report: SUMMED_VAT_TOLERANCE.
  */
 export function vatDocumentProblems(
   direction: VatDirection,
   lines: readonly VatLine[],
   settings: VatSettings,
+  kind: VatEntryKind = 'invoice',
 ): EntryProblem[] {
   const out: EntryProblem[] = [];
   if (lines.length === 0) out.push({ code: 'NO_LINES', message: 'Документът няма редове.' });
@@ -100,7 +203,14 @@ export function vatDocumentProblems(
     }
     const computed = vatAmount(l.net, l.ratePercent);
     const diff = computed.minus(l.vat).abs();
-    if (direction === 'sale' && !diff.isZero()) {
+    if (isSettledKind(kind)) {
+      if (diff.greaterThan(SUMMED_VAT_TOLERANCE)) {
+        out.push({
+          code: 'VAT_MISMATCH',
+          message: `Ред ${n}: ДДС се различава от изчисленото (${computed.toFixed(2).replace('.', ',')}) с повече от 1,00. Проверете основата, ставката и данъка.`,
+        });
+      }
+    } else if (direction === 'sale' && !diff.isZero()) {
       out.push({
         code: 'VAT_MISMATCH',
         message: `Ред ${n}: ДДС на продажба е ${computed.toFixed(2).replace('.', ',')} (по ставката).`,
@@ -112,7 +222,13 @@ export function vatDocumentProblems(
       });
     }
   });
-  const missing =
+  if (kind === 'customs' && lines.length > 0 && sum(lines.map((l) => l.vat)).isZero()) {
+    out.push({
+      code: 'NO_VAT',
+      message: 'Внос без начислен ДДС още не се въвежда като документ.',
+    });
+  }
+  const missing = (
     direction === 'purchase'
       ? [
           [settings.supplierAccountId, 'сметка за доставчиците'],
@@ -121,7 +237,8 @@ export function vatDocumentProblems(
       : [
           [settings.customerAccountId, 'сметка за клиентите'],
           [settings.outputVatAccountId, 'сметка за ДДС за продажбите'],
-        ];
+        ]
+  ).slice(kind === 'sales_report' ? 1 : 0);
   for (const [id, label] of missing) {
     if (!id) out.push({ code: 'NO_SETTING', message: `В настройките на ДДС липсва ${label}.` });
   }
@@ -204,4 +321,59 @@ export function vatPostingLines(
     }
   }
   return out;
+}
+
+/**
+ * The customs document of an import (NRA's SAF-T answers, v2: Дт 4531 / Кт 458). Only the VAT
+ * is posted: the goods come from the foreign supplier's invoice, which is not in the VAT
+ * ledgers, and the duties are their own entry. VAT with a right to credit goes to the input
+ * VAT account; without it, to the account of the line (part of the cost of the goods).
+ */
+export function customsPostingLines(
+  lines: readonly (VatLine & { credit: boolean })[],
+  settlementAccountId: string,
+  settings: VatSettings,
+): VatPostingLine[] {
+  const out: VatPostingLine[] = [];
+  const credit = sum(lines.filter((l) => l.credit).map((l) => l.vat));
+  if (!credit.isZero() && settings.inputVatAccountId) {
+    out.push({
+      accountId: settings.inputVatAccountId,
+      side: 'D',
+      amount: credit.toFixed(2),
+      description: 'ДДС при внос',
+      withDocument: true,
+    });
+  }
+  for (const l of lines) {
+    if (l.credit || new D(l.vat).isZero()) continue;
+    out.push({
+      accountId: l.accountId,
+      side: 'D',
+      amount: new D(l.vat).toFixed(2),
+      description: l.description || 'ДДС при внос без право на кредит',
+      withDocument: false,
+    });
+  }
+  out.push({
+    accountId: settlementAccountId,
+    side: 'C',
+    amount: vatTotals(lines).vat,
+    description: 'ДДС при внос, дължим на митниците',
+    withDocument: true,
+    withoutCounterparty: true,
+  });
+  return out;
+}
+
+/** The sales without an invoice: Дт cash or a clearing account, Кт the revenue and the VAT. */
+export function salesReportPostingLines(
+  lines: readonly VatLine[],
+  settlementAccountId: string,
+  settings: VatSettings,
+): VatPostingLine[] {
+  return vatPostingLines('sale', 'invoice', lines, {
+    ...settings,
+    customerAccountId: settlementAccountId,
+  }).map((l) => (l.withDocument ? { ...l, withoutCounterparty: true } : l));
 }

@@ -54,6 +54,7 @@ export default async function CounterpartiesPage() {
                 <th className="px-2 py-1 font-normal">Наименование</th>
                 <th className="w-32 px-2 py-1 font-normal">ЕИК</th>
                 <th className="w-36 px-2 py-1 font-normal">ДДС номер</th>
+                <th className="w-20 px-2 py-1 font-normal">Държава</th>
                 <th className="w-28 px-2 py-1 font-normal">Състояние</th>
               </tr>
             </thead>
@@ -71,6 +72,7 @@ export default async function CounterpartiesPage() {
                   </td>
                   <td className="px-2 py-1 tabular-nums">{c.eik ?? '—'}</td>
                   <td className="px-2 py-1 tabular-nums">{c.vatNumber ?? '—'}</td>
+                  <td className="px-2 py-1">{c.country.trim()}</td>
                   <td className="px-2 py-1 text-xs">
                     {canEdit ? (
                       <CounterpartyActive id={c.id} active={c.isActive} />

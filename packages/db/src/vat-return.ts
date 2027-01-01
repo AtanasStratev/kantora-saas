@@ -1,4 +1,5 @@
 import {
+  counterpartyOptional,
   DEKLAR_LAYOUT,
   FieldError,
   joinRecords,
@@ -77,7 +78,7 @@ export async function vatReturnPackage(
   const records = (led: VatLedger, layout: typeof SALES_LAYOUT, p: '02' | '03') =>
     led.records.flatMap((r) => {
       const where = `${led.book === 'sales' ? 'Дневник за продажбите' : 'Дневник за покупките'}, № ${r.seq} (${r.number})`;
-      if (!r.counterpartyId) {
+      if (!r.counterpartyId && !counterpartyOptional(r.kindCode)) {
         problems.push(`${where}: контрагентът няма ДДС номер или ЕИК.`);
       }
       // A late protocol belongs to the month the tax became chargeable (ППЗДДС чл. 81, ал. 5),

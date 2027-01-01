@@ -86,6 +86,11 @@ async function readState(c: PoolClient): Promise<ConversionState | ConversionUna
   const to = years.rows.find((y) => y.ledger_currency === 'EUR');
   const from = years.rows.find((y) => to && y.year === to.year - 1 && y.ledger_currency === 'BGN');
   if (!to) return { error: 'Фирмата няма година в евро.' };
+  if (!from && to.year > 2026) {
+    return {
+      error: `Фирмата започва от ${to.year} г., вече в евро. Ако има салда от 2025 г. в лева, първо отворете ${to.year - 1} г. от „Статии“.`,
+    };
+  }
   if (!from) {
     return {
       error: `Фирмата няма ${to.year - 1} г. в лева: няма какво да се превалутира.`,

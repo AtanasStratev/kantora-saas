@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { analyticBalance, analyticsProblems, parseEik, parseVatNumber } from './analytics';
+import {
+  analyticBalance,
+  analyticsProblems,
+  parseCountry,
+  parseEik,
+  parseVatNumber,
+} from './analytics';
 
 // Account codes are illustrative test data, not a prescribed chart of accounts.
 const all = { counterparty: true, document: true, costObject: true };
@@ -60,6 +66,17 @@ describe('parseEik / parseVatNumber', () => {
     expect(parseVatNumber('bg 123456789')).toEqual({ ok: true, value: 'BG123456789' });
     expect(parseVatNumber('')).toEqual({ ok: true, value: null });
     expect(parseVatNumber('123456789').ok).toBe(false);
+  });
+});
+
+describe('parseCountry', () => {
+  it('takes what is typed, else the VAT prefix, else Bulgaria', () => {
+    expect(parseCountry(' us ', null)).toEqual({ ok: true, value: 'US' });
+    expect(parseCountry('US', 'DE999999999')).toEqual({ ok: true, value: 'US' });
+    expect(parseCountry('', 'DE999999999')).toEqual({ ok: true, value: 'DE' });
+    expect(parseCountry('', 'EL999999999')).toEqual({ ok: true, value: 'GR' });
+    expect(parseCountry('', null)).toEqual({ ok: true, value: 'BG' });
+    expect(parseCountry('САЩ', null).ok).toBe(false);
   });
 });
 

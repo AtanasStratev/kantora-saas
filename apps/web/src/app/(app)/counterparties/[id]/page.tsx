@@ -53,6 +53,9 @@ export default async function CounterpartyStatementPage({
   if (!st.counterparty) notFound();
   const lines = st.lines.slice(0, SCREEN_ROW_LIMIT);
   const vatNumber = st.counterparty.vat_number;
+  const country = st.counterparty.country.trim();
+  // Entered before the country could be chosen: a foreign VAT number, yet Bulgarian.
+  const countryDoubt = country === 'BG' && !!vatNumber && !vatNumber.startsWith('BG');
   // VIES checks only numbers of other member states (ADR-0023).
   const viesChecks =
     vatNumber && !vatNumber.startsWith('BG') ? await vatNumberChecks(appPool, tenant, id) : [];
@@ -71,16 +74,21 @@ export default async function CounterpartyStatementPage({
         {ctx.company.name} · {rangeLabel(from, to, period.year)} · в {period.ledgerCurrency}
       </p>
       {can(role, 'accounting.post') ? (
-        <details className="mb-4 rounded border border-line p-3" open={!st.counterparty.city}>
+        <details
+          className="mb-4 rounded border border-line p-3"
+          open={!st.counterparty.city || countryDoubt}
+        >
           <summary className="cursor-pointer font-semibold">
             Данни за SAF-T
             {st.counterparty.city ? ` — ${st.counterparty.city}` : ' — липсва населено място'}
             {st.counterparty.related_party ? ', свързано лице' : ''}
+            {countryDoubt ? ' — ДДС номерът е чужд, а държавата е BG' : ''}
           </summary>
           <div className="mt-3">
             <CounterpartySaftForm
               id={id}
               city={st.counterparty.city}
+              country={country}
               relatedParty={st.counterparty.related_party}
             />
           </div>

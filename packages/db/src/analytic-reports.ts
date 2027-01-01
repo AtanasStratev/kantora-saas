@@ -275,6 +275,7 @@ export type CounterpartyStatement = {
         address: string;
         city: string | null;
         related_party: boolean;
+        country: string;
       }
     | undefined;
   accounts: StatementAccount[];
@@ -291,7 +292,7 @@ export async function counterpartyStatement(
 ): Promise<CounterpartyStatement> {
   return withTenant(pool, tenant, async (c) => {
     const cp = await c.query<NonNullable<CounterpartyStatement['counterparty']>>(
-      'SELECT name, eik, vat_number, address, city, related_party FROM app.counterparty WHERE id = $1',
+      'SELECT name, eik, vat_number, address, city, related_party, country FROM app.counterparty WHERE id = $1',
       [counterpartyId],
     );
     const accs = await c.query<{

@@ -79,6 +79,24 @@ export function parseVatNumber(text: string): Parsed {
   return { ok: true, value: v };
 }
 
+/**
+ * The country of a counterparty: two letters as typed, or, when left empty, the prefix of
+ * the VAT number (Greek VAT numbers start with EL, the country is GR), otherwise BG.
+ */
+export function parseCountry(
+  text: string,
+  vatNumber: string | null,
+): { ok: true; value: string } | { ok: false; error: string } {
+  const v = text.trim().toUpperCase();
+  if (v) {
+    return /^[A-Z]{2}$/.test(v)
+      ? { ok: true, value: v }
+      : { ok: false, error: 'Държавата е код от 2 букви, напр. BG, DE, US.' };
+  }
+  const prefix = vatNumber?.slice(0, 2) ?? 'BG';
+  return { ok: true, value: prefix === 'EL' ? 'GR' : prefix };
+}
+
 export type KeyedLine = { key: string; date: string; side: Side; amount: string };
 export type AnalyticRow = {
   key: string;

@@ -6,6 +6,7 @@ import { getAppContext } from '@/lib/context';
 import { ExportLinks } from '@/components/ExportLinks';
 import { journalList } from '@/lib/reports';
 import { periodLabel } from '@/lib/period';
+import { OpenYearButton } from './OpenYearButton';
 import { PeriodLockButton } from './PeriodLockButton';
 import { allowed } from '@/lib/allowed';
 
@@ -35,6 +36,8 @@ export default async function JournalPage({
   const shown = pageOf(rows, (await searchParams).page);
   const canPost = can(role, 'accounting.post') && !period.locked;
 
+  const firstYear = Math.min(...ctx.periods.map((p) => p.year));
+
   return (
     <div className="max-w-5xl">
       <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -60,6 +63,7 @@ export default async function JournalPage({
               Нова статия (F2)
             </Link>
           ) : null}
+          {can(role, 'company.edit') ? <OpenYearButton year={firstYear - 1} /> : null}
           {can(role, 'period.lock') ? (
             <PeriodLockButton
               periodId={period.id}

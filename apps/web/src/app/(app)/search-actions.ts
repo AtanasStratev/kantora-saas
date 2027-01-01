@@ -49,8 +49,9 @@ export async function searchRecords(query: string): Promise<FoundRecord[]> {
     if (!digits) return found;
     // Leading zeros of a document number are not typed by hand.
     const docs = await c.query<{ entry_id: string; number: string; date: string; name: string }>(
-      `SELECT d.entry_id, d.number, to_char(d.issue_date, 'YYYY-MM-DD') AS date, p.name
-       FROM app.vat_document d JOIN app.counterparty p ON p.id = d.counterparty_id
+      `SELECT d.entry_id, d.number, to_char(d.issue_date, 'YYYY-MM-DD') AS date,
+              coalesce(p.name, 'отчет за продажбите') AS name
+       FROM app.vat_document d LEFT JOIN app.counterparty p ON p.id = d.counterparty_id
        WHERE d.entry_id IS NOT NULL AND ltrim(d.number, '0') LIKE ltrim($1, '0') || '%'
          AND ltrim($1, '0') <> ''
        ORDER BY length(d.number), d.issue_date DESC LIMIT ${EACH}`,

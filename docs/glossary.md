@@ -40,6 +40,8 @@
 | Фактура | `invoice` | |
 | Дебитно / кредитно известие | `debit_note` / `credit_note` | |
 | Протокол по чл. 117 ЗДДС | `vat_document.kind = protocol` | |
+| Митнически документ | `vat_document.kind = customs` | Код 07 в дневника, ADR-0079 |
+| Отчет за извършените продажби | `vat_document.kind = sales_report` | Код 81 в дневника, ADR-0079 |
 | Дневник на покупките | `purchase_ledger` | |
 | Дневник на продажбите | `sales_ledger` | |
 | Справка-декларация по ЗДДС | `vat_return` | |

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 import { checkThemes } from './a11y';
+import { startIn } from './company-year';
 import { OWNER_STATE } from './owner';
 
 test.use({ storageState: OWNER_STATE });
@@ -25,6 +26,7 @@ test('the approved register is posted as one entry (ADR-0050)', async ({ page, c
   await page.getByLabel('Наименование').fill(company);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('cell', { name: company, exact: true })).toBeVisible();
+  await startIn(company, 2026);
   await page.locator('body').press('Control+Shift+K');
   await page.keyboard.type(company);
   await page.keyboard.press('Enter');

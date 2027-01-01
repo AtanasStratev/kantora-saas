@@ -15,11 +15,11 @@ function dbError(err: unknown): { error: string } {
   throw err;
 }
 
-/** The BGN year before the first EUR year, with its 12 periods. */
+/** The year before the first one of the company, with its 12 periods (the database checks it). */
 export async function addPreviousYear(year: number): Promise<Result> {
   const scope = await companyScope('company.edit');
   if ('error' in scope) return { error: scope.error };
-  const y = z.number().int().min(2000).max(2025).safeParse(year);
+  const y = z.number().int().min(2000).max(2100).safeParse(year);
   if (!y.success) return { error: 'Невалидна година.' };
   try {
     await withTenant(appPool, scope.tenant, (c) =>

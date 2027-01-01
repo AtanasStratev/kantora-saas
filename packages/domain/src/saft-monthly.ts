@@ -577,13 +577,16 @@ export const GL_ENTRIES_CLOSE = `</${P}Journal></${P}GeneralLedgerEntries>`;
 // SourceDocuments
 // ---------------------------------------------------------------------------
 
-/** Nom_Invoice_Types: 01 фактура, 02 дебитно известие, 03 кредитно известие, 09 протокол. */
+/** Nom_Invoice_Types: 01 фактура, 02 дебитно известие, 03 кредитно известие, 07 митническа
+ * декларация, 09 протокол, 81 отчет за извършените продажби. */
 export const SAFT_INVOICE_TYPE: Record<VatDocumentKind, string> = {
   invoice: '01',
   debit_note: '02',
   credit_note: '03',
   protocol: '09',
   protocol_decrease: '09',
+  customs: '07',
+  sales_report: '81',
 };
 
 /**

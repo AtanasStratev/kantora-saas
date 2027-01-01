@@ -85,6 +85,8 @@ describe('treatments', () => {
       credit_note: '03',
       protocol: '09',
       protocol_decrease: '09',
+      customs: '07',
+      sales_report: '81',
     });
   });
 });

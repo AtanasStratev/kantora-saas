@@ -21,6 +21,7 @@ import {
   payrollRuns,
 } from './payroll-runs';
 import { withTenant, withUser, type TenantContext } from './tenant';
+import { startCompanyIn } from './test-year';
 
 const admin = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const app = new pg.Pool({ connectionString: process.env.APP_DATABASE_URL });
@@ -54,6 +55,7 @@ async function company(): Promise<Ctx> {
     async (c) =>
       (await c.query<{ id: string }>(`SELECT app.create_company('Заплати ООД') AS id`)).rows[0]!.id,
   );
+  await startCompanyIn(admin, companyId, 2026);
   return { userId, officeId, companyId };
 }
 

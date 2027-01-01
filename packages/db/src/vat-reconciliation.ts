@@ -88,8 +88,9 @@ export async function vatReconciliation(
         `SELECT d.id, r.is_annulment, d.number, to_char(r.month, 'YYYY-MM-DD') AS ledger_month,
                 r.listed AND r.month = $3::date AS in_ledger,
                 x.in_period AS entry_in_period, x.vat::text AS account_vat,
-                -- A protocol books the VAT without credit as a cost, not on the VAT account.
-                CASE WHEN d.charge_basis IS NOT NULL THEN '0' ELSE
+                -- A protocol and a customs document book the VAT without credit as a cost, not on
+                -- the VAT account.
+                CASE WHEN d.charge_basis IS NOT NULL OR d.kind = 'customs' THEN '0' ELSE
                   coalesce((SELECT sum(r.sign * v.vat_amount) FROM app.vat_document_line v
                             WHERE v.document_id = d.id AND v.treatment = 'no_credit'), 0)::text
                 END AS no_credit_vat
@@ -133,7 +134,7 @@ export async function vatReconciliation(
          FROM app.journal_line l JOIN app.journal_entry e ON e.id = l.entry_id AND e.status = 'posted'
          WHERE e.period_id = $1 AND l.account_id = $2 AND NOT l.is_opening
            AND NOT EXISTS (SELECT 1 FROM app.vat_document d
-                           WHERE d.entry_id = e.id OR d.charge_entry_id = e.id)
+                           WHERE d.entry_id = e.id OR d.charge_entry_id = e.id OR d.reversal_id = e.id)
            AND NOT EXISTS (SELECT 1 FROM app.vat_protocol_annulment a
                            WHERE a.reversal_id = e.id OR a.charge_reversal_id = e.id)
          GROUP BY e.id ORDER BY e.number`,

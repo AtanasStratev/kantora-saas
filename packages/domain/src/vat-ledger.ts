@@ -6,7 +6,7 @@
  */
 import Decimal from 'decimal.js';
 import { VIES_COUNTRIES } from './vies-check';
-import type { VatDirection, VatDocumentKind } from './vat';
+import type { VatDirection, VatDocumentKind, VatEntryKind } from './vat';
 import type { VatChargeBasis } from './vat-protocol';
 
 const D = Decimal.clone({ precision: 40 });
@@ -61,6 +61,33 @@ export const PURCHASE_TREATMENTS: readonly VatTreatment[] = [
   'triangular_purchase',
 ];
 
+/** ППЗДДС чл. 56: the right to credit decides the column; a triangular purchase is no import. */
+export const CUSTOMS_TREATMENTS: readonly VatTreatment[] = [
+  'full_credit',
+  'partial_credit',
+  'no_credit',
+];
+/**
+ * ППЗДДС чл. 112: totals by rate (20, 9 and 0 %), the exempt supplies and the others without
+ * tax. The supplies to another member state that VIES lists by customer are not in a report.
+ */
+export const REPORT_TREATMENTS: readonly VatTreatment[] = [
+  'domestic_20',
+  'domestic_9',
+  'zero_ch3',
+  'zero_140_146_173',
+  'supply_69_2',
+  'exempt',
+];
+export function treatmentsFor(
+  direction: VatDirection,
+  kind: VatEntryKind,
+): readonly VatTreatment[] {
+  if (kind === 'customs') return CUSTOMS_TREATMENTS;
+  if (kind === 'sales_report') return REPORT_TREATMENTS;
+  return direction === 'purchase' ? PURCHASE_TREATMENTS : SALE_TREATMENTS;
+}
+
 /**
  * The rate a treatment requires: a fixed legal_parameter key, "any" (the purchase
  * treatments: the rate is the supplier's), or null (no tax at all). Same rule as the
@@ -100,7 +127,12 @@ export const VAT_KIND_CODE: Record<VatDocumentKind, string> = {
   credit_note: '03',
   protocol: '09',
   protocol_decrease: '09',
+  customs: '07',
+  sales_report: '81',
 };
+/** NRA's manual v15.01: the counterparty may be empty for a report of sales (81). */
+export const counterpartyOptional = (kindCode: string): boolean =>
+  kindCode === VAT_KIND_CODE.sales_report;
 
 /**
  * "Идентификационен номер на контрагента" (02-07, 03-08; NRA's manual v15.01): the VAT number

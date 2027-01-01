@@ -1012,7 +1012,7 @@ export function EntryForm({
             name: c.name,
             eik: c.eik,
             vatNumber: null,
-            country: 'BG',
+            country: c.country,
             address: '',
             isActive: true,
           };
@@ -1038,11 +1038,12 @@ function NewCounterpartyDialog({
 }: {
   prefill: string | null;
   onClose: () => void;
-  onCreated: (c: { id: string; name: string; eik: string | null }) => void;
+  onCreated: (c: { id: string; name: string; eik: string | null; country: string }) => void;
 }) {
   const [name, setName] = useState('');
   const [eik, setEik] = useState('');
   const [vat, setVat] = useState('');
+  const [country, setCountry] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   // Fill the form each time the dialog opens: digits typed in the cell are the EIK,
@@ -1055,6 +1056,7 @@ function NewCounterpartyDialog({
     setName(digits ? '' : t);
     setEik(digits ? t.replace(/\s+/g, '') : '');
     setVat('');
+    setCountry('');
     setError('');
   }, [prefill]);
   const field = 'flex flex-col gap-1 text-xs text-fg-muted';
@@ -1077,11 +1079,13 @@ function NewCounterpartyDialog({
             onSubmit={(e) => {
               e.preventDefault();
               setBusy(true);
-              void createCounterparty({ name, eik, vatNumber: vat, address: '' }).then((r) => {
-                setBusy(false);
-                if (r.error !== undefined) setError(r.error);
-                else onCreated(r);
-              });
+              void createCounterparty({ name, eik, vatNumber: vat, country, address: '' }).then(
+                (r) => {
+                  setBusy(false);
+                  if (r.error !== undefined) setError(r.error);
+                  else onCreated(r);
+                },
+              );
             }}
           >
             <label className={field}>
@@ -1112,6 +1116,15 @@ function NewCounterpartyDialog({
                 value={vat}
                 onChange={(e) => setVat(e.target.value)}
                 maxLength={20}
+              />
+            </label>
+            <label className={field}>
+              Държава (код от 2 букви; празно: по ДДС номера, иначе BG)
+              <input
+                className={inputClass}
+                value={country}
+                onChange={(e) => setCountry(e.target.value)}
+                maxLength={2}
               />
             </label>
             {error ? (
