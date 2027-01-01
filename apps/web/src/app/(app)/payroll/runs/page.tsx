@@ -156,6 +156,11 @@ export default async function PayrollRunsPage({
                   </>
                 ) : null}
               </div>
+              {run.slips.some((s) => s.warnings?.length) ? (
+                <p role="note" className="mb-2 text-sm text-warning">
+                  Има предупреждения към фишове. Прегледайте ги преди одобрение.
+                </p>
+              ) : null}
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-sm" aria-label="Ведомост">
                   <thead>
@@ -180,6 +185,11 @@ export default async function PayrollRunsPage({
                             {s.employeeName}
                           </Link>
                           <div className="text-xs text-fg-muted">{s.summary}</div>
+                          {s.warnings?.map((w) => (
+                            <div key={w} className="text-xs text-warning">
+                              {w}
+                            </div>
+                          ))}
                         </td>
                         <td className="px-2 py-1">{s.contractLabel}</td>
                         <td className="px-2 py-1 text-right tabular-nums">

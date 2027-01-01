@@ -40,6 +40,7 @@ function pay(salary: string, entries: PayItemEntry[], workedDays = 20) {
       workAccidentRate: '0.4',
       guaranteedClaimsRate: '0',
       incomeTaxRate: '10',
+      minWageMonthly: '620.20',
     },
   };
   return calculatePay(input);
@@ -63,7 +64,9 @@ describe('pay items', () => {
       'deduction_garnishment1',
       'deduction_advance2',
     ]);
-    expect(r.lines.find((l) => l.code === 'deduction_garnishment1')?.label).toBe('Запор: дело 12');
+    expect(r.lines.find((l) => l.code === 'deduction_garnishment1')?.label).toBe(
+      'Запор (без деца на издръжка): дело 12',
+    );
   });
 
   it('an indemnity for unused leave is taxed, not insured', () => {
@@ -101,6 +104,66 @@ describe('pay items', () => {
 
   it('deductions above the net are refused', () => {
     expect(() => pay('1000', [entry('garnishment', '900.00')])).toThrow(PayInputError);
+  });
+
+  describe('the limit of garnishments (ГПК, чл. 446; ADR-0082)', () => {
+    const basis = (r: ReturnType<typeof pay>) =>
+      r.lines.find((l) => l.code === 'deduction_garnishment1')?.basis;
+
+    it('the slip names the limit; above it there is a warning and the amount stays', () => {
+      // net 1000 − 137.80 − 86.22 = 775.98; above the wage 155.78, a third is 258.66
+      const ok = pay('1000', [entry('garnishment', '155.78')]);
+      expect(basis(ok)).toContain('Най-много 155,78 €');
+      expect(ok.warnings).toEqual([]);
+      const over = pay('1000', [entry('garnishment', '155.79')]);
+      expect(over.warnings).toHaveLength(1);
+      expect(over.warnings[0]).toContain('Запорите (155,79 €) са над допустимото');
+      expect(over.payable).toBe('620.19');
+    });
+
+    it('two garnishments count together; children lower the limit', () => {
+      // 2000: 275.60; tax on 1724.40 → 172.44; net 1551.96: 1/2 = 775.98, 1/3 = 517.32
+      const two = [entry('garnishment', '400.00'), entry('garnishment', '375.98')];
+      expect(pay('2000', two).warnings).toEqual([]);
+      const r = pay('2000', [
+        entry('garnishment_children', '400.00'),
+        entry('garnishment', '200.00'),
+      ]);
+      expect(r.warnings[0]).toMatch(/Запорите \(600,00 €\).*517,32 €/);
+    });
+
+    it('maintenance is taken in full and lowers the income for the others', () => {
+      // 1551.96 − 500 = 1051.96: a third is 350.65, which leaves more than the wage
+      const r = pay('2000', [entry('garnishment', '350.65'), entry('maintenance', '500.00')]);
+      expect(basis(r)).toContain('350,65 €');
+      expect(r.warnings).toEqual([]);
+      expect(pay('1000', [entry('maintenance', '700.00')]).warnings).toEqual([]);
+    });
+
+    it('indemnities and aid are not garnished', () => {
+      // as with 1000 alone: 775.98
+      for (const kind of ['indemnity_leave', 'aid_treatment'] as const) {
+        const r = pay('1000', [entry('garnishment', '100.00'), entry(kind, '900.00')]);
+        expect(basis(r), kind).toContain('155,78 €');
+      }
+    });
+
+    it('pay up to the minimum wage cannot be garnished', () => {
+      // 620.20: 51.97 + 13.64 + 19.85 = 85.46; the net is below the wage
+      const r = pay('620.20', [entry('garnishment', '10.00')]);
+      expect(r.warnings[0]).toContain('не може да се удържа');
+    });
+
+    it('all deductions without consent together (КТ, чл. 272, ал. 2), not those with consent', () => {
+      const w = (...x: PayItemEntry[]) => pay('2000', x).warnings;
+      expect(w(entry('garnishment', '700.00'), entry('advance', '100.00'))[0]).toContain(
+        'Удръжките без съгласие на служителя (800,00 €)',
+      );
+      expect(w(entry('garnishment', '700.00'), entry('loan', '100.00'))).toEqual([]);
+      expect(w(entry('liability', '800.00'))).toHaveLength(1);
+      // An advance alone is pay already received.
+      expect(w(entry('advance', '1000.00'))).toEqual([]);
+    });
   });
 
   it('applies from its first to its last month', () => {

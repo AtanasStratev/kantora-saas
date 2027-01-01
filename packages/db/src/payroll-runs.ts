@@ -173,6 +173,7 @@ async function computeSlips(
           summary: `Отработени ${r.workedDays} от ${r.workingDays} работни дни${absent ? `; отсъствия ${absent} дни` : ''}.`,
           ...pick(r.result),
           lines: r.result.lines,
+          warnings: r.result.warnings,
         },
       });
     }

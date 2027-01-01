@@ -18,6 +18,7 @@
  * Rounding to the cent is per amount, in the groups of declaration образец 1 (Н-13, т. 22,
  * 22.1, 22.2, 26, 30): ADR-0046 records this as to be checked against the pilot.
  */
+import { garnishmentLimit } from './garnishment';
 import Decimal from 'decimal.js';
 import { formatAmount } from './input-format';
 import { roundHalfUp, toMoneyString } from './rounding';
@@ -77,6 +78,12 @@ export type Deduction = {
   amount: string;
   basis: string;
   target: 'advance' | 'garnishment' | 'staff' | 'third';
+  /**
+   * How the limit of ГПК, чл. 446 treats it (ADR-0082): a garnishment of a person without or with
+   * children to support, maintenance (in full, before the others), or another deduction without
+   * consent, which only counts towards the total (КТ, чл. 272, ал. 2). None: with consent.
+   */
+  limit?: 'no_children' | 'children' | 'maintenance' | 'advance' | 'total';
 };
 
 export type PayInput = {
@@ -102,6 +109,7 @@ export type PayInput = {
     workAccidentRate: string;
     guaranteedClaimsRate: string;
     incomeTaxRate: string;
+    minWageMonthly: string;
   };
 };
 
@@ -117,6 +125,8 @@ export type PayResult = {
   net: string;
   payable: string;
   lines: PayLine[];
+  /** What the office should look at before it approves; the calculation stands. */
+  warnings: string[];
 };
 
 const d = (v: string | number) => new Decimal(v);
@@ -428,10 +438,17 @@ export function calculatePay(input: PayInput): PayResult {
       ? 'брутно минус осигуровки и данък'
       : 'брутно плюс болничния минус осигуровки и данък',
   );
+  const garnish = checkGarnishments(input, net.minus(sickPay));
   let deductions = d(0);
   input.deductions.forEach((x, i) => {
+    const capped = x.limit === 'no_children' || x.limit === 'children';
     deductions = deductions.plus(
-      line(`deduction_${x.target}${i + 1}`, x.label, d(x.amount), x.basis),
+      line(
+        `deduction_${x.target}${i + 1}`,
+        x.label,
+        d(x.amount),
+        capped ? `${x.basis}. ${garnish.most}` : x.basis,
+      ),
     );
   });
   if (deductions.greaterThan(net)) {
@@ -451,7 +468,45 @@ export function calculatePay(input: PayInput): PayResult {
     net: m(net),
     payable: m(payable),
     lines,
+    warnings: garnish.warnings,
   };
+}
+
+/**
+ * The garnishments against ГПК, чл. 446 and all deductions without consent against КТ, чл. 272,
+ * ал. 2 (ADR-0082). `net` is without the employer's sick pay, which cannot be garnished (КСО,
+ * чл. 114а, ал. 1); indemnities and aid, less their tax, are left out too (ГПК, чл. 446а, ал. 2).
+ */
+function checkGarnishments(input: PayInput, net: Decimal): { most: string; warnings: string[] } {
+  const sum = (...kinds: NonNullable<Deduction['limit']>[]) =>
+    input.deductions
+      .filter((x) => x.limit !== undefined && kinds.includes(x.limit))
+      .reduce((s, x) => s.plus(x.amount), d(0));
+  const exempt = input.items.filter((x) => !x.insurable);
+  const total = (items: PayItem[]) => items.reduce((s, x) => s.plus(x.amount), d(0));
+  const income = net
+    .minus(total(exempt))
+    .plus(pct(total(exempt.filter((x) => x.taxable)), input.params.incomeTaxRate))
+    .minus(sum('maintenance'));
+  const { limit, basis } = garnishmentLimit(
+    income,
+    input.params.minWageMonthly,
+    input.deductions.some((x) => x.limit === 'children'),
+  );
+  const most = d(limit).isZero()
+    ? `За месеца не може да се удържа: остатъкът не е над минималната работна заплата от ${bgMoney(d(input.params.minWageMonthly))} (${basis})`
+    : `Най-много ${bgMoney(d(limit))} за месеца (${basis})`;
+  const garnished = sum('no_children', 'children');
+  const withoutConsent = garnished.plus(sum('advance', 'total'));
+  const warnings: string[] = [];
+  if (garnished.greaterThan(limit)) {
+    warnings.push(`Запорите (${bgMoney(garnished)}) са над допустимото. ${most}.`);
+  } else if (withoutConsent.greaterThan(limit) && withoutConsent.greaterThan(sum('advance'))) {
+    warnings.push(
+      `Удръжките без съгласие на служителя (${bgMoney(withoutConsent)}) са общо над допустимото (КТ, чл. 272, ал. 2). ${most}.`,
+    );
+  }
+  return { most, warnings };
 }
 
 /**

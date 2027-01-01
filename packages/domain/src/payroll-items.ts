@@ -15,8 +15,7 @@
  *   т. 4); otherwise, so also for sick days, чл. 20 (base pay and permanent supplements).
  * - A permanent supplement depends only on the time worked (НСОРЗ, чл. 15, ал. 2): it is entered
  *   for a full month and paid for the days worked.
- * - Deductions: КТ, чл. 272, ал. 1. Their limit is in the Civil Procedure Code (ал. 2), which is
- *   not in docs/legal: it is not checked, and the screen says so.
+ * - Deductions: КТ, чл. 272, ал. 1; `limit` says how ГПК, чл. 446 treats them (garnishment.ts).
  */
 import Decimal from 'decimal.js';
 import { z } from 'zod';
@@ -39,6 +38,8 @@ export const PAY_ITEM_KINDS = [
   'aid_treatment',
   'advance',
   'garnishment',
+  'garnishment_children',
+  'maintenance',
   'overpaid',
   'liability',
   'loan',
@@ -63,7 +64,11 @@ type Addition = Common & {
   /** Insurable on top of the minimum insurable income. */
   outsideMinimum?: boolean;
 };
-type Withheld = Common & { group: 'deduction'; target: DeductionTarget };
+type Withheld = Common & {
+  group: 'deduction';
+  target: DeductionTarget;
+  limit?: NonNullable<Deduction['limit']>;
+};
 export type PayItemRule = Addition | Withheld;
 
 const pay = {
@@ -75,6 +80,13 @@ const pay = {
   recurring: true,
 } as const;
 const indemnity = { ...pay, insurable: false, recurring: false } as const;
+const garnishment = {
+  group: 'deduction',
+  target: 'garnishment',
+  basis: 'КТ, чл. 272, ал. 1, т. 5',
+  recurring: true,
+  hint: 'Въведете сумата за месеца. Ведомостта предупреждава, ако е над границата по ГПК, чл. 446. За запор от НАП проверете и ДОПК.',
+} as const;
 const consent = 'КТ, чл. 272, ал. 1: със съгласието на служителя';
 
 export const PAY_ITEM_RULE: Record<PayItemKind, PayItemRule> = {
@@ -149,21 +161,24 @@ export const PAY_ITEM_RULE: Record<PayItemKind, PayItemRule> = {
     group: 'deduction',
     target: 'advance',
     label: 'Аванс',
+    limit: 'advance',
     basis: 'КТ, чл. 272, ал. 1, т. 1',
     recurring: true,
   },
-  garnishment: {
-    group: 'deduction',
-    target: 'garnishment',
-    label: 'Запор',
-    basis: 'КТ, чл. 272, ал. 1, т. 5',
-    recurring: true,
-    hint: 'Въведете готовата сума за месеца. Програмата не проверява несеквестируемата част по ГПК.',
+  garnishment: { ...garnishment, limit: 'no_children', label: 'Запор (без деца на издръжка)' },
+  garnishment_children: { ...garnishment, limit: 'children', label: 'Запор (с деца на издръжка)' },
+  maintenance: {
+    ...garnishment,
+    limit: 'maintenance',
+    label: 'Запор за текуща издръжка',
+    basis: 'КТ, чл. 272, ал. 1, т. 5; ГПК, чл. 446, ал. 4',
+    hint: 'Присъдената месечна издръжка се удържа изцяло, преди другите запори. За неплатена издръжка от минали месеци изберете обикновен запор.',
   },
   overpaid: {
     group: 'deduction',
     target: 'staff',
     label: 'Надвзета сума (техническа грешка)',
+    limit: 'total',
     basis: 'КТ, чл. 272, ал. 1, т. 2',
     recurring: false,
   },
@@ -171,6 +186,7 @@ export const PAY_ITEM_RULE: Record<PayItemKind, PayItemRule> = {
     group: 'deduction',
     target: 'staff',
     label: 'Имуществена отговорност',
+    limit: 'total',
     basis: 'КТ, чл. 272, ал. 1, т. 6; чл. 210, ал. 4',
     recurring: true,
     hint: 'Нужна е заповед на работодателя, която не е оспорена в срок.',
@@ -231,7 +247,13 @@ export function payItemsFor(
     const r = PAY_ITEM_RULE[x.kind];
     const label = x.note ? `${r.label}: ${x.note}` : r.label;
     if (r.group === 'deduction') {
-      deductions.push({ label, amount: x.amount, basis: r.basis, target: r.target });
+      deductions.push({
+        label,
+        amount: x.amount,
+        basis: r.basis,
+        target: r.target,
+        ...(r.limit ? { limit: r.limit } : {}),
+      });
       continue;
     }
     const days = r.perWorkedDay && workedDays < workingDays;

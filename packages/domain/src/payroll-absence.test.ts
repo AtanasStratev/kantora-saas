@@ -227,6 +227,7 @@ const params = {
   workAccidentRate: '0.4',
   guaranteedClaimsRate: '0',
   incomeTaxRate: '10',
+  minWageMonthly: '620.20',
 };
 const none = { days: 0, daily: '0', basis: '' };
 

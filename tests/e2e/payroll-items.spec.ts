@@ -62,8 +62,8 @@ test('additions and deductions: enter, see them in the pay slip, stop one (ADR-0
   await form.getByLabel('Сума (€)').press('Enter');
   await expect(form.getByRole('status')).toHaveText('Записано: Премия (бонус).');
   await expect(person).toBeFocused();
-  await form.getByLabel('Вид').selectOption({ label: 'Запор' });
-  await expect(form.getByText(/не проверява несеквестируемата част/)).toBeVisible();
+  await form.getByLabel('Вид').selectOption({ label: 'Запор (без деца на издръжка)' });
+  await expect(form.getByText(/над границата по ГПК, чл. 446/)).toBeVisible();
   await form.getByLabel('Сума (€)').fill('300');
   await form.getByLabel('Бележка (по желание)').fill('изп. дело 7');
   await form.getByLabel('Всеки месец от март 2026 г. нататък').press('Space');
@@ -71,7 +71,9 @@ test('additions and deductions: enter, see them in the pay slip, stop one (ADR-0
   await form.getByLabel('Сума (€)').press('Enter');
   const deductions = page.getByRole('table', { name: 'Удръжки' });
   await expect(
-    deductions.getByRole('row', { name: /Анна Трудова .*Запор: изп. дело 7/ }),
+    deductions.getByRole('row', {
+      name: /Анна Трудова .*Запор \(без деца на издръжка\): изп. дело 7/,
+    }),
   ).toContainText('всеки месец от март 2026 г.');
   await expect(page.getByRole('table', { name: 'Добавки' })).toContainText('500,00');
   // A kind that is paid once offers no repetition.
@@ -91,17 +93,34 @@ test('additions and deductions: enter, see them in the pay slip, stop one (ADR-0
   await expect(row).toContainText('220,90');
   await expect(row).toContainText(/1\s688,11/u);
   await expect(row).toContainText(/от 1\s988,11/u);
+  await expect(row.getByText(/над допустимото/)).toHaveCount(0);
   const slip = await page.request.get(
     (await page.getByRole('link', { name: /PDF: фиш на Анна Трудова/ }).getAttribute('href')) ?? '',
   );
   expect(slip.status()).toBe(200);
   writeFileSync('test-results/payroll-items-slip.pdf', await slip.body());
+
+  // Half of the net is 994.06: a second garnishment of 700 goes over it.
+  await page.goto('/payroll/items?month=2026-03');
+  await person.selectOption({ label: 'Анна Трудова (ТД № 1/2026)' });
+  await form.getByLabel('Вид').selectOption({ label: 'Запор (без деца на издръжка)' });
+  await form.getByLabel('Сума (€)').fill('700');
+  await form.getByLabel('Сума (€)').press('Enter');
+  await expect(form.getByRole('status')).toBeVisible();
+  await page.goto('/payroll/runs?month=2026-03');
+  await page.getByRole('button', { name: 'Преизчисли черновата' }).click();
+  await expect(row).toContainText(
+    /Запорите \(1\s000,00 €\) са над допустимото. Най-много 994,06 €/u,
+  );
+  await expect(page.getByText('Прегледайте ги преди одобрение.')).toBeVisible();
   await checkThemes(page, context, { 'payroll-items-run': page.url() });
 
   // Stopped with April as its last month: it is gone in May.
   await page.goto('/payroll/items?month=2026-04');
   await expect(page.getByRole('table', { name: 'Добавки' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Спри: Запор, Анна Трудова' }).click();
+  await page
+    .getByRole('button', { name: 'Спри: Запор (без деца на издръжка), Анна Трудова' })
+    .click();
   await page.getByRole('dialog').getByRole('button', { name: 'Спри' }).click();
   await expect(deductions).toContainText('от март 2026 г. до април 2026 г.');
   await page.goto('/payroll/items?month=2026-05');

@@ -29,6 +29,7 @@ const jan = {
   workAccidentRate: '0.4',
   guaranteedClaimsRate: '0',
   incomeTaxRate: '10',
+  minWageMonthly: '620.20',
 };
 const input = (over: Partial<PayInput>): PayInput => ({
   workingDays: 20,

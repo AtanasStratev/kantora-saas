@@ -69,6 +69,11 @@ export async function PayPreviewSection({
             . Минимален осигурителен доход {formatAmount(r.minInsurableIncome)} € (ред{' '}
             {r.activityRow}, група {r.group}). Нищо не се записва.
           </p>
+          {r.result.warnings.map((w) => (
+            <p key={w} role="note" className="mb-2 text-sm text-warning">
+              {w}
+            </p>
+          ))}
           <table className="w-full border-collapse text-sm" aria-label="Изчисление на заплатата">
             <thead>
               <tr className="border-b border-line-strong text-left text-xs text-fg-muted">

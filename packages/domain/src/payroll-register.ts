@@ -25,6 +25,8 @@ export const PayrollSlipData = z.object({
   lines: z
     .array(z.object({ code: z.string(), label: z.string(), amount: Money, basis: z.string() }))
     .max(200),
+  /** Missing in slips calculated before ADR-0082. */
+  warnings: z.array(z.string()).max(20).optional(),
 });
 export type PayrollSlipData = z.infer<typeof PayrollSlipData>;
 

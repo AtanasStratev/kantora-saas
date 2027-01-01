@@ -369,6 +369,7 @@ export async function payPreview(
         workAccidentRate: tz,
         guaranteedClaimsRate: p.guaranteedClaimsRate,
         incomeTaxRate: p.incomeTaxRate,
+        minWageMonthly: p.minWageMonthly,
       },
     });
     return {

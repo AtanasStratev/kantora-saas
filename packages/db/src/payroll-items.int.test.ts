@@ -200,6 +200,11 @@ describe('additions and deductions (ADR-0081)', () => {
     expect(r.tax).toBe('241.90');
     expect(r.net).toBe('2177.11');
     expect(r.payable).toBe('1377.11');
+    // Half of 2177.11 is 1088.56; 300 + 500 is under it. With 300 more it is over.
+    expect(r.warnings).toEqual([]);
+    const more = await add(owner, 'garnishment_children', '300');
+    expect((await preview(3)).warnings[0]).toContain('725,70 €');
+    if (more.ok) await deletePayrollItem(app, owner, more.id);
     // February has none of them.
     expect((await preview(2)).gross).toBe('2000.00');
   });
