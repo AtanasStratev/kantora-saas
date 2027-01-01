@@ -5,6 +5,7 @@
 #   offsite.sh [file with the settings]        five lines on the input when it is not a terminal
 set -euo pipefail
 cd "$(dirname "$0")"
+. ./stanza.sh
 SETTINGS=${1:-/etc/kantora/server.env}
 RELEASE=${RELEASE:-$(cat "${STATE_FILE:-/etc/kantora/release}")}
 export RELEASE
@@ -19,6 +20,6 @@ done
 printf '%s\n' "$ENDPOINT" "$REGION" "$BUCKET" "$KEY" "$SECRET" | dc run --rm -T secrets /offsite-secrets.sh
 [ -z "${ONLY_SETTINGS:-}" ] || { echo 'The settings are saved.'; exit 0; }
 backrest() { dc exec -T -u postgres postgres pgbackrest --stanza=kantora "$@"; }
-backrest stanza-create
+stanza_create
 backrest --repo=2 --type=full backup
 echo 'The copies go to the other region too.'

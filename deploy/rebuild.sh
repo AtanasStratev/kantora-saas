@@ -6,6 +6,7 @@
 #   RELEASE=…    the version, on a server that has none yet (its images are loaded: ship.sh)
 set -euo pipefail
 cd "$(dirname "$0")"
+. ./stanza.sh
 export TARGET=${1:?latest, or time with its zone} REPO=${REPO:-1}
 SETTINGS=${2:-/etc/kantora/server.env}
 STATE=${STATE_FILE:-/etc/kantora/release}
@@ -24,7 +25,7 @@ until [ "$(dc exec -T -u postgres postgres psql -d kantora -XAtc 'SELECT pg_is_i
   sleep 2
 done
 # From here on the history is a new one: the copies on this server begin with a whole one.
-backrest stanza-create || echo 'One of the places for copies does not answer.'
+stanza_create || echo 'One of the places for copies does not answer.'
 backrest --repo=1 --type=full backup
 dc run --rm -T tools
 dc up -d --wait --wait-timeout 120 --remove-orphans

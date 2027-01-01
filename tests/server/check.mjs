@@ -221,6 +221,18 @@ try {
       /Няма настроено копие в другия регион/.test(alone.copies),
       'without it the watch says so',
     );
+    // As if the database were sending its changes just now: the script must wait for its turn.
+    dc(
+      'exec',
+      '-d',
+      '-u',
+      'postgres',
+      'postgres',
+      'flock',
+      '/tmp/pgbackrest/kantora-archive-1.lock',
+      'sleep',
+      '15',
+    );
     const offsite = script('offsite', 'storage:7443\nnl-ams\nkantora\nrehearsal\nrehearsal-only\n');
     if (offsite.status !== 0) console.log(offsite.stdout.slice(-3000), offsite.stderr.slice(-3000));
     expect(offsite.status === 0, 'the first copy there is made');
@@ -450,7 +462,7 @@ try {
   const rebuilt = deploy(['rebuild.sh', 'latest', 'server.local.env']);
   delete env.REPO;
   console.log(rebuilt.stdout.trim().split('\n').slice(-3).join('\n').replace(/^/gm, '        '));
-  if (rebuilt.status !== 0) console.log(rebuilt.stderr.slice(-3000));
+  if (rebuilt.status !== 0) console.log(rebuilt.stdout, rebuilt.stderr.slice(-3000));
   expect(
     rebuilt.status === 0,
     `the server works again (${Math.round((Date.now() - began) / 1000)} s)`,

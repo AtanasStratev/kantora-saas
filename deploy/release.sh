@@ -5,6 +5,7 @@
 # previous one comes back; the migrations stay, so each must also work with the version before it.
 set -euo pipefail
 cd "$(dirname "$0")"
+. ./stanza.sh
 VERSION=${1:?version}
 SETTINGS=${2:-/etc/kantora/server.env}
 STATE=${STATE_FILE:-/etc/kantora/release}
@@ -32,7 +33,7 @@ fi
 # The copy is only the one on this server: a region that does not answer must not stop a version.
 copy() {
   dc "$VERSION" up -d --wait postgres || return 1
-  [ -n "$PREVIOUS" ] || backrest stanza-create || return 1
+  [ -n "$PREVIOUS" ] || stanza_create || return 1
   backrest --repo=1 --type=$([ -z "$PREVIOUS" ] && echo full || echo incr) backup
 }
 start() { dc "$1" up -d --wait --wait-timeout 120 --remove-orphans; }
