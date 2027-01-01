@@ -42,6 +42,12 @@ const NAV = [
     payrollOnly: true,
   },
   {
+    href: '/payroll/items',
+    label: 'Добавки и удръжки',
+    key: null,
+    payrollOnly: true,
+  },
+  {
     href: '/payroll/equalisation',
     label: 'Годишно изравняване',
     key: 'goPayrollEqualisation' as const,

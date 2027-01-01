@@ -21,6 +21,7 @@ export * from './payroll-preview';
 export * from './absences';
 export * from './civil-payments';
 export * from './payroll-runs';
+export * from './payroll-items';
 export * from './payroll-posting';
 export * from './tax-equalisation';
 export * from './child-relief';

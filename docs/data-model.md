@@ -153,7 +153,8 @@ erDiagram
 | `employment_contract` | employee_id, kind (`labor`/`civil`), number, signed_on, start_date, end_date, terminated_on, termination_basis; за граждански: subject, amount_enc (ADR-0044) |
 | `contract_term` | contract_id, valid_from, position_name, position_code (НКПД), salary_enc, hours_per_day, seniority_percent (клас, ADR-0046), agreement_no: условията на трудовия договор по дата (ADR-0044) |
 | `payroll_run` | year, month, version, status (draft, approved, superseded), reason, approved_at/by: ведомост по месец във версии; одобрената не се променя (ADR-0049) |; posting (сборове за статията), entry_id, reversal_entry_id (ADR-0050)
-| `payroll_posting_setting` | company, 10 сметки по роли: в коя сметка отива всяка сума от ведомостта (ADR-0050) |
+| `payroll_item` | contract_id, kind, from_month, to_month, data_enc: добавка или удръжка за месец или за всеки месец; сумата и бележката са криптирани (ADR-0081) |
+| `payroll_posting_setting` | company, 14 сметки по роли: в коя сметка отива всяка сума от ведомостта (ADR-0050) |
 | `tax_equalisation` | year, version, status, reason, posting (за удържане / за връщане), entry_id, reversal_entry_id: годишно изравняване по чл. 49 ЗДДФЛ (ADR-0051) |
 | `tax_equalisation_line` | изравняване, служител, data_enc: изчислението на човек (криптирано) |
 | `tax_equalisation_input` | година, служител, data_enc: служебна бележка и облекчения (криптирано) |

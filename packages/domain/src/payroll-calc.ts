@@ -61,8 +61,23 @@ export type PayAbsences = {
   minSelfInsured: string;
 };
 
-export type PayItem = { label: string; amount: string; insurable: boolean; taxable: boolean };
-export type Deduction = { label: string; amount: string };
+/** An addition; the kinds and their treatment are in payroll-items.ts (ADR-0081). */
+export type PayItem = {
+  label: string;
+  amount: string;
+  insurable: boolean;
+  taxable: boolean;
+  basis: string;
+  /** Insurable, but not counted towards the minimum insurable income (НЕВДПОВ, чл. 2, ал. 5). */
+  outsideMinimum?: boolean;
+};
+/** `target`: where it goes in the ledger; part of the line's code (payroll-posting.ts). */
+export type Deduction = {
+  label: string;
+  amount: string;
+  basis: string;
+  target: 'advance' | 'garnishment' | 'staff' | 'third';
+};
 
 export type PayInput = {
   /** Working days of the month by the calendar (Monday–Friday less non-working days). */
@@ -206,11 +221,13 @@ export function calculatePay(input: PayInput): PayResult {
         )
       : d(0);
   let insurableItems = d(0);
+  let outsideMinimum = d(0);
   let taxableItems = d(0);
   let otherItems = d(0);
   input.items.forEach((it, i) => {
-    const a = line(`item${i + 1}`, it.label, d(it.amount), 'въведено ръчно');
-    if (it.insurable) insurableItems = insurableItems.plus(a);
+    const a = line(`item${i + 1}`, it.label, d(it.amount), it.basis);
+    if (it.insurable && it.outsideMinimum) outsideMinimum = outsideMinimum.plus(a);
+    else if (it.insurable) insurableItems = insurableItems.plus(a);
     if (it.taxable) taxableItems = taxableItems.plus(a);
     otherItems = otherItems.plus(a);
   });
@@ -244,7 +261,7 @@ export function calculatePay(input: PayInput): PayResult {
   const insuredDays = input.periods.reduce((s, x) => s + x.workedDays + (x.paidLeaveDays ?? 0), 0);
   const remuneration = base.plus(seniority).plus(leavePay).plus(insurableItems);
   minIncome = insuredDays === 0 ? d(0) : roundHalfUp(minIncome);
-  let insurable = Decimal.max(remuneration, minIncome).plus(sickPay);
+  let insurable = Decimal.max(remuneration, minIncome).plus(outsideMinimum).plus(sickPay);
   insurable = Decimal.min(insurable, d(p.maxInsurableIncome));
   line(
     'insurable',
@@ -413,8 +430,15 @@ export function calculatePay(input: PayInput): PayResult {
   );
   let deductions = d(0);
   input.deductions.forEach((x, i) => {
-    deductions = deductions.plus(line(`deduction${i + 1}`, x.label, d(x.amount), 'въведено ръчно'));
+    deductions = deductions.plus(
+      line(`deduction_${x.target}${i + 1}`, x.label, d(x.amount), x.basis),
+    );
   });
+  if (deductions.greaterThan(net)) {
+    throw new PayInputError(
+      `Удръжките (${bgMoney(deductions)}) са повече от нетното възнаграждение (${bgMoney(net)}). Намалете ги.`,
+    );
+  }
   const payable = line('payable', 'За получаване', net.minus(deductions), 'нетно минус удръжки');
 
   return {

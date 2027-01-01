@@ -149,6 +149,16 @@ export default async function EmployeePage({
                 <CivilPaymentsSection tenant={tenant} contract={k} canEdit={canEdit} />
               )}
               {k.kind === 'labor' ? (
+                <p className="mt-2 text-sm">
+                  <Link
+                    className="text-accent underline"
+                    href={`/payroll/items?month=${month}&contract=${k.id}`}
+                  >
+                    Добавки и удръжки
+                  </Link>
+                </p>
+              ) : null}
+              {k.kind === 'labor' ? (
                 <PayPreviewSection
                   tenant={tenant}
                   employeeId={e.id}

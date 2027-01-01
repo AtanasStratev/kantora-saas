@@ -29,6 +29,10 @@ const COLUMN: Record<PostingRole, string> = {
   upfPayable: 'upf_payable_id',
   healthPayable: 'health_payable_id',
   taxPayable: 'tax_payable_id',
+  advanceReceivable: 'advance_receivable_id',
+  garnishmentPayable: 'garnishment_payable_id',
+  staffReceivable: 'staff_receivable_id',
+  withheldPayable: 'withheld_payable_id',
 };
 
 export type PayrollPostingSettings = Record<PostingRole, string | null>;
@@ -60,11 +64,11 @@ export async function payrollPostingSettings(
   });
 }
 
-/** Saves the accounts; each must be postable, active and need no counterparty or cost object. */
+/** Saves the accounts (a role left out has none); each must be postable, active and need no counterparty or cost object. */
 export async function savePayrollPostingSettings(
   pool: Pool,
   tenant: ReportTenant,
-  input: Record<PostingRole, string>,
+  input: Partial<Record<PostingRole, string>>,
 ): Promise<Result> {
   try {
     return await withTenant(pool, tenant, async (c) => {

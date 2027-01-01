@@ -16,6 +16,9 @@ import {
   type RunProblem,
   addAbsence,
   addCivilPayment,
+  addPayrollItem,
+  deletePayrollItem,
+  endPayrollItem,
   deleteCivilPayment,
   addContractTerm,
   deleteAbsence,
@@ -252,6 +255,45 @@ export async function removeCivilPayment(id: string): Promise<Result> {
   if ('error' in scope) return { error: scope.error };
   if (!z.uuid().safeParse(id).success) return { error: 'Невалидни данни.' };
   const r = await deleteCivilPayment(appPool, scope.tenant, id);
+  return r.ok ? {} : { error: r.error };
+}
+
+const ItemMonth = z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/);
+const ItemInput = z.object({
+  contractId: z.uuid(),
+  kind: text(40),
+  amount: text(30),
+  note: text(300),
+  month: ItemMonth,
+  recurring: z.boolean(),
+  toMonth: z.union([ItemMonth, z.literal('')]),
+});
+
+/** Additions and deductions (ADR-0081); the amount and the note are encrypted in @kantora/db. */
+export async function addItem(input: z.input<typeof ItemInput>): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  const p = ItemInput.safeParse(input);
+  if (!p.success) return { error: 'Невалидни данни.' };
+  const r = await addPayrollItem(appPool, scope.tenant, fieldKeys(), p.data);
+  return r.ok ? { id: r.id } : { error: r.error };
+}
+
+export async function stopItem(id: string, lastMonth: string): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  if (!z.uuid().safeParse(id).success || !ItemMonth.safeParse(lastMonth).success) {
+    return { error: 'Невалидни данни.' };
+  }
+  const r = await endPayrollItem(appPool, scope.tenant, id, lastMonth);
+  return r.ok ? {} : { error: r.error };
+}
+
+export async function removeItem(id: string): Promise<Result> {
+  const scope = await companyScope('payroll.edit');
+  if ('error' in scope) return { error: scope.error };
+  if (!z.uuid().safeParse(id).success) return { error: 'Невалидни данни.' };
+  const r = await deletePayrollItem(appPool, scope.tenant, id);
   return r.ok ? {} : { error: r.error };
 }
 

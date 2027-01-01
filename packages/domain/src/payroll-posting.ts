@@ -9,6 +9,7 @@
  *   Дт employer's contributions           guaranteed claims; both sides)
  *                                      Кт УПФ (both sides), Кт health (both sides)
  *                                      Кт income tax (ЗДДФЛ, чл. 42 и 43)
+ *                                      Кт deductions by kind (ADR-0081)
  *
  * Dt = Кт by construction: for a labour slip gross + sick pay = net + employee contributions +
  * tax; for a civil slip gross = net + employee contributions + tax; employer contributions are
@@ -30,6 +31,10 @@ export const POSTING_ROLES = [
   'upfPayable',
   'healthPayable',
   'taxPayable',
+  'advanceReceivable',
+  'garnishmentPayable',
+  'staffReceivable',
+  'withheldPayable',
 ] as const;
 export type PostingRole = (typeof POSTING_ROLES)[number];
 
@@ -38,12 +43,16 @@ export const POSTING_ROLE_LABEL: Record<PostingRole, string> = {
   sickExpense: 'Разходи за болничните за сметка на работодателя',
   civilExpense: 'Разходи за възнаграждения по граждански договори',
   contributionExpense: 'Разходи за осигуровки за сметка на работодателя',
-  personnelPayable: 'Задължения към персонала (нетно)',
+  personnelPayable: 'Задължения към персонала (за получаване)',
   civilPayable: 'Задължения по граждански договори (нетно)',
   dooPayable: 'Задължения към ДОО',
   upfPayable: 'Задължения към УПФ (ДЗПО)',
   healthPayable: 'Задължения за здравно осигуряване',
   taxPayable: 'Задължения за данък върху доходите',
+  advanceReceivable: 'Удържани аванси (сметката, по която е платен авансът)',
+  garnishmentPayable: 'Удържани запори',
+  staffReceivable: 'Удържано за фирмата (липси, надвзети суми, заеми)',
+  withheldPayable: 'Удържано за други (синдикат, застраховка)',
 };
 
 export const POSTING_SIDE: Record<PostingRole, 'D' | 'C'> = {
@@ -57,12 +66,26 @@ export const POSTING_SIDE: Record<PostingRole, 'D' | 'C'> = {
   upfPayable: 'C',
   healthPayable: 'C',
   taxPayable: 'C',
+  advanceReceivable: 'C',
+  garnishmentPayable: 'C',
+  staffReceivable: 'C',
+  withheldPayable: 'C',
 };
 
 const Money = z.string().regex(/^\d+\.\d{2}$/);
+/** A register approved before a role existed has nothing for it. */
+const Role = Money.default('0.00');
 export const PayrollPosting = z.object(
-  Object.fromEntries(POSTING_ROLES.map((r) => [r, Money])) as Record<PostingRole, typeof Money>,
+  Object.fromEntries(POSTING_ROLES.map((r) => [r, Role])) as Record<PostingRole, typeof Role>,
 );
+
+/** The role of a deduction line, by its code `deduction_<target><n>` (payroll-calc.ts). */
+const DEDUCTION_ROLE: Record<string, PostingRole> = {
+  advance: 'advanceReceivable',
+  garnishment: 'garnishmentPayable',
+  staff: 'staffReceivable',
+  third: 'withheldPayable',
+};
 export type PayrollPosting = z.infer<typeof PayrollPosting>;
 
 /** Which fund each contribution line belongs to, by side (codes of payroll-calc / payroll-civil). */
@@ -118,7 +141,18 @@ export function payrollPosting(slips: readonly PayrollSlipData[]): PayrollPostin
       }
       sum.laborExpense = sum.laborExpense.plus(s.gross);
       sum.sickExpense = sum.sickExpense.plus(sick);
-      sum.personnelPayable = sum.personnelPayable.plus(s.net);
+      let withheld = new Decimal(0);
+      for (const l of s.lines) {
+        const target = /^deduction_([a-z]+)\d+$/.exec(l.code)?.[1];
+        const role = target === undefined ? undefined : DEDUCTION_ROLE[target];
+        if (!role) continue;
+        sum[role] = sum[role].plus(l.amount);
+        withheld = withheld.plus(l.amount);
+      }
+      if (!new Decimal(s.payable).plus(withheld).equals(s.net)) {
+        throw new PostingError(`Удръжките във фиша не се равняват: ${who}.`);
+      }
+      sum.personnelPayable = sum.personnelPayable.plus(s.payable);
     } else {
       if (
         !new Decimal(s.gross).equals(new Decimal(s.net).plus(s.employeeContributions).plus(s.tax))

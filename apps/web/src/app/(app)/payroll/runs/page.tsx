@@ -75,6 +75,13 @@ export default async function PayrollRunsPage({
         </Button>
       </form>
 
+      {y >= 2026 ? (
+        <p className="mb-4 text-sm">
+          <Link className="text-accent underline" href={`/payroll/items?month=${month}`}>
+            Добавки и удръжки за месеца
+          </Link>
+        </p>
+      ) : null}
       {y < 2026 ? (
         <p className="text-sm text-fg-muted">Ведомости се изчисляват от януари 2026 г.</p>
       ) : (
@@ -184,6 +191,9 @@ export default async function PayrollRunsPage({
                         <td className="px-2 py-1 text-right tabular-nums">{formatAmount(s.tax)}</td>
                         <td className="px-2 py-1 text-right tabular-nums">
                           {formatAmount(s.payable)}
+                          {s.payable !== s.net ? (
+                            <div className="text-xs text-fg-muted">от {formatAmount(s.net)}</div>
+                          ) : null}
                         </td>
                         <td className="px-2 py-1 text-right tabular-nums">
                           {formatAmount(s.employerContributions)}

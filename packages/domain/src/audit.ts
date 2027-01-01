@@ -5,6 +5,7 @@
  */
 import { compareNames } from './sorting';
 import { formatDate } from './input-format';
+import { PAY_ITEM_RULE, PayItemKind } from './payroll-items';
 import { isRole, ROLE_LABEL } from './permissions';
 
 export type AuditAction = 'INSERT' | 'UPDATE' | 'DELETE';
@@ -61,6 +62,7 @@ export const AUDIT_TABLE_LABEL: Record<string, string> = {
   office: 'Кантора',
   office_deletion: 'Изтриване на кантората',
   office_membership: 'Роля в кантората',
+  payroll_item: 'Добавка или удръжка',
   payroll_posting_setting: 'Сметки за заплатите',
   payroll_run: 'Ведомост',
   payroll_setting: 'Настройки за заплатите',
@@ -185,7 +187,7 @@ const REF_FIELDS: Record<string, AuditRef> = {
 export function auditRef(field: string): AuditRef | null {
   return (
     REF_FIELDS[field] ??
-    (/(_account|_expense|_payable|^account)_id$/.test(field) ? 'account' : null)
+    (/(_account|_expense|_payable|_receivable|^account)_id$/.test(field) ? 'account' : null)
   );
 }
 
@@ -312,6 +314,7 @@ export const AUDIT_FIELD_LABEL: Record<string, string> = {
   fiscal_year_id: 'година',
   format: 'формат',
   from_date: 'от дата',
+  from_month: 'от месец',
   from_year_id: 'от година',
   full_name: 'име',
   fx_rate: 'курс',
@@ -473,6 +476,10 @@ export const AUDIT_FIELD_LABEL: Record<string, string> = {
   tax_category: 'данъчна категория',
   tax_event_date: 'дата на данъчното събитие',
   tax_payable_id: 'задължения за ДДФЛ',
+  advance_receivable_id: 'удържани аванси',
+  garnishment_payable_id: 'удържани запори',
+  staff_receivable_id: 'удържано за фирмата',
+  withheld_payable_id: 'удържано за други',
   tax_rate: 'данъчна норма',
   tax_result: 'данъчен резултат',
   tax_start: 'начало на данъчната амортизация',
@@ -483,6 +490,7 @@ export const AUDIT_FIELD_LABEL: Record<string, string> = {
   theme: 'тема',
   hidden_columns: 'скрити колони в списъците',
   to_date: 'до дата',
+  to_month: 'до месец',
   to_warehouse_id: 'към склад',
   to_year_id: 'към година',
   token_hash: 'код на поканата',
@@ -527,6 +535,7 @@ export function auditFields(
 export const auditFieldLabel = (field: string) => AUDIT_FIELD_LABEL[field] ?? field;
 export const auditTableLabel = (table: string) => AUDIT_TABLE_LABEL[table] ?? table;
 
+const isPayItemKind = (v: string): v is PayItemKind => PayItemKind.safeParse(v).success;
 const STATUS: Record<string, string> = {
   draft: 'чернова',
   posted: 'осчетоводен',
@@ -552,6 +561,7 @@ export function auditValue(
   if (ref) return label(ref, text) ?? `запис ${text.slice(0, 8)}`;
   if (field === 'side') return text === 'D' ? 'дебит' : 'кредит';
   if (field === 'role' && isRole(text)) return ROLE_LABEL[text];
+  if (field === 'kind' && isPayItemKind(text)) return PAY_ITEM_RULE[text].label;
   if (field === 'status') return STATUS[text] ?? text;
   if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return formatDate(text);
   if (/^\d{4}-\d{2}-\d{2}T/.test(text)) return auditTime(new Date(text));

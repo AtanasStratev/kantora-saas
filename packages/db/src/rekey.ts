@@ -50,6 +50,7 @@ export const ENCRYPTED_FIELDS: readonly Field[] = [
     column: 'amount_enc',
     context: (c) => `employment_contract.amount:${c}`,
   },
+  { table: 'payroll_item', column: 'data_enc', context: (c) => `payroll_item.data:${c}` },
   { table: 'payroll_slip', column: 'data_enc', context: (c) => `payroll_slip.data:${c}` },
   {
     table: 'tax_equalisation_input',

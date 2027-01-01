@@ -1,12 +1,15 @@
 import {
   averageDailyForLeave,
   averageDailyForSick,
+  agreedSupplements,
   bornBefore1960,
   calculatePay,
   classifyDays,
   earnedForWorkedDays,
+  itemsInAverage,
   minInsurableIncome,
   PayInputError,
+  payItemsFor,
   termOn,
   workAccidentRate,
   type DayKind,
@@ -20,6 +23,7 @@ import { DatabaseError, type Pool } from 'pg';
 import type { FieldKeys } from './field-crypto';
 import { employee } from './employees';
 import { childReliefForMonth } from './child-relief';
+import { payrollItems } from './payroll-items';
 import { calendarsFor, payrollParametersOn } from './payroll-parameters';
 import type { ReportTenant } from './reports';
 import { withTenant } from './tenant';
@@ -151,8 +155,13 @@ function periodsFor(
   return [...out.values()];
 }
 
-const agreedMonthly = (t: Term) =>
-  new Decimal(t.salary).times(new Decimal(100).plus(t.seniorityPercent)).dividedBy(100).toString();
+/** Base pay, seniority and the permanent supplements for a full month. */
+const agreedMonthly = (t: Term, supplements: string) =>
+  new Decimal(t.salary)
+    .times(new Decimal(100).plus(t.seniorityPercent))
+    .dividedBy(100)
+    .plus(supplements)
+    .toString();
 
 /**
  * One month's pay for a labour contract, with the leave and sick days entered for it
@@ -226,8 +235,13 @@ export async function payPreview(
   if ('missing' in periods)
     return { ok: false, error: `Няма условия по договора за ${periods.missing}.` };
 
-  /** Remuneration for the worked days of an earlier month (НСОРЗ, чл. 17). */
-  const earnedIn = (y: number, m: number) => {
+  const extra = await payrollItems(pool, tenant, keys, { contractId });
+  const ym = (y: number, m: number) => iso(y, m, 1).slice(0, 7);
+  const agreedOn = (t: Term, day: string) =>
+    agreedMonthly(t, agreedSupplements(extra, day.slice(0, 7)));
+
+  /** Remuneration for the worked days of an earlier month (НСОРЗ, чл. 17; for sick days чл. 20). */
+  const earnedIn = (y: number, m: number, average: 'leave' | 'sick') => {
     const all = monthDays(y, m);
     const w = inContract(all).filter((d) => !kinds.has(d));
     const per = periodsFor(k.terms, w, []);
@@ -235,7 +249,9 @@ export async function payPreview(
     return {
       workingDays: all.length,
       workedDays: w.length,
-      earned: earnedForWorkedDays(per, all.length),
+      earned: new Decimal(earnedForWorkedDays(per, all.length))
+        .plus(itemsInAverage(extra, ym(y, m), average, w.length, all.length))
+        .toFixed(2),
     };
   };
 
@@ -252,7 +268,7 @@ export async function payPreview(
         m = 12;
       }
       if (iso(y, m, 1) < startMonth) break;
-      const e = earnedIn(y, m);
+      const e = earnedIn(y, m, 'leave');
       if (e && e.workedDays >= 10) {
         base = { label: monthLabel(y, m), ...e };
         break;
@@ -262,7 +278,7 @@ export async function payPreview(
     if (!t) return { ok: false, error: `Няма условия по договора за ${firstLeave}.` };
     const avg = averageDailyForLeave({
       baseMonth: base,
-      agreedMonthly: agreedMonthly(t),
+      agreedMonthly: agreedOn(t, firstLeave),
       yearWorkingDays: cal.yearDays(year).length,
       leaveMonthWorkingDays: days.length,
       minWageMonthly: p.minWageMonthly,
@@ -286,7 +302,7 @@ export async function payPreview(
         error: 'Болничният е започнал преди 2026 г.: тези месеци не се смятат в програмата.',
       };
     }
-    const e = earnedIn(y, m);
+    const e = earnedIn(y, m, 'sick');
     const t = termOn(k.terms, a.from);
     if (!e || !t) return { ok: false, error: `Няма условия по договора за ${a.from}.` };
     parts.push({
@@ -295,7 +311,7 @@ export async function payPreview(
         monthLabel: monthLabel(y, m),
         earned: e.earned,
         workedDays: e.workedDays,
-        agreedMonthly: agreedMonthly(t),
+        agreedMonthly: agreedOn(t, a.from),
         workingDays: e.workingDays,
       }),
     });
@@ -335,8 +351,7 @@ export async function payPreview(
       ...(relief ? { childRelief: relief } : {}),
       workingDays: days.length,
       periods,
-      items: [],
-      deductions: [],
+      ...payItemsFor(extra, ym(year, month), worked.length, days.length),
       bornBefore1960: bornBefore1960(emp.birthDate),
       absences: {
         paidLeave,

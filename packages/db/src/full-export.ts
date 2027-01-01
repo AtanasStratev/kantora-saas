@@ -44,6 +44,7 @@ export const OWNER_ONLY_TABLES: readonly string[] = [
   'employee',
   'employment_contract',
   'leave_entitlement',
+  'payroll_item',
   'payroll_setting',
   'payroll_slip',
   'subscription_payment',

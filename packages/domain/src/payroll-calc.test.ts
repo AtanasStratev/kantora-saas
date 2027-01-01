@@ -121,10 +121,10 @@ describe('calculatePay', () => {
           { baseSalary: '1800', seniorityPercent: '1.2', hoursPerDay: 8, workedDays: 10 },
         ],
         items: [
-          { label: 'Бонус', amount: '100', insurable: true, taxable: true },
-          { label: 'Ваучери за храна', amount: '50', insurable: false, taxable: false },
+          { label: 'Бонус', amount: '100', insurable: true, taxable: true, basis: 'x' },
+          { label: 'Ваучери за храна', amount: '50', insurable: false, taxable: false, basis: 'x' },
         ],
-        deductions: [{ label: 'Запор', amount: '200' }],
+        deductions: [{ label: 'Запор', amount: '200', basis: 'x', target: 'garnishment' }],
       }),
     );
     // 750 + 900 = 1650.00; seniority 1.2 % → 9 + 10.8 = 19.80
@@ -163,9 +163,9 @@ describe('calculatePay', () => {
     expect(
       bad({ periods: [{ baseSalary: '1', seniorityPercent: '0', hoursPerDay: 9, workedDays: 1 }] }),
     ).toThrow('КТ, чл. 136');
-    expect(bad({ items: [{ label: 'X', amount: '-5', insurable: true, taxable: true }] })).toThrow(
-      '„X“',
-    );
+    expect(
+      bad({ items: [{ label: 'X', amount: '-5', insurable: true, taxable: true, basis: 'x' }] }),
+    ).toThrow('„X“');
   });
 
   it('born before 1960 is decided by the date', () => {
