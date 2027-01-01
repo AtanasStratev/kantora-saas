@@ -1,30 +1,16 @@
-import {
-  can,
-  formatAmount,
-  formatDate,
-  isProtocol,
-  isSettledKind,
-  pageOf,
-  VAT_KIND_LABEL,
-} from '@kantora/domain';
-import { vatDocuments } from '@kantora/db';
+import { can, isProtocol, isSettledKind, VAT_KIND_LABEL } from '@kantora/domain';
 import Link from '@/components/Link';
-import { Pager } from '@/components/Pager';
+import { ListView } from '@/components/list/ListView';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
-import { appPool } from '@/lib/db';
-import { periodLabel } from '@/lib/period';
+import { loadVat, type ListParams } from '@/lib/lists/load';
 import { allowed } from '@/lib/allowed';
 
 /**
  * Документи по ДДС за периода (по дата на данъчното събитие). Дневниците, справката-
  * декларацията и файловете за НАП идват с официалното описание на НАП (docs/phase3-plan.md).
  */
-export default async function VatPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ page?: string }>;
-}) {
+export default async function VatPage({ searchParams }: { searchParams: Promise<ListParams> }) {
   const ctx = await getAppContext();
   const role = ctx.office?.role;
   if (!ctx.office || !ctx.company || !ctx.period) {
@@ -41,14 +27,14 @@ export default async function VatPage({
     );
   }
   const tenant = { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id };
-  const docs = await vatDocuments(appPool, tenant, ctx.period.id);
-  const shown = pageOf(docs, (await searchParams).page);
+  const sp = await searchParams;
+  const list = await loadVat(tenant, ctx.company.name, ctx.period, sp);
   const canPost = can(role, 'accounting.post');
 
   return (
     <div className="max-w-6xl">
       <div className="mb-3 flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">Документи по ДДС — {periodLabel(ctx.period)}</h1>
+        <h1 className="text-xl font-semibold">Документи по ДДС — {list.scope?.label}</h1>
         {canPost ? (
           <span className="ml-auto flex items-center gap-3">
             <Link
@@ -80,69 +66,47 @@ export default async function VatPage({
           </Link>
         ))}
       </nav>
-      {docs.length === 0 ? (
-        <EmptyState
-          title="Няма документи за периода"
-          next={canPost ? 'Въведете документ с „Нов документ“.' : 'Счетоводителят ги въвежда.'}
-        />
-      ) : (
-        <>
-          <Pager of={shown} what="документа" />
-          <table className="w-full border-collapse text-sm" aria-label="Документи по ДДС">
-            <thead>
-              <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
-                <th className="w-24 px-2 py-1 font-normal">Вид</th>
-                <th className="w-72 px-2 py-1 font-normal">Документ</th>
-                <th className="w-28 px-2 py-1 font-normal">Дата</th>
-                <th className="px-2 py-1 font-normal">Контрагент</th>
-                <th className="w-32 px-2 py-1 text-right font-normal">Основа</th>
-                <th className="w-28 px-2 py-1 text-right font-normal">ДДС</th>
-                <th className="w-20 px-2 py-1 text-right font-normal">Статия</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.rows.map((d) => (
-                <tr key={d.id} className="border-b border-line">
-                  <td className="px-2 py-1">
-                    {d.direction === 'purchase' ? 'Покупка' : 'Продажба'}
-                  </td>
-                  <td className="px-2 py-1">
-                    {isProtocol(d.kind) || isSettledKind(d.kind) ? (
-                      <Link
-                        className="text-accent underline"
-                        href={`/vat/${isProtocol(d.kind) ? 'protocol' : 'document'}/${d.id}`}
-                      >
-                        {VAT_KIND_LABEL[d.kind]} № {d.number}
-                      </Link>
-                    ) : (
-                      `${VAT_KIND_LABEL[d.kind]} № ${d.number}`
-                    )}
-                    {d.annulled ? (
-                      <span className="block text-xs text-negative">
-                        {isProtocol(d.kind) ? 'анулиран' : 'извън дневника'}
-                      </span>
-                    ) : null}
-                  </td>
-                  <td className="px-2 py-1 tabular-nums">{formatDate(d.tax_event_date)}</td>
-                  <td className="px-2 py-1">{d.counterparty ?? '—'}</td>
-                  <td className="px-2 py-1 text-right tabular-nums">{formatAmount(d.net)}</td>
-                  <td className="px-2 py-1 text-right tabular-nums">{formatAmount(d.vat)}</td>
-                  <td className="px-2 py-1 text-right tabular-nums">
-                    {d.entry_id ? (
-                      <Link className="text-accent underline" href={`/journal/${d.entry_id}`}>
-                        {d.entry_number}
-                      </Link>
-                    ) : (
-                      '—'
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <Pager below of={shown} what="документа" />
-        </>
-      )}
+      <ListView
+        list={list}
+        params={sp}
+        label="Документи по ДДС"
+        what="документа"
+        cells={{
+          document: (d) => (
+            <>
+              {isProtocol(d.kind) || isSettledKind(d.kind) ? (
+                <Link
+                  className="text-accent underline"
+                  href={`/vat/${isProtocol(d.kind) ? 'protocol' : 'document'}/${d.id}`}
+                >
+                  {VAT_KIND_LABEL[d.kind]} № {d.number}
+                </Link>
+              ) : (
+                `${VAT_KIND_LABEL[d.kind]} № ${d.number}`
+              )}
+              {d.annulled ? (
+                <span className="block text-xs text-negative">
+                  {isProtocol(d.kind) ? 'анулиран' : 'извън дневника'}
+                </span>
+              ) : null}
+            </>
+          ),
+          entry: (d) =>
+            d.entry_id ? (
+              <Link className="text-accent underline" href={`/journal/${d.entry_id}`}>
+                {d.entry_number}
+              </Link>
+            ) : (
+              '—'
+            ),
+        }}
+        empty={
+          <EmptyState
+            title="Няма документи за периода"
+            next={canPost ? 'Въведете документ с „Нов документ“.' : 'Счетоводителят ги въвежда.'}
+          />
+        }
+      />
     </div>
   );
 }

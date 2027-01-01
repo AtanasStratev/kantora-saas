@@ -1,8 +1,7 @@
 import { z } from 'zod';
 import { getAppContext } from '@/lib/context';
-import { toPdf } from '@/lib/export/pdf';
-import { contentDisposition, type ReportTable } from '@/lib/export/table';
-import { toXlsx } from '@/lib/export/xlsx';
+import { fail, sendTable } from '@/lib/export/send';
+import type { ReportTable } from '@/lib/export/table';
 import { periodLabel } from '@/lib/period';
 import { vatLedger, vatLedgerTable } from '@/lib/vat-ledger';
 import { assetRegister, assetTaxYear, corporateTaxState, financialStatements } from '@kantora/db';
@@ -21,8 +20,6 @@ import {
   chronologicalRegister,
   generalLedger,
   generalLedgerTable,
-  journalList,
-  journalTable,
   monthRange,
   registerTable,
   trialBalance,
@@ -47,14 +44,6 @@ const Query = z.object({
   set: z.enum(['nas', 'ifrs']).optional(),
   template: z.literal('prior').optional(),
 });
-
-const MIME = {
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  pdf: 'application/pdf',
-} as const;
-
-const fail = (status: number, message: string) =>
-  new Response(message, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 
 export async function GET(req: Request, { params }: { params: Promise<{ report: string }> }) {
   const refused = refuseOtherSite(req);
@@ -109,12 +98,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ report: 
       label: periodLabel(period),
       currency: period.ledgerCurrency,
     });
-  } else if (report === 'journal') {
-    table = journalTable(await journalList(tenant, period.id), {
-      ...meta,
-      month: period.month,
-      label: periodLabel(period),
-    });
   } else if (report === 'asset-register') {
     const r = await assetRegister(appPool, tenant, period.id);
     if (!r) return fail(404, 'Периодът не е намерен.');
@@ -141,12 +124,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ report: 
     return fail(404, 'Няма такава справка.');
   }
 
-  const body = q.data.format === 'xlsx' ? await toXlsx(table) : await toPdf(table, new Date());
-  return new Response(body as BodyInit, {
-    headers: {
-      'Content-Type': MIME[q.data.format],
-      'Content-Disposition': contentDisposition(table.fileName, q.data.format),
-      'Cache-Control': 'no-store',
-    },
-  });
+  return sendTable(table, q.data.format);
 }

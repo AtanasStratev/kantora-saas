@@ -1,12 +1,14 @@
-import { can, formatAmount, formatDate, formatIban } from '@kantora/domain';
-import { statementLines, statementReconciliation } from '@kantora/db';
+import { can, formatAmount, formatDate } from '@kantora/domain';
+import { statementReconciliation } from '@kantora/db';
 import Link from '@/components/Link';
+import { ListView } from '@/components/list/ListView';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
 import { Badge, EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
-import { fieldKeys } from '@/lib/field-keys';
+import { loadBankLines, type ListParams } from '@/lib/lists/load';
+import { lineState } from '@/lib/lists/defs';
 import { ClosingForm } from './ClosingForm';
 import { RemoveStatement } from './RemoveStatement';
 import { allowed } from '@/lib/allowed';
@@ -16,7 +18,13 @@ import { allowed } from '@/lib/allowed';
  * opens its разнасяне (ADR-0027). The reconciliation compares the books with the bank's
  * closing balance (ADR-0028).
  */
-export default async function StatementPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function StatementPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<ListParams>;
+}) {
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
   const ctx = await getAppContext();
@@ -33,11 +41,13 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
     );
   }
   const tenant = { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id };
-  const [lines, rec] = await Promise.all([
-    statementLines(appPool, tenant, fieldKeys(), id),
+  const sp = await searchParams;
+  const [list, rec] = await Promise.all([
+    loadBankLines(tenant, ctx.company.name, id),
     statementReconciliation(appPool, tenant, id),
   ]);
-  if (lines.length === 0 || !rec) notFound();
+  if (!list || !rec) notFound();
+  const lines = list.rows;
   const r = rec.result;
   const money = (v: string) => formatAmount(v);
   const posted = lines.filter((l) => l.status === 'posted').length;
@@ -68,44 +78,21 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
           </span>
         ) : null}
       </div>
-      <table className="w-full border-collapse text-sm" aria-label="Редове на извлечението">
-        <thead>
-          <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
-            <th className="px-2 py-1 font-normal">№</th>
-            <th className="px-2 py-1 font-normal">Дата</th>
-            <th className="px-2 py-1 font-normal">Контрагент</th>
-            <th className="px-2 py-1 font-normal">IBAN</th>
-            <th className="px-2 py-1 font-normal">Основание</th>
-            <th className="px-2 py-1 text-right font-normal">Постъпление</th>
-            <th className="px-2 py-1 text-right font-normal">Плащане</th>
-            <th className="px-2 py-1 font-normal">Състояние</th>
-          </tr>
-        </thead>
-        <tbody>
-          {lines.map((l) => (
-            <tr key={l.id} className="border-b border-line">
-              <td className="px-2 py-1 tabular-nums">{l.lineNo}</td>
-              <td className="px-2 py-1 tabular-nums">{formatDate(l.date)}</td>
-              <td className="px-2 py-1">{l.counterparty}</td>
-              <td className="px-2 py-1 whitespace-nowrap tabular-nums">
-                {l.counterpartyIban ? formatIban(l.counterpartyIban) : ''}
-              </td>
-              <td className="px-2 py-1">{l.description}</td>
-              <td className="px-2 py-1 text-right tabular-nums">
-                {l.amount.startsWith('-') ? '' : formatAmount(l.amount)}
-              </td>
-              <td className="px-2 py-1 text-right tabular-nums">
-                {l.amount.startsWith('-') ? formatAmount(l.amount.slice(1)) : ''}
-              </td>
-              <td className="px-2 py-1">
-                <Link className="text-accent underline" href={`/bank/transactions/${l.id}`}>
-                  {l.status === 'posted' ? 'осчетоводен' : 'за разнасяне'}
-                </Link>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <ListView
+        list={list}
+        params={sp}
+        label="Редове на извлечението"
+        what="реда"
+        exportParams={{ id }}
+        cells={{
+          state: (l) => (
+            <Link className="text-accent underline" href={`/bank/transactions/${l.id}`}>
+              {lineState(l)}
+            </Link>
+          ),
+        }}
+        empty={null}
+      />
 
       <section aria-labelledby="rec-h" className="mt-6 rounded border border-line p-3">
         <div className="mb-2 flex flex-wrap items-center gap-3">

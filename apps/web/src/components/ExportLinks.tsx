@@ -9,7 +9,6 @@ export function ExportLinks({
   report:
     | 'trial-balance'
     | 'account-card'
-    | 'journal'
     | 'general-ledger'
     | 'register'
     | 'analytic'

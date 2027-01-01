@@ -1,5 +1,5 @@
 import 'server-only';
-import { stockMovementType, type Role } from '@kantora/domain';
+import type { Role } from '@kantora/domain';
 import Link from '@/components/Link';
 import type { ReactNode } from 'react';
 import { EmptyState } from '@/components/ui';
@@ -88,5 +88,4 @@ export function qty(v: string): string {
   return frac ? `${int},${frac}` : int;
 }
 
-export const typeLabel = (t: string) =>
-  t === 'opening' ? 'Начална наличност' : (stockMovementType(t)?.label ?? t);
+export { stockTypeLabel as typeLabel } from '@/lib/lists/defs';

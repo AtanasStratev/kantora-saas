@@ -143,6 +143,16 @@ export function Shell({ ctx, children }: { ctx: AppContext; children: ReactNode 
         setHelp(true);
         return;
       }
+      // "/" goes to the search of the list on the screen, if there is one.
+      if (e.code === 'Slash' && !e.shiftKey) {
+        const search = document.querySelector<HTMLInputElement>('[data-list-search]');
+        if (search) {
+          e.preventDefault();
+          search.focus();
+          search.select();
+        }
+        return;
+      }
       // Two-key navigation "g" then a letter, by PHYSICAL key (e.code), so it works the
       // same with a Bulgarian (Cyrillic) keyboard layout, where "g" types "г".
       if (pendingG.current !== null) {

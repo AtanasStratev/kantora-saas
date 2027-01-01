@@ -17,6 +17,8 @@ describe('forms', () => {
         const tag = part.slice(0, part.search(/[^=]>/));
         if (!tag.includes('onSubmit')) continue;
         forms++;
+        // The search of a list is meant to be in the address, so that Back and a saved link work.
+        if (tag.includes('role="search"')) continue;
         if (!tag.includes('method="post"')) bad.push(f);
       }
     }

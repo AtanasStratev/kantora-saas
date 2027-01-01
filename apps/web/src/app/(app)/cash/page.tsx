@@ -1,21 +1,16 @@
-import { can, CASH_ORDER_TITLE, formatAmount, formatDate } from '@kantora/domain';
-import { cashOrders } from '@kantora/db';
+import { can, CASH_ORDER_TITLE } from '@kantora/domain';
 import Link from '@/components/Link';
+import { ListView } from '@/components/list/ListView';
 import { EmptyState } from '@/components/ui';
-import { pickDesk } from '@/lib/cash';
 import { getAppContext } from '@/lib/context';
-import { appPool } from '@/lib/db';
 import { loadAccounts } from '@/lib/ledger-data';
+import { loadCash, type ListParams } from '@/lib/lists/load';
 import { periodLabel } from '@/lib/period';
 import { AnnulButton, NewCashDeskForm } from './forms';
 import { allowed } from '@/lib/allowed';
 
 /** Каса (ADR-0025): the orders of the month for a desk; the cash book; the desks. */
-export default async function CashPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ desk?: string }>;
-}) {
+export default async function CashPage({ searchParams }: { searchParams: Promise<ListParams> }) {
   const ctx = await getAppContext();
   const role = ctx.office?.role;
   if (!ctx.office || !ctx.company || !ctx.period) {
@@ -32,11 +27,13 @@ export default async function CashPage({
     );
   }
   const tenant = { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id };
-  const [{ desks, desk }, accounts] = await Promise.all([
-    pickDesk(tenant, (await searchParams).desk),
+  const sp = await searchParams;
+  const [list, accounts] = await Promise.all([
+    loadCash(tenant, ctx.company.name, ctx.period, sp),
     loadAccounts(tenant),
   ]);
-  const orders = desk ? await cashOrders(appPool, tenant, desk.id, ctx.period.id) : [];
+  const desk = list?.desk;
+  const desks = list?.desks ?? [];
   const canPost = can(role, 'accounting.post');
   const canEdit = can(role, 'company.edit');
   const q = desk ? `?desk=${desk.id}` : '';
@@ -46,7 +43,7 @@ export default async function CashPage({
       <section>
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <h1 className="text-xl font-semibold">
-            Каса{desk ? ` „${desk.name}“` : ''} — {periodLabel(ctx.period)}
+            Каса{desk ? ` „${desk.name}“` : ''} — {list?.scope?.label ?? periodLabel(ctx.period)}
           </h1>
           {desk ? (
             <span className="ml-auto flex items-center gap-3">
@@ -78,7 +75,7 @@ export default async function CashPage({
             ))}
           </nav>
         ) : null}
-        {!desk ? (
+        {!list ? (
           <EmptyState
             title="Няма въведена каса"
             next={
@@ -87,61 +84,40 @@ export default async function CashPage({
                 : 'Добавя я главният счетоводител.'
             }
           />
-        ) : orders.length === 0 ? (
-          <EmptyState
-            title="Няма касови ордери за месеца"
-            next={canPost ? 'Нов ордер: бутонът горе вдясно.' : ''}
-          />
         ) : (
-          <table className="w-full border-collapse text-sm" aria-label="Касови ордери">
-            <thead>
-              <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
-                <th className="px-2 py-1 font-normal">Ордер</th>
-                <th className="px-2 py-1 font-normal">Дата</th>
-                <th className="px-2 py-1 font-normal">Лице</th>
-                <th className="px-2 py-1 font-normal">Основание</th>
-                <th className="px-2 py-1 text-right font-normal">Приход</th>
-                <th className="px-2 py-1 text-right font-normal">Разход</th>
-                <th className="px-2 py-1 font-normal">Статия</th>
-                <th className="px-2 py-1 font-normal" />
-              </tr>
-            </thead>
-            <tbody>
-              {orders.map((o) => {
-                const title = `${CASH_ORDER_TITLE[o.kind]} № ${o.number}`;
-                return (
-                  <tr
-                    key={o.id}
-                    className={`border-b border-line ${o.status === 'annulled' ? 'text-fg-muted line-through' : ''}`}
-                  >
-                    <td className="px-2 py-1">
-                      <Link href={`/cash/orders/${o.id}`} className="text-accent underline">
-                        {o.kind === 'receipt' ? 'ПКО' : 'РКО'} № {o.number}
-                      </Link>
-                      {o.status === 'annulled' ? (
-                        <span className="ml-1 text-xs">(анулиран)</span>
-                      ) : null}
-                    </td>
-                    <td className="px-2 py-1 tabular-nums">{formatDate(o.orderDate)}</td>
-                    <td className="px-2 py-1">{o.personName}</td>
-                    <td className="px-2 py-1">{o.basis}</td>
-                    <td className="px-2 py-1 text-right tabular-nums">
-                      {o.kind === 'receipt' ? formatAmount(o.amount) : ''}
-                    </td>
-                    <td className="px-2 py-1 text-right tabular-nums">
-                      {o.kind === 'payment' ? formatAmount(o.amount) : ''}
-                    </td>
-                    <td className="px-2 py-1 tabular-nums">{o.entryNumber ?? ''}</td>
-                    <td className="px-2 py-1 no-underline">
-                      {canPost && o.status === 'posted' ? (
-                        <AnnulButton id={o.id} title={title} />
-                      ) : null}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <ListView
+            list={list}
+            params={sp}
+            label="Касови ордери"
+            what="ордера"
+            rowClass={(o) => (o.status === 'annulled' ? 'text-fg-muted line-through' : '')}
+            cells={{
+              order: (o) => (
+                <>
+                  <Link href={`/cash/orders/${o.id}`} className="text-accent underline">
+                    {o.kind === 'receipt' ? 'ПКО' : 'РКО'} № {o.number}
+                  </Link>
+                  {o.status === 'annulled' ? (
+                    <span className="ml-1 text-xs">(анулиран)</span>
+                  ) : null}
+                </>
+              ),
+            }}
+            action={
+              canPost
+                ? (o) =>
+                    o.status === 'posted' ? (
+                      <AnnulButton id={o.id} title={`${CASH_ORDER_TITLE[o.kind]} № ${o.number}`} />
+                    ) : null
+                : undefined
+            }
+            empty={
+              <EmptyState
+                title="Няма касови ордери за месеца"
+                next={canPost ? 'Нов ордер: бутонът горе вдясно.' : ''}
+              />
+            }
+          />
         )}
       </section>
       {canEdit ? (

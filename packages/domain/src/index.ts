@@ -4,6 +4,7 @@ export * from './search';
 export * from './sorting';
 export * from './permissions';
 export * from './paging';
+export * from './list-view';
 export * from './audit';
 export * from './log-safety';
 export * from './legal-parameters';

@@ -1,10 +1,11 @@
-import { can, PERSON_ID_LABEL } from '@kantora/domain';
-import { employees, payrollSetting } from '@kantora/db';
+import { can } from '@kantora/domain';
+import { payrollSetting } from '@kantora/db';
 import Link from '@/components/Link';
+import { ListView } from '@/components/list/ListView';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
-import { fieldKeys } from '@/lib/field-keys';
+import { loadEmployees, type ListParams } from '@/lib/lists/load';
 import { NewEmployeeForm, PayrollSettingsForm } from './forms';
 import { allowed } from '@/lib/allowed';
 
@@ -12,7 +13,11 @@ import { allowed } from '@/lib/allowed';
  * Служители of the company (docs/phase7-plan.md step 2, ADR-0044): owner and payroll only.
  * The list shows only the last 4 digits of the ЕГН/ЛНЧ.
  */
-export default async function EmployeesPage() {
+export default async function EmployeesPage({
+  searchParams,
+}: {
+  searchParams: Promise<ListParams>;
+}) {
   const ctx = await getAppContext();
   const role = ctx.office?.role;
   if (!ctx.office || !ctx.company) {
@@ -27,7 +32,8 @@ export default async function EmployeesPage() {
     );
   }
   const tenant = { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id };
-  const list = await employees(appPool, tenant, fieldKeys());
+  const sp = await searchParams;
+  const list = await loadEmployees(tenant, ctx.company.name);
   const setting = await payrollSetting(appPool, tenant);
   const canEdit = can(role, 'payroll.edit');
 
@@ -38,45 +44,25 @@ export default async function EmployeesPage() {
         <p className="mb-4 text-sm text-fg-muted">
           ЕГН, адресът, IBAN и заплатите се пазят криптирани. Виждат ги само ТРЗ и собственикът.
         </p>
-        {list.length === 0 ? (
-          <EmptyState
-            title="Няма въведени служители"
-            next={canEdit ? 'Добавете първия от формата вдясно.' : 'Добавя ги ТРЗ.'}
-          />
-        ) : (
-          <table className="w-full border-collapse text-sm" aria-label="Служители">
-            <thead>
-              <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
-                <th className="px-2 py-1 font-normal">Име</th>
-                <th className="px-2 py-1 font-normal">ЕГН / ЛНЧ</th>
-                <th className="px-2 py-1 text-right font-normal">Действащи договори</th>
-                <th className="px-2 py-1 font-normal">Състояние</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((e) => (
-                <tr key={e.id} className="border-b border-line">
-                  <td className="px-2 py-1">
-                    <Link href={`/payroll/employees/${e.id}`} className="text-accent underline">
-                      {e.fullName}
-                    </Link>
-                  </td>
-                  <td className="px-2 py-1 whitespace-nowrap tabular-nums">
-                    {PERSON_ID_LABEL[e.idKind]} …{e.personIdLast4}
-                  </td>
-                  <td className="px-2 py-1 text-right tabular-nums">{e.activeContracts}</td>
-                  <td className="px-2 py-1">
-                    {!e.isActive
-                      ? 'неактивен'
-                      : e.activeContracts === 0
-                        ? 'без действащ договор'
-                        : 'активен'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        <ListView
+          list={list}
+          params={sp}
+          label="Служители"
+          what="служители"
+          cells={{
+            name: (e) => (
+              <Link href={`/payroll/employees/${e.id}`} className="text-accent underline">
+                {e.fullName}
+              </Link>
+            ),
+          }}
+          empty={
+            <EmptyState
+              title="Няма въведени служители"
+              next={canEdit ? 'Добавете първия от формата вдясно.' : 'Добавя ги ТРЗ.'}
+            />
+          }
+        />
       </section>
       {canEdit ? (
         <aside className="flex flex-col gap-6">

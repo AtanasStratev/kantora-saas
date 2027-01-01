@@ -361,12 +361,13 @@ export type CashOrderRow = {
   entryNumber: number | null;
 };
 
-/** Orders of a desk dated in the period. */
+/** Orders of a desk dated in the period, or in its whole year. */
 export async function cashOrders(
   pool: Pool,
   tenant: ReportTenant,
   deskId: string,
   periodId: string,
+  wholeYear = false,
 ): Promise<CashOrderRow[]> {
   return withTenant(pool, tenant, async (c) =>
     (
@@ -384,7 +385,11 @@ export async function cashOrders(
         `SELECT o.id, o.kind, o.number, to_char(o.order_date, 'YYYY-MM-DD') AS order_date, o.person_name, o.basis,
                 o.amount::text, o.status, e.number AS entry_number
          FROM app.cash_order o
-         JOIN app.period p ON p.id = $2 AND o.order_date BETWEEN p.start_date AND p.end_date
+         JOIN app.period p ON p.id = $2 AND o.order_date BETWEEN ${
+           wholeYear
+             ? `date_trunc('year', p.start_date)::date AND (date_trunc('year', p.start_date) + interval '1 year - 1 day')::date`
+             : 'p.start_date AND p.end_date'
+         }
          LEFT JOIN app.journal_entry e ON e.id = o.entry_id
          WHERE o.desk_id = $1
          ORDER BY o.order_date, o.kind, o.number`,

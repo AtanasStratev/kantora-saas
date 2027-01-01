@@ -236,6 +236,8 @@ describe('cash orders (ADR-0025)', () => {
 
   it('annulment reverses the entry, keeps the number; an annulment that would leave the cash negative is refused', async () => {
     const list = await cashOrders(app, owner, desk, periods[3]!);
+    const year = await cashOrders(app, owner, desk, periods[9]!, true);
+    expect(year.map((o) => o.id)).toEqual(expect.arrayContaining(list.map((o) => o.id)));
     const pay1 = list.find((o) => o.kind === 'payment' && o.number === 1)!;
     const rec1 = list.find((o) => o.kind === 'receipt' && o.number === 1)!;
     // Annulling the first receipt (100 on 02.03) would leave 03.03 at −30 (payment № 1).

@@ -481,6 +481,7 @@ export const AUDIT_FIELD_LABEL: Record<string, string> = {
   terminated_on: 'прекратен на',
   termination_basis: 'основание за прекратяване',
   theme: 'тема',
+  hidden_columns: 'скрити колони в списъците',
   to_date: 'до дата',
   to_warehouse_id: 'към склад',
   to_year_id: 'към година',

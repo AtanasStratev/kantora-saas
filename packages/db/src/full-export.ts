@@ -29,7 +29,7 @@ export const NOT_EXPORTED: Readonly<Record<string, string>> = {
   saft_nomenclature: 'published by NRA',
   saft_nomenclature_set: 'published by NRA',
   saft_schema: 'published by NRA',
-  user_preference: 'theme of the screen',
+  user_preference: 'theme and hidden columns of the screen',
 };
 
 /** Left out for the chief accountant: RLS returns no row of them, or only their own. */

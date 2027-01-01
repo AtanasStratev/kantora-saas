@@ -42,16 +42,30 @@ const SINGLE: Record<string, string> = {
   ь: 'y',
 };
 
+const LATIN = new Map([...MULTI, ...Object.entries(SINGLE)]);
+
+/** By code of the character: what it is in a search key. Everything else is left out. */
+const KEY: string[] = Array.from({ length: 0x460 }, (_, code) => {
+  const ch = String.fromCharCode(code);
+  return /[a-z0-9]/.test(ch) ? ch : (LATIN.get(ch) ?? '');
+});
+
 /** Cyrillic → Latin, lower-case. Latin input passes through unchanged. */
 export function toLatin(text: string): string {
-  let s = text.toLowerCase();
-  for (const [cyr, lat] of MULTI) s = s.split(cyr).join(lat);
-  return [...s].map((ch) => SINGLE[ch] ?? ch).join('');
+  let s = '';
+  for (const ch of text.toLowerCase()) s += LATIN.get(ch) ?? ch;
+  return s;
 }
 
-/** Lower-case, Latin, letters and digits only: the form both sides are compared in. */
+/**
+ * Lower-case, Latin, letters and digits only: the form both sides are compared in. In one pass:
+ * a list of 40 000 rows is searched whole (ADR-0080).
+ */
 export function searchKey(text: string): string {
-  return toLatin(text).replace(/[^a-z0-9]+/g, '');
+  const low = text.toLowerCase();
+  let s = '';
+  for (let i = 0; i < low.length; i++) s += KEY[low.charCodeAt(i)] ?? '';
+  return s;
 }
 
 /**

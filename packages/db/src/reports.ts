@@ -319,12 +319,17 @@ export type JournalRow = {
   total: string;
   reverses_entry_id: string | null;
   reversed_by: string | null;
+  /** Names of the counterparties and numbers of the documents on its lines, each once. */
+  counterparties: string[];
+  documents: string[];
 };
 
+/** Posted entries of a month, or of its whole year. */
 export async function journalList(
   pool: Pool,
   tenant: ReportTenant,
   periodId: string,
+  wholeYear = false,
 ): Promise<JournalRow[]> {
   return withTenant(
     pool,
@@ -333,12 +338,24 @@ export async function journalList(
       (
         await c.query<JournalRow>(
           `SELECT e.id, e.number, to_char(e.entry_date, 'YYYY-MM-DD') AS entry_date, e.description,
-                (SELECT sum(amount) FROM app.journal_line l WHERE l.entry_id = e.id AND l.side = 'D')::text AS total,
-                e.reverses_entry_id, r.id AS reversed_by
+                l.total::text, e.reverses_entry_id, r.id AS reversed_by,
+                coalesce(l.counterparties, '{}') AS counterparties, coalesce(l.documents, '{}') AS documents
          FROM app.journal_entry e
          LEFT JOIN app.journal_entry r ON r.reverses_entry_id = e.id
-         WHERE e.period_id = $1 AND e.status = 'posted'
-         ORDER BY e.number`,
+         CROSS JOIN LATERAL (
+           SELECT sum(x.amount) FILTER (WHERE x.side = 'D') AS total,
+                  array_agg(DISTINCT cp.name) FILTER (WHERE cp.name IS NOT NULL) AS counterparties,
+                  array_agg(DISTINCT x.document_number) FILTER (WHERE x.document_number IS NOT NULL) AS documents
+           FROM app.journal_line x LEFT JOIN app.counterparty cp ON cp.id = x.counterparty_id
+           WHERE x.entry_id = e.id
+         ) l
+         WHERE e.status = 'posted' AND ${
+           wholeYear
+             ? `e.period_id IN (SELECT y.id FROM app.period p
+                  JOIN app.period y ON y.fiscal_year_id = p.fiscal_year_id WHERE p.id = $1)`
+             : 'e.period_id = $1'
+         }
+         ORDER BY ${wholeYear ? 'e.entry_date, ' : ''}e.number`,
           [periodId],
         )
       ).rows,

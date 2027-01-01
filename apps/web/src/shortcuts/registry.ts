@@ -10,6 +10,7 @@ export type ShortcutId =
   | 'cycleTheme'
   | 'help'
   | 'screenHelp'
+  | 'listSearch'
   | 'goHome'
   | 'goCompanies'
   | 'goTeam'
@@ -58,6 +59,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'cycleTheme', keys: ['Alt', 'T'], label: 'Смяна на темата', group: 'Общи' },
   { id: 'help', keys: ['?'], label: 'Всички клавишни комбинации', group: 'Общи' },
   { id: 'screenHelp', keys: ['F1'], label: 'Помощ за този екран', group: 'Общи' },
+  { id: 'listSearch', keys: ['/'], label: 'Търсене в списъка на екрана', group: 'Общи' },
   { id: 'goHome', keys: ['g', 'h'], sequence: true, label: 'Към началото', group: 'Навигация' },
   { id: 'goCompanies', keys: ['g', 'f'], sequence: true, label: 'Към фирмите', group: 'Навигация' },
   {

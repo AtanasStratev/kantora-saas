@@ -1,18 +1,18 @@
-import { can, formatAmount, formatDate, formatUsefulLife, taxCategoryRoman } from '@kantora/domain';
-import { assetGroups, fixedAssets } from '@kantora/db';
-import Decimal from 'decimal.js';
+import { can, formatDate } from '@kantora/domain';
+import { assetGroups } from '@kantora/db';
 import Link from '@/components/Link';
-import { z } from 'zod';
+import { ListView } from '@/components/list/ListView';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
 import { appPool } from '@/lib/db';
+import { loadAssets, type ListParams } from '@/lib/lists/load';
 import { allowed } from '@/lib/allowed';
 
 /** ДМА: регистър на активите (ADR-0031), by group. */
 export default async function AssetRegisterPage({
   searchParams,
 }: {
-  searchParams: Promise<{ group?: string }>;
+  searchParams: Promise<ListParams>;
 }) {
   const ctx = await getAppContext();
   const role = ctx.office?.role;
@@ -29,18 +29,12 @@ export default async function AssetRegisterPage({
   }
   const tenant = { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id };
   const sp = await searchParams;
-  const groupId = z.uuid().safeParse(sp.group).success ? sp.group : undefined;
-  const [groups, assets] = await Promise.all([
+  const [groups, list] = await Promise.all([
     assetGroups(appPool, tenant),
-    fixedAssets(appPool, tenant, { groupId }),
+    loadAssets(tenant, ctx.company.name, sp),
   ]);
+  const groupId = list.keep.group;
   const canPost = can(role, 'accounting.post');
-  // Totals per currency: leva (acquired up to 2025) and euro are never added together.
-  const totals = new Map<string, Decimal>();
-  // Written-off assets are no longer in the books (ADR-0035).
-  for (const a of assets.filter((x) => x.disposedOn === null)) {
-    totals.set(a.currency, (totals.get(a.currency) ?? new Decimal(0)).plus(a.cost));
-  }
 
   return (
     <section>
@@ -93,76 +87,40 @@ export default async function AssetRegisterPage({
           title="Няма групи активи"
           next="Първо добавете група и сметките ѝ от „Настройки“."
         />
-      ) : assets.length === 0 ? (
-        <EmptyState
-          title="Няма въведени активи"
-          next={canPost ? 'Нов актив: бутонът горе вдясно.' : ''}
-        />
       ) : (
-        <table className="w-full border-collapse text-sm" aria-label="Регистър на активите">
-          <thead>
-            <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
-              <th className="px-2 py-1 font-normal">Инв. №</th>
-              <th className="px-2 py-1 font-normal">Наименование</th>
-              <th className="px-2 py-1 font-normal">Група</th>
-              <th className="px-2 py-1 font-normal">Придобит</th>
-              <th className="px-2 py-1 font-normal">В употреба от</th>
-              <th className="px-2 py-1 text-right font-normal">Отчетна стойност</th>
-              <th className="px-2 py-1 font-normal">Полезен живот</th>
-              <th className="px-2 py-1 font-normal">Данъчна кат.</th>
-            </tr>
-          </thead>
-          <tbody>
-            {assets.map((a) => (
-              <tr key={a.id} className="border-b border-line">
-                <td className="px-2 py-1 tabular-nums">
-                  {canPost ? (
-                    <Link href={`/assets/${a.id}`} className="text-accent underline">
-                      {a.inventoryNo}
-                    </Link>
-                  ) : (
-                    a.inventoryNo
-                  )}
-                </td>
-                <td className="px-2 py-1">
-                  <Link href={`/assets/${a.id}/plan`} className="text-accent underline">
-                    {a.name}
+        <ListView
+          list={list}
+          params={sp}
+          label="Регистър на активите"
+          what="актива"
+          cells={{
+            no: canPost
+              ? (a) => (
+                  <Link href={`/assets/${a.id}`} className="text-accent underline">
+                    {a.inventoryNo}
                   </Link>
-                  {a.disposedOn ? (
-                    <span className="ml-2 text-xs text-fg-muted">
-                      отписан {formatDate(a.disposedOn)}
-                    </span>
-                  ) : null}
-                </td>
-                <td className="px-2 py-1">{a.groupName}</td>
-                <td className="px-2 py-1 tabular-nums">{formatDate(a.acquisitionDate)}</td>
-                <td className="px-2 py-1 tabular-nums">
-                  {a.putInUseDate ? formatDate(a.putInUseDate) : 'не е в употреба'}
-                </td>
-                <td className="px-2 py-1 text-right tabular-nums">
-                  {formatAmount(a.cost)} {a.currency}
-                </td>
-                <td className="px-2 py-1">{formatUsefulLife(a.usefulLifeMonths)}</td>
-                <td className="px-2 py-1">
-                  {a.taxCategory ? taxCategoryRoman(a.taxCategory) : 'без'}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            {[...totals].map(([currency, sum]) => (
-              <tr key={currency} className="font-semibold">
-                <td className="px-2 py-1" colSpan={5}>
-                  Общо в {currency} (без отписаните)
-                </td>
-                <td className="px-2 py-1 text-right tabular-nums">
-                  {formatAmount(sum.toFixed(2))} {currency}
-                </td>
-                <td colSpan={2} />
-              </tr>
-            ))}
-          </tfoot>
-        </table>
+                )
+              : undefined,
+            name: (a) => (
+              <>
+                <Link href={`/assets/${a.id}/plan`} className="text-accent underline">
+                  {a.name}
+                </Link>
+                {a.disposedOn ? (
+                  <span className="ml-2 text-xs text-fg-muted">
+                    отписан {formatDate(a.disposedOn)}
+                  </span>
+                ) : null}
+              </>
+            ),
+          }}
+          empty={
+            <EmptyState
+              title="Няма въведени активи"
+              next={canPost ? 'Нов актив: бутонът горе вдясно.' : ''}
+            />
+          }
+        />
       )}
     </section>
   );

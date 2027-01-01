@@ -1,9 +1,11 @@
 import { can } from '@kantora/domain';
-import { saftVersionOn, stockItems, stockMethod, warehouses, withTenant } from '@kantora/db';
+import { stockMethod, warehouses, withTenant } from '@kantora/db';
 import Link from '@/components/Link';
+import { ListView } from '@/components/list/ListView';
 import { Badge, EmptyState } from '@/components/ui';
 import { appPool } from '@/lib/db';
 import { loadAccounts } from '@/lib/ledger-data';
+import { loadStockItems, stockNomenclature, type ListParams } from '@/lib/lists/load';
 import { StockTabs, stockScope } from '../common';
 import { ItemForm, MethodForm, WarehouseForm } from '../forms';
 
@@ -11,19 +13,19 @@ import { ItemForm, MethodForm, WarehouseForm } from '../forms';
 export default async function StockItemsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ edit?: string }>;
+  searchParams: Promise<ListParams>;
 }) {
   const s = await stockScope();
   if ('screen' in s) return s.screen;
-  const edit = (await searchParams).edit;
+  const sp = await searchParams;
+  const [list, nomenclature] = await Promise.all([
+    loadStockItems(s.tenant, s.ctx.company?.name ?? ''),
+    stockNomenclature(s.tenant),
+  ]);
+  const items = list.rows;
+  const { version } = nomenclature;
   const [data, accounts] = await Promise.all([
     withTenant(appPool, s.tenant, async (c) => {
-      const today = new Date().toISOString().slice(0, 10);
-      const latest = await c.query<{ version: string }>(
-        'SELECT version FROM app.saft_nomenclature_set ORDER BY valid_from DESC LIMIT 1',
-      );
-      const version = (await saftVersionOn(c, today)) ?? latest.rows[0]?.version ?? null;
-      const items = await stockItems(c);
       const nom = async (kind: string, codes?: string[]) =>
         version
           ? (
@@ -40,8 +42,6 @@ export default async function StockItemsPage({
         hasMovements:
           ((await c.query('SELECT 1 FROM app.stock_movement LIMIT 1')).rowCount ?? 0) > 0,
         warehouses: await warehouses(c),
-        items,
-        inventoryTypes: await nom('inventory_type'),
         // The units the company already uses; the rest are typed (and checked) by code.
         uoms: await nom('uom', [
           ...new Set(['H87', 'KGM', 'LTR', 'MTR', ...items.map((i) => i.uom_code)]),
@@ -52,8 +52,7 @@ export default async function StockItemsPage({
   ]);
   const canPost = can(s.role, 'accounting.post');
   const canEdit = can(s.role, 'company.edit');
-  const editing = edit ? data.items.find((i) => i.id === edit) : undefined;
-  const typeName = new Map(data.inventoryTypes.map((t) => [t.code, t.name]));
+  const editing = items.find((i) => i.id === sp.edit);
 
   return (
     <section>
@@ -62,60 +61,45 @@ export default async function StockItemsPage({
       <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
         <div>
           <h2 className="mb-2 font-semibold">Артикули</h2>
-          {data.items.length === 0 ? (
-            <EmptyState
-              title="Няма артикули"
-              next={canPost ? 'Добавете ги от формата вдясно или с внос от Excel.' : ''}
+          <div className="mb-6">
+            <ListView
+              list={list}
+              params={sp}
+              label="Артикули"
+              what="артикула"
+              rowClass={(i) => (i.is_active ? '' : 'text-fg-muted')}
+              cells={{
+                name: (i) => (
+                  <>
+                    {i.name}
+                    {i.product_group ? (
+                      <span className="text-fg-muted"> · {i.product_group}</span>
+                    ) : null}
+                    {!i.is_active ? (
+                      <span className="ml-1">
+                        <Badge kind="locked">неактивен</Badge>
+                      </span>
+                    ) : null}
+                  </>
+                ),
+              }}
+              action={
+                canPost
+                  ? (i) => (
+                      <Link className="text-accent underline" href={`/stock/items?edit=${i.id}`}>
+                        Промени<span className="sr-only"> {i.code}</span>
+                      </Link>
+                    )
+                  : undefined
+              }
+              empty={
+                <EmptyState
+                  title="Няма артикули"
+                  next={canPost ? 'Добавете ги от формата вдясно или с внос от Excel.' : ''}
+                />
+              }
             />
-          ) : (
-            <table className="mb-6 w-full border-collapse text-sm" aria-label="Артикули">
-              <thead>
-                <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
-                  <th className="px-2 py-1 font-normal">Код</th>
-                  <th className="px-2 py-1 font-normal">Наименование</th>
-                  <th className="px-2 py-1 font-normal">Вид</th>
-                  <th className="px-2 py-1 font-normal">Мярка</th>
-                  <th className="px-2 py-1 font-normal">КН</th>
-                  <th className="px-2 py-1 font-normal">Сметка</th>
-                  <th className="px-2 py-1 font-normal" />
-                </tr>
-              </thead>
-              <tbody>
-                {data.items.map((i) => (
-                  <tr
-                    key={i.id}
-                    className={`border-b border-line ${i.is_active ? '' : 'text-fg-muted'}`}
-                  >
-                    <td className="px-2 py-1 tabular-nums">{i.code}</td>
-                    <td className="px-2 py-1">
-                      {i.name}
-                      {i.product_group ? (
-                        <span className="text-fg-muted"> · {i.product_group}</span>
-                      ) : null}
-                      {!i.is_active ? (
-                        <span className="ml-1">
-                          <Badge kind="locked">неактивен</Badge>
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="px-2 py-1">
-                      {typeName.get(i.inventory_type) ?? i.inventory_type}
-                    </td>
-                    <td className="px-2 py-1">{i.uom_code}</td>
-                    <td className="px-2 py-1 tabular-nums">{i.commodity_code}</td>
-                    <td className="px-2 py-1 tabular-nums">{i.account_code}</td>
-                    <td className="px-2 py-1">
-                      {canPost ? (
-                        <Link className="text-accent underline" href={`/stock/items?edit=${i.id}`}>
-                          Промени<span className="sr-only"> {i.code}</span>
-                        </Link>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          </div>
 
           <h2 className="mb-2 font-semibold">Складове</h2>
           {data.warehouses.length === 0 ? (
@@ -168,7 +152,7 @@ export default async function StockItemsPage({
                     }
                   : null
               }
-              inventoryTypes={data.inventoryTypes}
+              inventoryTypes={nomenclature.types}
               uoms={data.uoms}
               accounts={accounts
                 .filter((a) => a.isPostable && a.isActive)

@@ -532,11 +532,15 @@ export type VatDocumentRow = {
   annulled: boolean;
 };
 
-/** Documents whose tax event is in the period; a protocol also when its tax is due for it. */
+/**
+ * Documents whose tax event is in the period; a protocol also when its tax is due for it. With
+ * `wholeYear` the same for the year of the period.
+ */
 export async function vatDocuments(
   pool: Pool,
   tenant: ReportTenant,
   periodId: string,
+  wholeYear = false,
 ): Promise<VatDocumentRow[]> {
   return withTenant(
     pool,
@@ -550,8 +554,12 @@ export async function vatDocuments(
                 d.entry_id, e.number AS entry_number, (a.document_id IS NOT NULL OR d.reversal_id IS NOT NULL) AS annulled
          FROM app.vat_document d
          LEFT JOIN app.counterparty cp ON cp.id = d.counterparty_id
-         JOIN app.period p ON p.id = $1
-          AND (d.tax_event_date BETWEEN p.start_date AND p.end_date OR d.charge_month = p.start_date)
+         JOIN app.period p ON p.id = $1 AND (${
+           wholeYear
+             ? `d.tax_event_date BETWEEN date_trunc('year', p.start_date)::date AND (date_trunc('year', p.start_date) + interval '1 year - 1 day')::date
+                OR d.charge_month BETWEEN date_trunc('year', p.start_date)::date AND (date_trunc('year', p.start_date) + interval '1 year - 1 day')::date`
+             : 'd.tax_event_date BETWEEN p.start_date AND p.end_date OR d.charge_month = p.start_date'
+         })
          LEFT JOIN app.vat_protocol_annulment a ON a.document_id = d.id
          LEFT JOIN app.vat_document_line l ON l.document_id = d.id
          LEFT JOIN app.journal_entry e ON e.id = d.entry_id

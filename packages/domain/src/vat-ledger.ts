@@ -218,7 +218,8 @@ const CHARGE_COLUMN: Record<VatChargeBasis, SalesField> = {
   acquisition_exempt: '02-19',
 };
 
-const kindSign = (kind: VatDocumentKind): LedgerSign =>
+/** −1 for a document that takes away: the amounts themselves are kept without a sign. */
+export const vatKindSign = (kind: VatDocumentKind): LedgerSign =>
   kind === 'credit_note' || kind === 'protocol_decrease' ? -1 : 1;
 /** 1, −1 (a decrease or an annulment) or 0 (annulled in its own month). */
 export type LedgerSign = -1 | 0 | 1;
@@ -238,7 +239,7 @@ export function salesLedgerFields(
   kind: VatDocumentKind,
   lines: readonly LedgerLineInput[],
   basis: VatChargeBasis | null = null,
-  sign: LedgerSign = kindSign(kind),
+  sign: LedgerSign = vatKindSign(kind),
 ): Record<SalesField, string> {
   const f = Object.fromEntries(SALES_FIELDS.map((x) => [x.code, new D(0)])) as Record<
     SalesField,
@@ -303,7 +304,7 @@ export function salesLedgerFields(
 export function purchaseLedgerFields(
   kind: VatDocumentKind,
   lines: readonly LedgerLineInput[],
-  sign: LedgerSign = kindSign(kind),
+  sign: LedgerSign = vatKindSign(kind),
 ): Record<PurchaseField, string> {
   const f = Object.fromEntries(PURCHASE_FIELDS.map((x) => [x.code, new D(0)])) as Record<
     PurchaseField,

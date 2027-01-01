@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
+import { hiddenColumns, setHiddenColumns } from './user-preference';
 import { withTenant, withUser } from './tenant';
 
 const admin = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -126,6 +127,37 @@ describe('user preferences', () => {
         c.query(`INSERT INTO app.user_preference (user_id, theme) VALUES ($1, 'dark')`, [a]),
       ),
     ).rejects.toThrow(/row-level security|duplicate key/);
+  });
+
+  it('hidden columns are kept for each list and each user, and leave the theme alone', async () => {
+    const a = await createAuthUser();
+    const b = await createAuthUser();
+    await withUser(app, a, (c) => c.query(`SELECT app.register_office('Колони А')`));
+    await withUser(app, b, (c) => c.query(`SELECT app.register_office('Колони Б')`));
+    const hide = (who: string, list: string, keys: string[]) =>
+      withUser(app, who, (c) => setHiddenColumns(c, who, list, keys));
+    const read = (who: string, whose: string, list: string) =>
+      withUser(app, who, (c) => hiddenColumns(c, whose, list));
+
+    expect(await read(a, a, 'vat')).toEqual([]);
+    await hide(a, 'vat', ['entry', 'vat']);
+    await withUser(app, a, (c) =>
+      c.query(`UPDATE app.user_preference SET theme = 'black' WHERE user_id = $1`, [a]),
+    );
+    await hide(a, 'journal', ['state']);
+    await hide(a, 'vat', ['entry']);
+    expect(await read(a, a, 'vat')).toEqual(['entry']);
+    expect(await read(a, a, 'journal')).toEqual(['state']);
+    const theme = await withUser(app, a, (c) =>
+      c.query<{ theme: string }>('SELECT theme FROM app.user_preference'),
+    );
+    expect(theme.rows).toEqual([{ theme: 'black' }]);
+
+    expect(await read(b, a, 'vat')).toEqual([]);
+    await expect(withUser(app, b, (c) => setHiddenColumns(c, a, 'vat', ['net']))).rejects.toThrow(
+      /row-level security/,
+    );
+    expect(await read(a, a, 'vat')).toEqual(['entry']);
   });
 });
 

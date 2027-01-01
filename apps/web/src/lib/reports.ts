@@ -1,12 +1,6 @@
 import 'server-only';
 import * as q from '@kantora/db';
-import type {
-  AccountCard,
-  ChronologicalRegister,
-  GeneralLedger,
-  JournalRow,
-  TrialBalance,
-} from '@kantora/db';
+import type { AccountCard, ChronologicalRegister, GeneralLedger, TrialBalance } from '@kantora/db';
 import Decimal from 'decimal.js';
 import type { ReportTable } from './export/table';
 import { appPool } from './db';
@@ -22,7 +16,6 @@ export type {
   AccountCard,
   ChronologicalRegister,
   GeneralLedger,
-  JournalRow,
   LedgerAccount,
   RegisterLine,
   TrialBalance,
@@ -41,7 +34,6 @@ export const generalLedger = (t: Tenant, periodId: string, from: number, to: num
   q.generalLedger(appPool, t, periodId, from, to);
 export const chronologicalRegister = (t: Tenant, periodId: string, from: number, to: number) =>
   q.chronologicalRegister(appPool, t, periodId, from, to);
-export const journalList = (t: Tenant, periodId: string) => q.journalList(appPool, t, periodId);
 
 export const MONTHS_SHORT = [
   'яну',
@@ -276,40 +268,6 @@ export function registerTable(reg: ChronologicalRegister, meta: RangeMeta): Repo
     ]),
     total: ['Общо', '', '', '', '', reg.totals.d, reg.totals.c],
     note: reg.totals.d === reg.totals.c ? REGISTER_RECONCILED : NOT_RECONCILED,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Статии за периода
-// ---------------------------------------------------------------------------
-export const entryState = (r: Pick<JournalRow, 'reverses_entry_id' | 'reversed_by'>) =>
-  r.reverses_entry_id ? 'Сторно' : r.reversed_by ? 'Сторниран' : 'Осчетоводен';
-
-export function journalTable(
-  rows: JournalRow[],
-  meta: { company: string; year: number; month: number; currency: string; label: string },
-): ReportTable {
-  const total = rows.reduce((s, r) => s.plus(r.total), new Decimal(0)).toFixed(2);
-  return {
-    fileName: `statii-${fileDate(meta.year, meta.month, meta.month)}`,
-    sheetName: 'Статии',
-    title: `Статии — ${meta.company}`,
-    subtitle: `${meta.label} · в ${meta.currency}`,
-    columns: [
-      { header: '№', kind: 'text', width: 7 },
-      { header: 'Дата', kind: 'text', width: 11 },
-      { header: 'Основание', kind: 'text', width: 46 },
-      { header: 'Сума', kind: 'amount', width: 15 },
-      { header: 'Състояние', kind: 'text', width: 13 },
-    ],
-    rows: rows.map((r) => [
-      String(r.number),
-      isoToBg(r.entry_date),
-      r.description,
-      new Decimal(r.total).toFixed(2),
-      entryState(r),
-    ]),
-    total: ['Общо', '', '', total, ''],
   };
 }
 

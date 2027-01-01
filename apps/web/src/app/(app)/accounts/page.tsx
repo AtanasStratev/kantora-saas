@@ -1,13 +1,18 @@
 import { can } from '@kantora/domain';
 import Link from '@/components/Link';
+import { ListView } from '@/components/list/ListView';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
-import { loadAccounts } from '@/lib/ledger-data';
+import { loadAccountList, type ListParams } from '@/lib/lists/load';
 import { AccountNeed, AccountUnit } from '../counterparties/forms';
 import { NewAccountForm } from './NewAccountForm';
 import { allowed } from '@/lib/allowed';
 
-export default async function AccountsPage() {
+export default async function AccountsPage({
+  searchParams,
+}: {
+  searchParams: Promise<ListParams>;
+}) {
   const ctx = await getAppContext();
   const role = ctx.office?.role;
   if (!ctx.office || !ctx.company) {
@@ -27,11 +32,11 @@ export default async function AccountsPage() {
       />
     );
   }
-  const accounts = await loadAccounts({
-    userId: ctx.user.id,
-    officeId: ctx.office.id,
-    companyId: ctx.company.id,
-  });
+  const sp = await searchParams;
+  const list = await loadAccountList(
+    { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id },
+    ctx.company.name,
+  );
   const canEdit = can(role, 'company.edit');
 
   return (
@@ -49,84 +54,63 @@ export default async function AccountsPage() {
           </Link>{' '}
           <span className="text-fg-muted">(кодове на сметките по номенклатурата на НАП)</span>
         </p>
-        {accounts.length === 0 ? (
-          <EmptyState
-            title="Още няма сметки"
-            next={
-              canEdit
-                ? 'Добавете сметките, по които ще осчетоводявате, с формата вдясно.'
-                : 'Главният счетоводител добавя сметките.'
-            }
-          />
-        ) : (
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
-                <th className="w-28 px-2 py-1 font-normal">Код</th>
-                <th className="px-2 py-1 font-normal">Наименование</th>
-                <th className="w-40 px-2 py-1 font-normal">Вид</th>
-                <th className="px-2 py-1 font-normal">Аналитичност</th>
-              </tr>
-            </thead>
-            <tbody>
-              {accounts.map((a) => (
-                <tr key={a.id} className="border-b border-line">
-                  <td className="px-2 py-1 tabular-nums">{a.code}</td>
-                  <td className={`px-2 py-1 ${a.isPostable ? '' : 'font-semibold'}`}>{a.name}</td>
-                  <td className="px-2 py-1 text-xs text-fg-muted">
-                    {a.isPostable ? 'за осчетоводяване' : 'групова'}
-                    {a.isActive ? '' : ' · неактивна'}
-                  </td>
-                  <td className="px-2 py-1 text-xs">
-                    {!a.isPostable ? null : canEdit ? (
-                      <span
-                        className="flex flex-wrap gap-x-3"
-                        role="group"
-                        aria-label={`Аналитичност на сметка ${a.code}`}
-                      >
-                        <AccountNeed
-                          accountId={a.id}
-                          need="counterparty"
-                          label="контрагент"
-                          checked={a.needs.counterparty}
-                        />
-                        <AccountNeed
-                          accountId={a.id}
-                          need="document"
-                          label="документ"
-                          checked={a.needs.document}
-                        />
-                        <AccountNeed
-                          accountId={a.id}
-                          need="cost_object"
-                          label="обект"
-                          checked={a.needs.costObject}
-                        />
-                        <AccountNeed
-                          accountId={a.id}
-                          need="currency"
-                          label="валутна"
-                          checked={a.isCurrency}
-                        />
-                        <AccountUnit accountId={a.id} code={a.code} unit={a.quantityUnit} />
-                      </span>
-                    ) : (
-                      [
-                        a.needs.counterparty && 'контрагент',
-                        a.needs.document && 'документ',
-                        a.needs.costObject && 'обект',
-                        a.isCurrency && 'валутна',
-                        a.quantityUnit && `количество в ${a.quantityUnit}`,
-                      ]
-                        .filter(Boolean)
-                        .join(', ')
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        <ListView
+          list={list}
+          params={sp}
+          label="Сметкоплан"
+          what="сметки"
+          cells={{
+            name: (a) => <span className={a.isPostable ? '' : 'font-semibold'}>{a.name}</span>,
+            needs: canEdit
+              ? (a) =>
+                  a.isPostable ? (
+                    <span
+                      className="flex flex-wrap gap-x-3"
+                      role="group"
+                      aria-label={`Аналитичност на сметка ${a.code}`}
+                    >
+                      <AccountNeed
+                        accountId={a.id}
+                        need="counterparty"
+                        label="контрагент"
+                        checked={a.needs.counterparty}
+                      />
+                      <AccountNeed
+                        accountId={a.id}
+                        need="document"
+                        label="документ"
+                        checked={a.needs.document}
+                      />
+                      <AccountNeed
+                        accountId={a.id}
+                        need="cost_object"
+                        label="обект"
+                        checked={a.needs.costObject}
+                      />
+                      <AccountNeed
+                        accountId={a.id}
+                        need="currency"
+                        label="валутна"
+                        checked={a.isCurrency}
+                      />
+                      <AccountUnit accountId={a.id} code={a.code} unit={a.quantityUnit} />
+                    </span>
+                  ) : (
+                    ''
+                  )
+              : undefined,
+          }}
+          empty={
+            <EmptyState
+              title="Още няма сметки"
+              next={
+                canEdit
+                  ? 'Добавете сметките, по които ще осчетоводявате, с формата вдясно.'
+                  : 'Главният счетоводител добавя сметките.'
+              }
+            />
+          }
+        />
       </section>
       {canEdit ? (
         <aside className="rounded border border-line bg-surface-raised p-4">

@@ -394,6 +394,22 @@ describe('what is and is not in the reports', () => {
     }
   });
 
+  it('the journal list of the year is its twelve months, with the names and documents', async () => {
+    const months = (
+      await Promise.all(
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((m) => journalList(app, w.t, w.periods[m]!)),
+      )
+    ).flat();
+    const year = await journalList(app, w.t, w.periods[5]!, true);
+    expect(year.length).toBeGreaterThan(0);
+    const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : 1);
+    expect([...year].sort(byId)).toEqual([...months].sort(byId));
+    const dates = year.map((r) => r.entry_date);
+    expect(dates).toEqual([...dates].sort());
+    const other = await company();
+    expect(await journalList(app, other.t, w.periods[5]!, true)).toEqual([]);
+  });
+
   it('another office sees nothing (RLS), even with the period id', async () => {
     const other = await company();
     const t = other.t;

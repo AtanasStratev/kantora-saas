@@ -1,13 +1,18 @@
 import { can } from '@kantora/domain';
 import Link from '@/components/Link';
+import { ListView } from '@/components/list/ListView';
 import { EmptyState } from '@/components/ui';
 import { getAppContext } from '@/lib/context';
-import { loadCounterparties } from '@/lib/ledger-data';
+import { loadCounterpartyList, type ListParams } from '@/lib/lists/load';
 import { CounterpartyActive, NewCounterpartyForm } from './forms';
 import { allowed } from '@/lib/allowed';
 
 /** Контрагенти of the company (ADR-0014). New ones also from the entry grid. */
-export default async function CounterpartiesPage() {
+export default async function CounterpartiesPage({
+  searchParams,
+}: {
+  searchParams: Promise<ListParams>;
+}) {
   const ctx = await getAppContext();
   const role = ctx.office?.role;
   if (!ctx.office || !ctx.company) {
@@ -27,11 +32,11 @@ export default async function CounterpartiesPage() {
       />
     );
   }
-  const list = await loadCounterparties({
-    userId: ctx.user.id,
-    officeId: ctx.office.id,
-    companyId: ctx.company.id,
-  });
+  const sp = await searchParams;
+  const list = await loadCounterpartyList(
+    { userId: ctx.user.id, officeId: ctx.office.id, companyId: ctx.company.id },
+    ctx.company.name,
+  );
   const canEdit = can(role, 'accounting.post');
 
   return (
@@ -42,51 +47,32 @@ export default async function CounterpartiesPage() {
           Нов контрагент се добавя и направо от „Нова статия“. Неактивният остава в справките, но не
           се избира в нови статии.
         </p>
-        {list.length === 0 ? (
-          <EmptyState
-            title="Още няма контрагенти"
-            next={canEdit ? 'Добавете първия с формата вдясно.' : 'Счетоводителят ги добавя.'}
-          />
-        ) : (
-          <table className="w-full border-collapse text-sm" aria-label="Контрагенти">
-            <thead>
-              <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
-                <th className="px-2 py-1 font-normal">Наименование</th>
-                <th className="w-32 px-2 py-1 font-normal">ЕИК</th>
-                <th className="w-36 px-2 py-1 font-normal">ДДС номер</th>
-                <th className="w-20 px-2 py-1 font-normal">Държава</th>
-                <th className="w-28 px-2 py-1 font-normal">Състояние</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((c) => (
-                <tr key={c.id} className="border-b border-line">
-                  <td className="px-2 py-1">
-                    <Link
-                      className="text-accent underline"
-                      href={`/counterparties/${c.id}`}
-                      title="Извлечение по контрагента"
-                    >
-                      {c.name}
-                    </Link>
-                  </td>
-                  <td className="px-2 py-1 tabular-nums">{c.eik ?? '—'}</td>
-                  <td className="px-2 py-1 tabular-nums">{c.vatNumber ?? '—'}</td>
-                  <td className="px-2 py-1">{c.country.trim()}</td>
-                  <td className="px-2 py-1 text-xs">
-                    {canEdit ? (
-                      <CounterpartyActive id={c.id} active={c.isActive} />
-                    ) : c.isActive ? (
-                      'активен'
-                    ) : (
-                      'неактивен'
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        <ListView
+          list={list}
+          params={sp}
+          label="Контрагенти"
+          what="контрагента"
+          cells={{
+            name: (c) => (
+              <Link
+                className="text-accent underline"
+                href={`/counterparties/${c.id}`}
+                title="Извлечение по контрагента"
+              >
+                {c.name}
+              </Link>
+            ),
+            state: canEdit
+              ? (c) => <CounterpartyActive id={c.id} active={c.isActive} />
+              : undefined,
+          }}
+          empty={
+            <EmptyState
+              title="Още няма контрагенти"
+              next={canEdit ? 'Добавете първия с формата вдясно.' : 'Счетоводителят ги добавя.'}
+            />
+          }
+        />
       </section>
       {canEdit ? (
         <aside className="rounded border border-line bg-surface-raised p-4">

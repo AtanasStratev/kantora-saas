@@ -231,6 +231,9 @@ describe('a customs document and a report of sales', () => {
       ['customs', 'Supplier Inc', '1100.00', '220.03'],
       ['sales_report', null, '650.00', '108.97'],
     ]);
+    // The same documents, looked for in the whole year from another month.
+    expect(await vatDocuments(app, owner, periods[9]!)).toEqual([]);
+    expect(await vatDocuments(app, owner, periods[9]!, true)).toEqual(listed);
   });
 
   it('both are in their ledger with codes 07 and 81', async () => {

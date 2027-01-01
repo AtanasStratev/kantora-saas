@@ -116,7 +116,8 @@ test.describe('fixed asset settings, keyboard first', () => {
     await page.getByLabel('Документ за придобиване').press('Control+Enter');
     await expect(page).toHaveURL('/assets');
     const asset = page.getByRole('row', { name: /Лаптоп/ });
-    await expect(asset).toContainText('1 200,00 EUR');
+    await expect(asset).toContainText('1 200,00');
+    await expect(asset).toContainText('EUR');
     await expect(asset).toContainText('4 г.');
     await expect(asset).toContainText('15.03.2026');
 
